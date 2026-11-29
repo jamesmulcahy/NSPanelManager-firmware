@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <esp_event.h>
 #include <memory>
+#include <mutex>
 #include <protobuf_nspanel.pb-c.h>
 #include <string>
 
@@ -20,7 +21,11 @@ struct RoomChromeState; // LvglRenderer/RoomChrome.hpp
  *
  * Threads: show_*(), swipe(), reconcile() and the room switching functions run on LvglUi's task, the page
  * transition task or the default event loop (they call begin_page(), which never blocks); never on the
- * RoomManager loop, which asks for them with request_reconcile(). The page and room it is on are atomics.
+ * RoomManager loop, which asks for them with request_reconcile(). The page and room it is on are atomics, and
+ * every navigation (a show_*(), the pages' show() it ends in, swipe(), reconcile(), the room switches) runs
+ * under one mutex, so two tasks never interleave the page state with begin_page(). The page transition task
+ * could not defer show_home() to LvglUi's task instead: the requests it handles after it (the screensaver, an
+ * entity page) would then be shown first and replaced by the deferred home.
  */
 class RoomPages {
 public:
@@ -123,6 +128,9 @@ private:
   static void _show_current();
   static void _after_room_change();
 
+  // Held by every navigation, from the page state it reads to the begin_page() it ends in. Recursive: show_home()
+  // is called from the room switches, and shows through _show_current().
+  static inline std::recursive_mutex _navigation_mutex;
   static inline std::atomic<bool> _on_overview = true;
   static inline std::atomic<int> _tile_page = 0;
   static inline std::atomic<uint32_t> _page_room = 0; // The room _on_overview and _tile_page are of
