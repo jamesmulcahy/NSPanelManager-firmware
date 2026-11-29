@@ -256,6 +256,57 @@ void   nspanel_room_entities_page__free_unpacked
   assert(message->base.descriptor == &nspanel_room_entities_page__descriptor);
   protobuf_c_message_free_unpacked ((ProtobufCMessage*)message, allocator);
 }
+void   nspanel_room_layout__tile__init
+                     (NSPanelRoomLayout__Tile         *message)
+{
+  static const NSPanelRoomLayout__Tile init_value = NSPANEL_ROOM_LAYOUT__TILE__INIT;
+  *message = init_value;
+}
+void   nspanel_room_layout__init
+                     (NSPanelRoomLayout         *message)
+{
+  static const NSPanelRoomLayout init_value = NSPANEL_ROOM_LAYOUT__INIT;
+  *message = init_value;
+}
+size_t nspanel_room_layout__get_packed_size
+                     (const NSPanelRoomLayout *message)
+{
+  assert(message->base.descriptor == &nspanel_room_layout__descriptor);
+  return protobuf_c_message_get_packed_size ((const ProtobufCMessage*)(message));
+}
+size_t nspanel_room_layout__pack
+                     (const NSPanelRoomLayout *message,
+                      uint8_t       *out)
+{
+  assert(message->base.descriptor == &nspanel_room_layout__descriptor);
+  return protobuf_c_message_pack ((const ProtobufCMessage*)message, out);
+}
+size_t nspanel_room_layout__pack_to_buffer
+                     (const NSPanelRoomLayout *message,
+                      ProtobufCBuffer *buffer)
+{
+  assert(message->base.descriptor == &nspanel_room_layout__descriptor);
+  return protobuf_c_message_pack_to_buffer ((const ProtobufCMessage*)message, buffer);
+}
+NSPanelRoomLayout *
+       nspanel_room_layout__unpack
+                     (ProtobufCAllocator  *allocator,
+                      size_t               len,
+                      const uint8_t       *data)
+{
+  return (NSPanelRoomLayout *)
+     protobuf_c_message_unpack (&nspanel_room_layout__descriptor,
+                                allocator, len, data);
+}
+void   nspanel_room_layout__free_unpacked
+                     (NSPanelRoomLayout *message,
+                      ProtobufCAllocator *allocator)
+{
+  if(!message)
+    return;
+  assert(message->base.descriptor == &nspanel_room_layout__descriptor);
+  protobuf_c_message_free_unpacked ((ProtobufCMessage*)message, allocator);
+}
 void   nspanel_room_status__init
                      (NSPanelRoomStatus         *message)
 {
@@ -506,6 +557,18 @@ void   nspanel_mqttmanager_command__cover_command__init
                      (NSPanelMQTTManagerCommand__CoverCommand         *message)
 {
   static const NSPanelMQTTManagerCommand__CoverCommand init_value = NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__INIT;
+  *message = init_value;
+}
+void   nspanel_mqttmanager_command__tile_tap__init
+                     (NSPanelMQTTManagerCommand__TileTap         *message)
+{
+  static const NSPanelMQTTManagerCommand__TileTap init_value = NSPANEL_MQTTMANAGER_COMMAND__TILE_TAP__INIT;
+  *message = init_value;
+}
+void   nspanel_mqttmanager_command__room_covers_command__init
+                     (NSPanelMQTTManagerCommand__RoomCoversCommand         *message)
+{
+  static const NSPanelMQTTManagerCommand__RoomCoversCommand init_value = NSPANEL_MQTTMANAGER_COMMAND__ROOM_COVERS_COMMAND__INIT;
   *message = init_value;
 }
 void   nspanel_mqttmanager_command__lvgl_look__init
@@ -2308,7 +2371,250 @@ const ProtobufCMessageDescriptor nspanel_room_entities_page__descriptor =
   (ProtobufCMessageInit) nspanel_room_entities_page__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCFieldDescriptor nspanel_room_status__field_descriptors[15] =
+static const ProtobufCEnumValue nspanel_room_layout__tile__kind__enum_values_by_number[8] =
+{
+  { "KIND_UNSPECIFIED", "NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED", 0 },
+  { "LIGHT", "NSPANEL_ROOM_LAYOUT__TILE__KIND__LIGHT", 1 },
+  { "SWITCH", "NSPANEL_ROOM_LAYOUT__TILE__KIND__SWITCH", 2 },
+  { "BUTTON", "NSPANEL_ROOM_LAYOUT__TILE__KIND__BUTTON", 3 },
+  { "MEDIA_PLAYER", "NSPANEL_ROOM_LAYOUT__TILE__KIND__MEDIA_PLAYER", 4 },
+  { "COVER", "NSPANEL_ROOM_LAYOUT__TILE__KIND__COVER", 5 },
+  { "THERMOSTAT", "NSPANEL_ROOM_LAYOUT__TILE__KIND__THERMOSTAT", 6 },
+  { "SCENE", "NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE", 7 },
+};
+static const ProtobufCIntRange nspanel_room_layout__tile__kind__value_ranges[] = {
+{0, 0},{0, 8}
+};
+static const ProtobufCEnumValueIndex nspanel_room_layout__tile__kind__enum_values_by_name[8] =
+{
+  { "BUTTON", 3 },
+  { "COVER", 5 },
+  { "KIND_UNSPECIFIED", 0 },
+  { "LIGHT", 1 },
+  { "MEDIA_PLAYER", 4 },
+  { "SCENE", 7 },
+  { "SWITCH", 2 },
+  { "THERMOSTAT", 6 },
+};
+const ProtobufCEnumDescriptor nspanel_room_layout__tile__kind__descriptor =
+{
+  PROTOBUF_C__ENUM_DESCRIPTOR_MAGIC,
+  "NSPanelRoomLayout.Tile.Kind",
+  "Kind",
+  "NSPanelRoomLayout__Tile__Kind",
+  "",
+  8,
+  nspanel_room_layout__tile__kind__enum_values_by_number,
+  8,
+  nspanel_room_layout__tile__kind__enum_values_by_name,
+  1,
+  nspanel_room_layout__tile__kind__value_ranges,
+  NULL,NULL,NULL,NULL   /* reserved[1234] */
+};
+static const ProtobufCFieldDescriptor nspanel_room_layout__tile__field_descriptors[4] =
+{
+  {
+    "kind",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout__Tile, kind),
+    &nspanel_room_layout__tile__kind__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "id",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout__Tile, id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "name",
+    3,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout__Tile, name),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "mqtt_state_topic",
+    4,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout__Tile, mqtt_state_topic),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_room_layout__tile__field_indices_by_name[] = {
+  1,   /* field[1] = id */
+  0,   /* field[0] = kind */
+  3,   /* field[3] = mqtt_state_topic */
+  2,   /* field[2] = name */
+};
+static const ProtobufCIntRange nspanel_room_layout__tile__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 4 }
+};
+const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelRoomLayout.Tile",
+  "Tile",
+  "NSPanelRoomLayout__Tile",
+  "",
+  sizeof(NSPanelRoomLayout__Tile),
+  4,
+  nspanel_room_layout__tile__field_descriptors,
+  nspanel_room_layout__tile__field_indices_by_name,
+  1,  nspanel_room_layout__tile__number_ranges,
+  (ProtobufCMessageInit) nspanel_room_layout__tile__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCFieldDescriptor nspanel_room_layout__field_descriptors[5] =
+{
+  {
+    "room_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout, room_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "tile_density",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout, tile_density),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "light_group_a_name",
+    3,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout, light_group_a_name),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "light_group_b_name",
+    4,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout, light_group_b_name),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "tiles",
+    5,
+    PROTOBUF_C_LABEL_REPEATED,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelRoomLayout, n_tiles),
+    offsetof(NSPanelRoomLayout, tiles),
+    &nspanel_room_layout__tile__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_room_layout__field_indices_by_name[] = {
+  2,   /* field[2] = light_group_a_name */
+  3,   /* field[3] = light_group_b_name */
+  0,   /* field[0] = room_id */
+  1,   /* field[1] = tile_density */
+  4,   /* field[4] = tiles */
+};
+static const ProtobufCIntRange nspanel_room_layout__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 5 }
+};
+const ProtobufCMessageDescriptor nspanel_room_layout__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelRoomLayout",
+  "NSPanelRoomLayout",
+  "NSPanelRoomLayout",
+  "",
+  sizeof(NSPanelRoomLayout),
+  5,
+  nspanel_room_layout__field_descriptors,
+  nspanel_room_layout__field_indices_by_name,
+  1,  nspanel_room_layout__number_ranges,
+  (ProtobufCMessageInit) nspanel_room_layout__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCEnumValue nspanel_room_status__room_covers_state__enum_values_by_number[6] =
+{
+  { "ROOM_COVERS_UNKNOWN", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_UNKNOWN", 0 },
+  { "ROOM_COVERS_OPEN", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPEN", 1 },
+  { "ROOM_COVERS_CLOSED", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSED", 2 },
+  { "ROOM_COVERS_OPENING", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPENING", 3 },
+  { "ROOM_COVERS_CLOSING", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSING", 4 },
+  { "ROOM_COVERS_MIXED", "NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_MIXED", 5 },
+};
+static const ProtobufCIntRange nspanel_room_status__room_covers_state__value_ranges[] = {
+{0, 0},{0, 6}
+};
+static const ProtobufCEnumValueIndex nspanel_room_status__room_covers_state__enum_values_by_name[6] =
+{
+  { "ROOM_COVERS_CLOSED", 2 },
+  { "ROOM_COVERS_CLOSING", 4 },
+  { "ROOM_COVERS_MIXED", 5 },
+  { "ROOM_COVERS_OPEN", 1 },
+  { "ROOM_COVERS_OPENING", 3 },
+  { "ROOM_COVERS_UNKNOWN", 0 },
+};
+const ProtobufCEnumDescriptor nspanel_room_status__room_covers_state__descriptor =
+{
+  PROTOBUF_C__ENUM_DESCRIPTOR_MAGIC,
+  "NSPanelRoomStatus.RoomCoversState",
+  "RoomCoversState",
+  "NSPanelRoomStatus__RoomCoversState",
+  "",
+  6,
+  nspanel_room_status__room_covers_state__enum_values_by_number,
+  6,
+  nspanel_room_status__room_covers_state__enum_values_by_name,
+  1,
+  nspanel_room_status__room_covers_state__value_ranges,
+  NULL,NULL,NULL,NULL   /* reserved[1234] */
+};
+static const ProtobufCFieldDescriptor nspanel_room_status__field_descriptors[28] =
 {
   {
     "id",
@@ -2490,19 +2796,188 @@ static const ProtobufCFieldDescriptor nspanel_room_status__field_descriptors[15]
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "num_lights",
+    16,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_lights),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_lights_on",
+    17,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_lights_on),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_group_a_lights",
+    18,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_group_a_lights),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_group_a_lights_on",
+    19,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_group_a_lights_on),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "group_a_dim_level",
+    20,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, group_a_dim_level),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "group_a_color_temperature_value",
+    21,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, group_a_color_temperature_value),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_group_b_lights",
+    22,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_group_b_lights),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_group_b_lights_on",
+    23,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_group_b_lights_on),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "group_b_dim_level",
+    24,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, group_b_dim_level),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "group_b_color_temperature_value",
+    25,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, group_b_color_temperature_value),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "active_media_player_id",
+    26,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, active_media_player_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "num_covers",
+    27,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, num_covers),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "covers_state",
+    28,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomStatus, covers_state),
+    &nspanel_room_status__room_covers_state__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_room_status__field_indices_by_name[] = {
+  25,   /* field[25] = active_media_player_id */
   5,   /* field[5] = average_color_temperature */
   2,   /* field[2] = average_dim_level */
   6,   /* field[6] = ceiling_lights_color_temperature_value */
   3,   /* field[3] = ceiling_lights_dim_level */
   14,   /* field[14] = color_temperature_lights_known */
+  27,   /* field[27] = covers_state */
   12,   /* field[12] = entity_page_ids */
+  20,   /* field[20] = group_a_color_temperature_value */
+  19,   /* field[19] = group_a_dim_level */
+  24,   /* field[24] = group_b_color_temperature_value */
+  23,   /* field[23] = group_b_dim_level */
   0,   /* field[0] = id */
   1,   /* field[1] = name */
   8,   /* field[8] = num_ceiling_lights */
   10,   /* field[10] = num_ceiling_lights_on */
   13,   /* field[13] = num_color_temperature_lights */
+  26,   /* field[26] = num_covers */
+  17,   /* field[17] = num_group_a_lights */
+  18,   /* field[18] = num_group_a_lights_on */
+  21,   /* field[21] = num_group_b_lights */
+  22,   /* field[22] = num_group_b_lights_on */
+  15,   /* field[15] = num_lights */
+  16,   /* field[16] = num_lights_on */
   9,   /* field[9] = num_table_lights */
   11,   /* field[11] = num_table_lights_on */
   7,   /* field[7] = table_lights_color_temperature_value */
@@ -2511,7 +2986,7 @@ static const unsigned nspanel_room_status__field_indices_by_name[] = {
 static const ProtobufCIntRange nspanel_room_status__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 15 }
+  { 0, 28 }
 };
 const ProtobufCMessageDescriptor nspanel_room_status__descriptor =
 {
@@ -2521,7 +2996,7 @@ const ProtobufCMessageDescriptor nspanel_room_status__descriptor =
   "NSPanelRoomStatus",
   "",
   sizeof(NSPanelRoomStatus),
-  15,
+  28,
   nspanel_room_status__field_descriptors,
   nspanel_room_status__field_indices_by_name,
   1,  nspanel_room_status__number_ranges,
@@ -3980,6 +4455,108 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__cover_command__des
   (ProtobufCMessageInit) nspanel_mqttmanager_command__cover_command__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__tile_tap__field_descriptors[2] =
+{
+  {
+    "kind",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__TileTap, kind),
+    &nspanel_room_layout__tile__kind__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "id",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__TileTap, id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_mqttmanager_command__tile_tap__field_indices_by_name[] = {
+  1,   /* field[1] = id */
+  0,   /* field[0] = kind */
+};
+static const ProtobufCIntRange nspanel_mqttmanager_command__tile_tap__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 2 }
+};
+const ProtobufCMessageDescriptor nspanel_mqttmanager_command__tile_tap__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelMQTTManagerCommand.TileTap",
+  "TileTap",
+  "NSPanelMQTTManagerCommand__TileTap",
+  "",
+  sizeof(NSPanelMQTTManagerCommand__TileTap),
+  2,
+  nspanel_mqttmanager_command__tile_tap__field_descriptors,
+  nspanel_mqttmanager_command__tile_tap__field_indices_by_name,
+  1,  nspanel_mqttmanager_command__tile_tap__number_ranges,
+  (ProtobufCMessageInit) nspanel_mqttmanager_command__tile_tap__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__room_covers_command__field_descriptors[2] =
+{
+  {
+    "room_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__RoomCoversCommand, room_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "action",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__RoomCoversCommand, action),
+    &nspanel_mqttmanager_command__cover_command__action__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_mqttmanager_command__room_covers_command__field_indices_by_name[] = {
+  1,   /* field[1] = action */
+  0,   /* field[0] = room_id */
+};
+static const ProtobufCIntRange nspanel_mqttmanager_command__room_covers_command__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 2 }
+};
+const ProtobufCMessageDescriptor nspanel_mqttmanager_command__room_covers_command__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelMQTTManagerCommand.RoomCoversCommand",
+  "RoomCoversCommand",
+  "NSPanelMQTTManagerCommand__RoomCoversCommand",
+  "",
+  sizeof(NSPanelMQTTManagerCommand__RoomCoversCommand),
+  2,
+  nspanel_mqttmanager_command__room_covers_command__field_descriptors,
+  nspanel_mqttmanager_command__room_covers_command__field_indices_by_name,
+  1,  nspanel_mqttmanager_command__room_covers_command__number_ranges,
+  (ProtobufCMessageInit) nspanel_mqttmanager_command__room_covers_command__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
 static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__lvgl_look__field_descriptors[2] =
 {
   {
@@ -4061,7 +4638,7 @@ const ProtobufCEnumDescriptor nspanel_mqttmanager_command__affect_lights_options
   nspanel_mqttmanager_command__affect_lights_options__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[12] =
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[14] =
 {
   {
     "first_page_turn_on",
@@ -4196,6 +4773,30 @@ static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descrip
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
   {
+    "tile_tap",
+    12,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelMQTTManagerCommand, command_data_case),
+    offsetof(NSPanelMQTTManagerCommand, tile_tap),
+    &nspanel_mqttmanager_command__tile_tap__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "room_covers_command",
+    13,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelMQTTManagerCommand, command_data_case),
+    offsetof(NSPanelMQTTManagerCommand, room_covers_command),
+    &nspanel_mqttmanager_command__room_covers_command__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
     "nspanel_id",
     100,
     PROTOBUF_C_LABEL_NONE,
@@ -4216,17 +4817,19 @@ static const unsigned nspanel_mqttmanager_command__field_indices_by_name[] = {
   2,   /* field[2] = light_command */
   10,   /* field[10] = lvgl_look */
   8,   /* field[8] = media_player_command */
-  11,   /* field[11] = nspanel_id */
+  13,   /* field[13] = nspanel_id */
+  12,   /* field[12] = room_covers_command */
   4,   /* field[4] = save_scene_command */
   7,   /* field[7] = thermostat_command */
   6,   /* field[6] = thermostat_temperature_command */
+  11,   /* field[11] = tile_tap */
   3,   /* field[3] = toggle_entity_from_entities_page */
 };
 static const ProtobufCIntRange nspanel_mqttmanager_command__number_ranges[2 + 1] =
 {
   { 1, 0 },
-  { 100, 11 },
-  { 0, 12 }
+  { 100, 13 },
+  { 0, 14 }
 };
 const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
 {
@@ -4236,7 +4839,7 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
   "NSPanelMQTTManagerCommand",
   "",
   sizeof(NSPanelMQTTManagerCommand),
-  12,
+  14,
   nspanel_mqttmanager_command__field_descriptors,
   nspanel_mqttmanager_command__field_indices_by_name,
   2,  nspanel_mqttmanager_command__number_ranges,
