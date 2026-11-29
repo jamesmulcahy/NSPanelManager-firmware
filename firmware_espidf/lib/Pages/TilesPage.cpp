@@ -71,6 +71,7 @@ void TilesPage::show(int tile_page) {
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
     RoomManager::request_room_names();
   }
+  ESP_LOGD(TAG, "Showing tile page %d.", tile_page);
   shown_page = tile_page;
   RoomPages::note_tile_page(tile_page);
   std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
