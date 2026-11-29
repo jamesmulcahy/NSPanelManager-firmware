@@ -111,6 +111,11 @@ public:
   static void set_visible_tiles(int first, int count);
 
   /**
+   * @brief Hold again any tile topic whose subscription failed (the layout's, or a reconcile's, next chance). Any task.
+   */
+  static void retry_holds();
+
+  /**
    * @brief Navigate to the default room
    * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
    */
