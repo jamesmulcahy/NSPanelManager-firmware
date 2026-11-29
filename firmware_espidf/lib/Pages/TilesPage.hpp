@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdint>
 #include <esp_event.h>
+#include <TilesLogic.hpp>
 #include <mutex>
 
 /**
@@ -29,13 +30,15 @@ public:
 private:
   static void _handle_roommanager_event(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
   static void _tile_updated(int32_t index);
-  static void _flush_tiles();
-  static void _action(int action, int32_t value);
+  static void _flush_tiles(uint32_t generation);
+  // LvglUi's task. `tile` is what the slot showed when the tap or hold reached the GUI task (TileSlots).
+  static void _action(int action, int32_t value, const TileSlots::Snapshot &tile);
 
   // render() and _tile_updated() take it around reading the state and posting what they read, so the GUI task
-  // draws them in the order the states were read.
+  // draws them in the order the states were read. It also guards _gate.
   static inline std::mutex _post_mutex;
-  // Slots of the page whose tile changed and are not drawn yet, and whether a flush is queued for them.
-  static inline std::atomic<uint32_t> _dirty = 0;
-  static inline std::atomic<bool> _flush_pending = false;
+  // Which flushes of single tiles are still worth running (a render makes the ones queued before it stale).
+  static inline FlushGate _gate;
+  // The page as the GUI task drew it last (GUI task, and TileSlots::current() from any).
+  static inline TileSlots _slots;
 };

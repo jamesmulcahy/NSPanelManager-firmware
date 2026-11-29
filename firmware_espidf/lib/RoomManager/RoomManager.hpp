@@ -93,10 +93,11 @@ public:
   static std::shared_ptr<const RoomLayout> get_layout();
 
   /**
-   * @brief The layout and every tile's state as of one moment: states[i] belongs to layout->tiles[i].
-   * layout is nullptr (and states empty) when there is none. Any task.
+   * @brief The layout and the states of tile page `page`'s tiles as of one moment: states[i] belongs to
+   * layout->tiles[page * layout->tiles_per_page() + i]. Only that page's states are copied. layout is nullptr
+   * (and states empty) when there is none; states is empty when the page is past the layout's end. Any task.
    */
-  static void get_tiles(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
+  static void get_tile_page(int page, std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
 
   /**
    * @brief The state of layout tile `index`; false if the room has no such tile (any more). Any task.

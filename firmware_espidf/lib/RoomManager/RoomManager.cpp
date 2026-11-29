@@ -627,10 +627,17 @@ std::shared_ptr<const RoomLayout> RoomManager::get_layout() {
   return RoomManager::_layout;
 }
 
-void RoomManager::get_tiles(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states) {
+void RoomManager::get_tile_page(int page, std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states) {
   std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
   *layout = RoomManager::_layout;
-  *states = RoomManager::_tile_states;
+  states->clear();
+  if (RoomManager::_layout == nullptr || page < 0) {
+    return;
+  }
+  const size_t density = RoomManager::_layout->tiles_per_page();
+  const size_t first = std::min(RoomManager::_tile_states.size(), (size_t)page * density);
+  const size_t last = std::min(RoomManager::_tile_states.size(), first + density);
+  states->assign(RoomManager::_tile_states.begin() + first, RoomManager::_tile_states.begin() + last);
 }
 
 bool RoomManager::get_tile_state(size_t index, RoomTileState *state) {

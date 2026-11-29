@@ -65,7 +65,10 @@ void TilesPage::show(int tile_page) {
   std::shared_ptr<PageHandlers> handlers = InterfaceManager::begin_page(TilesPage::unshow);
   if (LvglUi::active()) {
     TilesView::on_action = [](TilesView::Action action, int32_t value) {
-      LvglUi::defer([action, value]() { TilesPage::_action((int)action, value); });
+      // GUI task: what the slot shows now is what the user tapped, whatever the page is by the time LvglUi's task gets to it.
+      const bool tile = action == TilesView::Action::TILE || action == TilesView::Action::TILE_LONG;
+      const TileSlots::Snapshot snapshot = tile ? TilesPage::_slots.snapshot(value) : TileSlots::Snapshot();
+      LvglUi::defer([action, value, snapshot]() { TilesPage::_action((int)action, value, snapshot); });
     };
     TilesView::is_swipe = []() { return LvglUi::swiping(); };
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
@@ -80,7 +83,6 @@ void TilesPage::show(int tile_page) {
 
   handlers->add_to(RoomManager::event_loop(), ROOMMANAGER_EVENT, ESP_EVENT_ANY_ID, TilesPage::_handle_roommanager_event);
   handlers->add(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, RoomPages::handle_config_update);
-  TilesPage::_dirty = 0;
   TilesPage::render();
 }
 
@@ -115,22 +117,30 @@ void TilesPage::render() {
   std::lock_guard<std::mutex> lock(TilesPage::_post_mutex);
   std::shared_ptr<const RoomLayout> layout;
   std::vector<RoomTileState> states;
-  RoomManager::get_tiles(&layout, &states);
+  const int page = shown_page;
+  RoomManager::get_tile_page(page, &layout, &states); // Only this page's states
 
   TilesState state;
-  const int page = shown_page;
+  std::vector<SlotRef> refs;
   const int pages = layout != nullptr ? layout->tile_pages() : 0;
   state.density = layout != nullptr ? layout->tiles_per_page() : 6;
   RoomPages::fill_chrome(state.chrome, RoomPages::index(), RoomPages::sequence().count());
   if (layout != nullptr && page < pages) {
     const int first = page * state.density;
-    state.count = std::min<int>(state.density, (int)layout->tiles.size() - first);
+    state.count = std::min<int>(std::min<int>(state.density, (int)states.size()), (int)layout->tiles.size() - first);
     for (int i = 0; i < state.count; i++) {
-      state.tiles[i] = tile_state(layout->tiles[first + i], states[first + i]);
+      const RoomTile &tile = layout->tiles[first + i];
+      state.tiles[i] = tile_state(tile, states[i]);
+      refs.push_back({tile.kind, tile.id, tile.state_topic});
     }
   }
-  TilesPage::_dirty = 0; // Everything on the page is in `state`
-  LvglUi::show(LvglUi::View::TILES, TilesView::build, [state]() { TilesView::show(state); });
+  // Everything on the page is in `state`: a flush queued before this read is stale, and the next update queues its own.
+  TilesPage::_gate.begin_render();
+  const uint32_t room = RoomManager::get_current_room_id();
+  LvglUi::show(LvglUi::View::TILES, TilesView::build, [state, refs, room, page]() {
+    TilesView::show(state);
+    TilesPage::_slots.set(room, page, refs);
+  });
 }
 
 void TilesPage::_tile_updated(int32_t index) {
@@ -146,17 +156,23 @@ void TilesPage::_tile_updated(int32_t index) {
     return; // Not on this page: it will be read when the page is shown
   }
   std::lock_guard<std::mutex> lock(TilesPage::_post_mutex);
-  TilesPage::_dirty |= 1u << (index % density);
   // One redraw for however many updates arrive before the GUI task gets to it, drawing each tile's latest state.
-  if (!TilesPage::_flush_pending.exchange(true) && !LvglRenderer::post([]() { TilesPage::_flush_tiles(); })) {
-    TilesPage::_flush_pending = false; // Dropped: the next update asks again
+  if (!TilesPage::_gate.mark(index % density)) {
+    return;
+  }
+  const uint32_t generation = TilesPage::_gate.generation();
+  if (!LvglRenderer::post([generation]() { TilesPage::_flush_tiles(generation); })) {
+    TilesPage::_gate.post_failed(); // Dropped: the next update asks again
   }
 }
 
-void TilesPage::_flush_tiles() {
+void TilesPage::_flush_tiles(uint32_t generation) {
   // GUI task.
-  TilesPage::_flush_pending = false;
-  const uint32_t dirty = TilesPage::_dirty.exchange(0);
+  uint32_t dirty;
+  {
+    std::lock_guard<std::mutex> lock(TilesPage::_post_mutex);
+    dirty = TilesPage::_gate.take(generation);
+  }
   if (dirty == 0 || !LvglUi::built(LvglUi::View::TILES)) {
     return;
   }
@@ -168,13 +184,18 @@ void TilesPage::_flush_tiles() {
   for (int slot = 0; slot < density && slot < TilesState::MAX_TILES; slot++) {
     const size_t index = shown_page * density + slot;
     RoomTileState state;
-    if ((dirty & (1u << slot)) && index < layout->tiles.size() && RoomManager::get_tile_state(index, &state)) {
-      TilesView::show_tile(slot, tile_state(layout->tiles[index], state));
+    if (!(dirty & (1u << slot)) || index >= layout->tiles.size() || !RoomManager::get_tile_state(index, &state)) {
+      continue;
     }
+    const RoomTile &tile = layout->tiles[index];
+    if (!TilesPage::_slots.matches(slot, {tile.kind, tile.id, tile.state_topic})) {
+      continue; // The layout moved on: its render is on its way and draws this slot whole
+    }
+    TilesView::show_tile(slot, tile_state(tile, state));
   }
 }
 
-void TilesPage::_action(int action, int32_t value) {
+void TilesPage::_action(int action, int32_t value, const TileSlots::Snapshot &snapshot) {
   if (!InterfaceManager::is_current_page(TilesPage::unshow)) {
     return; // Left the page before the action got here.
   }
@@ -198,15 +219,13 @@ void TilesPage::_action(int action, int32_t value) {
     return;
   }
 
-  std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
-  if (layout == nullptr) {
+  // The tile the user touched, as it was drawn then. If the slots have been redrawn since (a swipe, a room arrow, a
+  // layout that moved tiles), the same slot is another tile now: nothing to do.
+  if (!TilesPage::_slots.current(snapshot)) {
+    ESP_LOGD(TAG, "Tile %d was redrawn since it was touched: dropped.", (int)value);
     return;
   }
-  const size_t index = (size_t)shown_page * layout->tiles_per_page() + value;
-  if (value < 0 || index >= layout->tiles.size()) {
-    return;
-  }
-  const RoomTile &tile = layout->tiles[index];
+  const SlotRef &tile = snapshot.ref;
   if ((TilesView::Action)action == TilesView::Action::TILE_LONG) {
     // A hold: the detail page, for what has one. A switch has none; buttons and scenes have no state.
     if (!tile.state_topic.empty() && tile.kind != RoomTileKind::SWITCH) {
