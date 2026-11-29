@@ -5,8 +5,10 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <functional>
+#include <PressTracker.hpp>
 #include <lvgl.h>
 #include <string>
+#include <vector>
 
 /**
  * LVGL as the panel's whole UI, on a display running an nspanel-terminal TFT (docs/LVGL.md).
@@ -104,10 +106,11 @@ public:
   static inline std::atomic<bool> touch_sound = true;
 
   /**
-   * Whether the touch going on (or just released) has moved far enough to be a swipe rather than
-   * a tap. Any task.
+   * Whether the press LVGL is working on (the one a click it is sending belongs to) moved far enough to be a
+   * swipe rather than a tap. Per press: the GUI task may be behind the touches, and a newer press's swipe or tap
+   * says nothing about this one. Any task, but only meaningful on the GUI task, in a click handler.
    */
-  static bool swiping() { return LvglUi::_swiping; }
+  static bool swiping();
 
 private:
   static void _task(void *param);
@@ -115,8 +118,10 @@ private:
   static bool _touch(bool down, uint16_t x, uint16_t y);
   static void _pressed(lv_obj_t *target);
   // LvglUi's task: the room pages turn by `direction` (1 next, -1 previous) if the press `seq` that swiped did not start on
-  // a slider or a scrolling body (known once the GUI task has seen the press).
+  // a slider or a scrolling body. That is known once the GUI task has seen the press: until then the swipe is kept in
+  // _swipes, and _settle_swipes() looks again between the task's other work (it never sleeps).
   static void _side_swipe(int direction, uint32_t seq);
+  static void _settle_swipes();
   static bool _screensaver_touch(bool down, uint16_t x, uint16_t y);
   static void _start_terminal();
   static void _rebuild(); // GUI task: build the last view again and apply its last state
@@ -131,17 +136,19 @@ private:
   static inline std::atomic<bool> _sleep_posted = false;
   // Between the press that woke the screen and its release: touches go nowhere.
   static inline std::atomic<bool> _swallowing = false;
-  // The press being tracked, for swipes: where and when it started (terminal task only), and whether
-  // it has moved far enough to count as one.
+  // The press being tracked, for swipes: where and when it started (terminal task only).
   static inline int _press_x = 0, _press_y = 0;
   static inline int64_t _press_us = 0;
-  static inline std::atomic<bool> _swiping = false;
-  // The press being tracked, as the GUI task sees it (_pressed()): its number, which the terminal task
-  // advances on each press; whether the GUI task has seen it yet; and whether it landed on a slider or
-  // something that scrolls, which keeps a sideways drag from turning the room page.
-  static inline std::atomic<uint32_t> _press_seq = 0;
-  static inline std::atomic<bool> _press_seen = false;
-  static inline std::atomic<bool> _press_blocks_swipe = false;
+  // Per press, by the number the terminal task gives it (and LvglRenderer::touch_tag carries to the GUI task): whether
+  // it became a swipe, and what the GUI task saw it land on. See PressTracker.
+  static inline PressTracker _press;
+  // Sideways swipes waiting for the GUI task to have seen their press (LvglUi's task only).
+  struct PendingSwipe {
+    int direction;
+    uint32_t seq;
+    int64_t deadline_us;
+  };
+  static inline std::vector<PendingSwipe> _swipes;
   // A press on the screensaver that may still become a swipe between its cards (terminal task only).
   static inline bool _screensaver_press = false;
   static inline bool _was_screensaver = false; // _tick() only

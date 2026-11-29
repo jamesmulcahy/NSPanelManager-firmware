@@ -187,9 +187,10 @@ void LvglRenderer::inject_touch(bool down, uint16_t x, uint16_t y) {
   static bool was_down = false;
   static bool release_owed = false; // a release was dropped; LVGL still holds the press
   static uint16_t last_x = UINT16_MAX, last_y = UINT16_MAX;
+  static uint32_t last_tag = 0;
   if (release_owed) {
     // Settle the lost release first, at the point where the finger was, so the new touch starts clean.
-    Touch release = {last_x, last_y, false};
+    Touch release = {last_x, last_y, false, last_tag};
     if (xQueueSend(LvglRenderer::_touches, &release, TOUCH_EDGE_WAIT) != pdTRUE) {
       return; // Still no room; keep owing it and drop this touch rather than glue it onto the old press.
     }
@@ -210,7 +211,7 @@ void LvglRenderer::inject_touch(bool down, uint16_t x, uint16_t y) {
       return; // The next move or the release carries the position on.
     }
   }
-  Touch touch = {x, y, down};
+  Touch touch = {x, y, down, LvglRenderer::touch_tag};
   // Presses and releases wait a little for room (the GUI task may be mid-redraw); moves never do.
   if (xQueueSend(LvglRenderer::_touches, &touch, edge ? TOUCH_EDGE_WAIT : 0) != pdTRUE) {
     if (edge) {
@@ -223,6 +224,7 @@ void LvglRenderer::inject_touch(bool down, uint16_t x, uint16_t y) {
   }
   last_x = x;
   last_y = y;
+  last_tag = touch.tag;
   was_down = down;
   LvglRenderer::notify();
 }
@@ -498,11 +500,21 @@ void LvglRenderer::_read_pointer(lv_indev_t *indev, lv_indev_data_t *data) {
     LvglRenderer::_point.x = touch.x;
     LvglRenderer::_point.y = touch.y;
     LvglRenderer::_pressed = touch.pressed;
+    LvglRenderer::reading_tag = touch.tag;
     // Read again at once if more edges are waiting, so none is merged into the next.
     data->continue_reading = uxQueueMessagesWaiting(LvglRenderer::_touches) > 0;
   }
-  if (LvglRenderer::cancel_press.exchange(false) && LvglRenderer::_pressed) {
-    lv_indev_wait_release(indev); // PRESS_LOST to the widget; no CLICKED or RELEASED for it
+  const uint32_t cancel = LvglRenderer::cancel_press_tag;
+  uint32_t expected = cancel; // Cleared only if still the one read: a newer press may have asked since
+  if (cancel != 0) {
+    const uint32_t reading = LvglRenderer::reading_tag;
+    if (cancel == reading && LvglRenderer::_pressed) {
+      LvglRenderer::cancel_press_tag.compare_exchange_strong(expected, 0);
+      lv_indev_wait_release(indev); // PRESS_LOST to the widget; no CLICKED or RELEASED for it
+    } else if ((int32_t)(cancel - reading) <= 0) {
+      // Its press is over (or LVGL is past it): a cancel must not land on the press after it.
+      LvglRenderer::cancel_press_tag.compare_exchange_strong(expected, 0);
+    } // else LVGL has not reached the press yet
   }
   data->point = LvglRenderer::_point;
   data->state = LvglRenderer::_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
