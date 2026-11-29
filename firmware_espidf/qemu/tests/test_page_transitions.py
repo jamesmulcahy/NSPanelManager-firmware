@@ -6,7 +6,7 @@ import pytest
 
 from nspm_qemu.proto import nspanel as pb
 from nspm_qemu.rig import BOOT_TIMEOUT
-from shared_behaviour import HOME, US_HOME_GAP, lvgl_only, lvgl_us_only, settle, tap_ceiling
+from shared_behaviour import HOME, TILE_PAGE, US_HOME_GAP, lvgl_only, lvgl_us_only, settle, swipe, tap_lights, tile_xy
 
 
 # ---- The LVGL UI -------------------------------------------------------------------------------
@@ -44,22 +44,21 @@ def test_tapping_screensaver_during_first_load_does_not_deadlock_on_lvgl(rig):
 
     # A frozen panel still takes touch samples but never handles them. The panel is idle, so a tap
     # reaches the manager (the taps before it were all on empty space).
-    tap_ceiling(rig)
+    tap_lights(rig)
     assert not rig.nextion.terminal.faults
 
 
 @lvgl_us_only
 @lvgl_only
 @pytest.mark.parametrize("gap", [0.1, 1.1])
-def test_waking_twice_to_entities_page_keeps_it_working_on_lvgl(rig, gap):
-    """Showing the entities page again before its last unshow has run must not leave it dead.
+def test_waking_twice_to_the_overview_keeps_the_room_pages_working_on_lvgl(rig, gap):
+    """Showing the overview again before its last unshow has run must not leave it dead.
 
     The second request for the page is a screen-on over MQTT: it reaches the same show() as the
     display's second wake report did (a real panel reported two wakes 1.1 s apart), and on the LVGL UI
-    a second touch is not an equivalent, since the first one has put the entities page under the
-    finger by then.
+    a second touch is not an equivalent, since the first one has put the overview under the finger by then.
+    (This replaces the entities-page version: the default_page setting no longer picks the page a panel wakes to.)
     """
-    rig.manager.config.default_page = pb.NSPanelConfig.ENTITIES
     rig.boot()
     log = rig.panel.mark()
 
@@ -67,15 +66,18 @@ def test_waking_twice_to_entities_page_keeps_it_working_on_lvgl(rig, gap):
     time.sleep(gap)
     rig.broker.publish("nspanel/%s/screen_cmd" % rig.mac, "1")
 
-    rig.panel.wait_for_log(r"EntitiesPage: Received new data. Will update display", since=log, timeout=30)
+    rig.panel.wait_for_log(HOME, since=log, timeout=30)
     time.sleep(1)  # let both unshows run
     settle(rig.nextion)
-    rig.nextion.screenshot("entities")
 
+    # Still working: a swipe turns to the tile page, and a tap on its first tile reaches the manager.
+    mark = rig.panel.mark()
+    swipe(rig, 270, 390, 50, 390)
+    rig.panel.wait_for_log(TILE_PAGE % 0, since=mark, timeout=30)
+    settle(rig.nextion)
+    rig.nextion.screenshot("tiles")
     mark = rig.manager.command_mark()
-    rig.nextion.tap_screen(160, 105)  # the first entity's row (Desk lamp); the second is Fan, at y 207
-    cmd = rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "toggle_entity_from_entities_page",
-                                       since=mark, timeout=30)
-    assert cmd.toggle_entity_from_entities_page.entity_page_id == rig.manager.rooms[1].entity_page_ids[0]
-    assert cmd.toggle_entity_from_entities_page.entity_slot == 0
+    rig.nextion.tap_screen(*tile_xy(0))  # Desk lamp
+    tap = rig.manager.wait_for_tile_tap(since=mark)
+    assert tap.kind == pb.NSPanelRoomLayout.Tile.LIGHT and tap.id == 101
     assert not rig.nextion.terminal.faults

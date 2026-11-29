@@ -129,7 +129,7 @@ def test_timer_runs_down_fires_shows_the_alarm_and_dismiss_goes_home(lvgl_home):
     mark = rig.panel.mark()
     rig.nextion.tap_screen(*US_DISMISS)
     rig.panel.wait_for_log(r"TimerManager: Dismissed 1 fired timer\(s\)", since=mark, timeout=30)
-    rig.panel.wait_for_log(r"HomePage: Updating displayed values", since=mark, timeout=30)
+    rig.panel.wait_for_log(r"OverviewPage: Showing the overview", since=mark, timeout=30)
     settle(rig.nextion)
     rig.nextion.screenshot("home-after-dismiss")
     assert (upright_rgb565(rig.nextion) != alarm).mean() > 0.2, "the alarm is still on the screen"

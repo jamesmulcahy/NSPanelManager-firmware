@@ -14,13 +14,13 @@ def _set_default_room(rig, room_id):
 
 
 # ---- The LVGL UI -------------------------------------------------------------------------------
-# The home page's room is a dropdown, so the
+# The room page's room is a dropdown, so the
 # room the page is on is read two ways: the firmware's own record of it (RoomManager logs the room
-# topic it holds, and HomePage logs that it followed a default room change), and what a tap on the
-# ceiling tile controls (selected_room of the command it sends the manager), which is the room the
+# topic it holds, and RoomPages logs that it followed a default room change), and what a tap on the
+# master toggle controls (selected_room of the command it sends the manager), which is the room the
 # page really shows to its user.
 
-DEFAULT_ROOM_CHANGED = r"HomePage: Default room page changed. Navigating to new default room"
+DEFAULT_ROOM_CHANGED = r"RoomPages: Default room page changed. Navigating to new default room"
 
 
 def _holding(room_id):

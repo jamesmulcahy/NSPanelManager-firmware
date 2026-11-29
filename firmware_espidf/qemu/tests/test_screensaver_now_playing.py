@@ -21,6 +21,8 @@ from nspm_qemu.fake_nextion import TERMINAL
 from nspm_qemu.proto import entity
 from nspm_qemu.proto import nspanel as pb
 
+from nspm_qemu.fake_manager import Tile, TileKind
+from shared_behaviour import TILE_PAGE, swipe, tile_xy
 from test_lvgl_terminal import settle, wake_to_home
 from test_screensaver_cards import configure, turns, wait_for_turns
 
@@ -218,21 +220,14 @@ def test_no_screensaver_follows_the_player_without_showing_it(rig):
 
 @pytest.fixture
 def entities_rig(rig):
-    """The home room's entities page has the player in its first slot."""
+    """The home room's first tile is the player (its state is the one the tests publish)."""
     if TERMINAL != "us":
         pytest.skip("touch coordinates are for the US layout")
     configure_card(rig)
-    page = rig.manager.entity_pages[11]
-    del page.entities[:]
-    slot = pb.NSPanelRoomEntitiesPage.EntitySlot
-    page.entities.add(room_view_position=0, name="Lounge", icon="s", pco=65535, pco2=65535,
-                      type=slot.ENTITY_TYPE_MEDIA_PLAYER, id=PLAYER_ID, mqtt_state_topic=state_topic(rig))
+    tile = Tile(TileKind.MEDIA_PLAYER, PLAYER_ID, "Lounge")
+    tile.entity_state = lambda: player_state(rig)
+    rig.manager.rooms[1].tiles = [tile]
     return rig
-
-
-# Where things are on the US screens, as they are shown (tests/.../screens/*.png).
-US_ENTITIES_BUTTON = (300, 22)
-US_FIRST_SLOT = (160, 110)
 
 
 def test_media_page_for_the_same_player_opens_from_the_cache_and_the_card_follows_on(entities_rig):
@@ -246,13 +241,12 @@ def test_media_page_for_the_same_player_opens_from_the_cache_and_the_card_follow
     wake_to_home(rig)
     mark = rig.panel.mark()
     events = rig.broker.event_mark()
-    rig.nextion.tap_screen(*US_ENTITIES_BUTTON)
-    # The page's topic is already held from boot (the first entities page is selected with the default room), and a
-    # held topic is not subscribed again, so wait for the page's state to arrive rather than for a SUBSCRIBE.
-    rig.panel.wait_for_log(r"EntitiesPage: Received new data", timeout=60, since=mark)
-    assert rig.manager.base + "/entity_pages/11/state" in rig.broker.subscriptions(rig.panel.client_id)
+    swipe(rig, 270, 390, 50, 390)  # to the tile page
+    rig.panel.wait_for_log(TILE_PAGE % 0, timeout=60, since=mark)
+    # The room holds every tile's topic (the card's too), so the player's state is cached when the page opens.
+    assert topic in rig.broker.subscriptions(rig.panel.client_id)
     settle(rig.nextion)
-    rig.nextion.tap_screen(*US_FIRST_SLOT)
+    rig.nextion.tap_screen(*tile_xy(0), hold=0.8)  # a hold opens the media page
 
     # The media page draws the cached state at once (its topic is the card's), and asks for art at its own size.
     rig.panel.wait_for_log(r"MediaPlayerPage: Media player %d 'Lounge': Playing" % PLAYER_ID, timeout=60, since=mark)

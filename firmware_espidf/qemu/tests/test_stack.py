@@ -21,7 +21,7 @@ from nspm_qemu.fake_nextion import TERMINAL
 from nspm_qemu.proto import nspanel as pb
 from nspm_qemu.stack_manager import Stack
 from nspm_qemu.stack_web import StackWeb
-from test_lvgl_terminal import US_CEILING_TILE, settle, wake_to_home
+from test_lvgl_terminal import US_CEILING_TILE, settle, wake_to_home  # US_CEILING_TILE: the overview's master toggle
 
 pytestmark = [
     pytest.mark.stack,
@@ -63,11 +63,11 @@ def home(booted):
     return booted
 
 
-# Where the room's name is drawn on the US home page, as the screen shows it: left of the room picker's arrow.
-ROOM_PICKER_BOX = (20, 436, 100, 460)  # x0, y0, x1, y1
+# Where the room's name is drawn on the US overview, as the screen shows it: in the header between the arrows.
+ROOM_PICKER_BOX = (60, 18, 140, 44)  # x0, y0, x1, y1
 
 
-def press_ceiling_tile(home) -> None:
+def press_master_toggle(home) -> None:
     settle(home.nextion)
     home.nextion.tap_screen(*US_CEILING_TILE)
 
@@ -92,7 +92,7 @@ def test_home_page_shows_the_managers_room(booted):
     wake_to_home(booted)
     settle(booted.nextion)
 
-    # The room's name is drawn in the footer's room picker, left of the mode switch: text on the card.
+    # The room's name is drawn in the header: text on the card.
     x0, y0, x1, y1 = ROOM_PICKER_BOX
     pixels = booted.nextion.terminal_snapshot()[y0:y1, x0:x1]
     picker = pixels.reshape(-1, pixels.shape[2])
@@ -102,13 +102,13 @@ def test_home_page_shows_the_managers_room(booted):
     booted.nextion.screenshot("room-picker")
 
 
-def test_ceiling_button_reaches_the_manager(ceiling_light, home):
+def test_master_toggle_reaches_the_manager(ceiling_light, home):
     mark = home.manager.command_mark()
 
-    press_ceiling_tile(home)
+    press_master_toggle(home)
 
     cmd = home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)
-    assert cmd.first_page_turn_on.affect_lights == Cmd.CEILING_LIGHTS
+    assert cmd.first_page_turn_on.affect_lights == Cmd.ALL
     assert cmd.first_page_turn_on.selected_room == home.manager.config.default_room
 
 
@@ -138,5 +138,5 @@ def test_survives_a_manager_restart(ceiling_light, home):
     home.panel.wait_for_log(r"ScreensaverPage: Showing screensaver", since=log_mark, timeout=60)
     wake_to_home(home)
     mark = home.manager.command_mark()
-    press_ceiling_tile(home)
+    press_master_toggle(home)
     home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)

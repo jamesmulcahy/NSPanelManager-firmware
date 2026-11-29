@@ -43,7 +43,7 @@ def settle(nextion, quiet: float = 1.5, timeout: float = 60) -> None:
 def wake_to_home(rig) -> None:
     mark = rig.panel.mark()
     rig.nextion.wake()
-    rig.panel.wait_for_log(r"HomePage: Updating displayed values", since=mark, timeout=30)
+    rig.panel.wait_for_log(r"OverviewPage: Showing the overview", since=mark, timeout=30)
     settle(rig.nextion)
 
 
@@ -61,11 +61,9 @@ def test_tap_wakes_to_home_page(booted):
     assert not booted.nextion.terminal.faults
 
 
-# Where things are on the US home page, as the screen shows it (tests/.../screens/*-home.png).
-US_CEILING_TILE = (82, 128)
-US_CEILING_TILE_BOX = (8, 60, 156, 198)  # x0, y0, x1, y1
-US_MODE_ALL = (281, 448)
-US_FOOTER_BOX = (194, 424, 312, 472)
+# Where things are on the US overview page (shared_behaviour.py).
+US_CEILING_TILE = (46, 86)  # the overview's master toggle
+US_CEILING_TILE_BOX = (8, 62, 90, 110)  # x0, y0, x1, y1
 
 
 def region(nextion, box):
@@ -81,7 +79,7 @@ def lvgl_home(booted):
     return booted
 
 
-def test_ceiling_tile_turns_on_ceiling_lights(lvgl_home):
+def test_master_toggle_turns_on_all_lights(lvgl_home):
     from nspm_qemu.proto import nspanel as pb
     Cmd = pb.NSPanelMQTTManagerCommand
     mark = lvgl_home.manager.command_mark()
@@ -90,13 +88,13 @@ def test_ceiling_tile_turns_on_ceiling_lights(lvgl_home):
     lvgl_home.nextion.tap_screen(*US_CEILING_TILE)
 
     cmd = lvgl_home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)
-    assert cmd.first_page_turn_on.affect_lights == Cmd.CEILING_LIGHTS
+    assert cmd.first_page_turn_on.affect_lights == Cmd.ALL
     assert cmd.first_page_turn_on.selected_room == 1
     assert cmd.first_page_turn_on.brightness_slider_value == lvgl_home.manager.config.default_light_brightess
     assert not lvgl_home.nextion.terminal.faults
 
 
-def test_room_state_from_manager_redraws_ceiling_tile(lvgl_home):
+def test_room_state_from_manager_redraws_master_toggle(lvgl_home):
     settle(lvgl_home.nextion)
     before = region(lvgl_home.nextion, US_CEILING_TILE_BOX)
     room = lvgl_home.manager.rooms[1]
@@ -146,36 +144,25 @@ def test_colour_temperature_slider_hides_in_a_room_without_such_lights(lvgl_home
     assert not lvgl_home.nextion.terminal.faults
 
 
-def test_room_with_only_table_lights_shows_one_tile_for_them(lvgl_home):
+def test_room_with_only_table_lights_shows_only_group_b(lvgl_home):
     from nspm_qemu.proto import nspanel as pb
     Cmd = pb.NSPanelMQTTManagerCommand
     settle(lvgl_home.nextion)
-    before = region(lvgl_home.nextion, US_CEILING_TILE_BOX)
+    group_a = (110, 150, 266, 182)
+    before = region(lvgl_home.nextion, group_a)
     room = lvgl_home.manager.rooms[1]
     room.num_ceiling_lights = 0
     lvgl_home.manager.publish_room(1)
-    lvgl_home.nextion.wait_for(lambda n: (region(n, US_CEILING_TILE_BOX) != before).any(), timeout=30,
-                               what="the ceiling tile gone")
+    lvgl_home.nextion.wait_for(lambda n: (region(n, group_a) != before).any(), timeout=30, what="group A's row gone")
     settle(lvgl_home.nextion)
     lvgl_home.nextion.screenshot("table-only")
 
-    # The table tile now spans the row: where the ceiling tile was turns the table lights on.
+    # Group B's slider moves up into group A's place: a tap on it sets the table lights.
     mark = lvgl_home.manager.command_mark()
-    lvgl_home.nextion.tap_screen(*US_CEILING_TILE)
+    lvgl_home.nextion.tap_screen(200, 166)
     cmd = lvgl_home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)
     assert cmd.first_page_turn_on.affect_lights == Cmd.TABLE_LIGHTS
     assert not lvgl_home.nextion.terminal.faults
-
-
-def test_all_rooms_switch_redraws_footer(lvgl_home):
-    settle(lvgl_home.nextion)
-    before = region(lvgl_home.nextion, US_FOOTER_BOX)
-    lvgl_home.nextion.tap_screen(*US_MODE_ALL)
-    lvgl_home.nextion.wait_for(lambda n: (region(n, US_FOOTER_BOX) != before).any(), timeout=30,
-                               what="the mode switch redrawn")
-    settle(lvgl_home.nextion)
-    lvgl_home.nextion.screenshot("all-rooms")
-    lvgl_home.panel.wait_for_log(r"Received new home page state update for 'All rooms' mode", timeout=30)
 
 
 # ---- GET /screenshot ---------------------------------------------------------------------------
@@ -298,12 +285,14 @@ def test_screenshot_leaves_the_ui_responsive(lvgl_home):
     mark = lvgl_home.manager.command_mark()
     lvgl_home.nextion.tap_screen(*US_CEILING_TILE)
     cmd = lvgl_home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)
-    assert cmd.first_page_turn_on.affect_lights == pb.NSPanelMQTTManagerCommand.CEILING_LIGHTS
+    assert cmd.first_page_turn_on.affect_lights == pb.NSPanelMQTTManagerCommand.ALL
 
-    before = region(lvgl_home.nextion, US_FOOTER_BOX)
-    lvgl_home.nextion.tap_screen(*US_MODE_ALL)
-    lvgl_home.nextion.wait_for(lambda n: (region(n, US_FOOTER_BOX) != before).any(), timeout=30,
-                               what="the mode switch redrawn after a screenshot")
+    before_toggle = region(lvgl_home.nextion, US_CEILING_TILE_BOX)
+    lvgl_home.manager.rooms[1].num_ceiling_lights_on = 1
+    lvgl_home.manager.rooms[1].ceiling_lights_dim_level = 40
+    lvgl_home.manager.publish_room(1)
+    lvgl_home.nextion.wait_for(lambda n: (region(n, US_CEILING_TILE_BOX) != before_toggle).any(), timeout=30,
+                               what="the toggle redrawn after a screenshot")
     # And the next screenshot shows that change too.
     headers, body, display = capture_matching_display(lvgl_home, "raw")
     import numpy as np
