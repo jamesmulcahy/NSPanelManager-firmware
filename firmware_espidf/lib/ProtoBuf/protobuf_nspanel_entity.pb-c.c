@@ -49,6 +49,12 @@ void   nspanel_entity_state__cover__init
   static const NSPanelEntityState__Cover init_value = NSPANEL_ENTITY_STATE__COVER__INIT;
   *message = init_value;
 }
+void   nspanel_entity_state__switch__init
+                     (NSPanelEntityState__Switch         *message)
+{
+  static const NSPanelEntityState__Switch init_value = NSPANEL_ENTITY_STATE__SWITCH__INIT;
+  *message = init_value;
+}
 void   nspanel_entity_state__init
                      (NSPanelEntityState         *message)
 {
@@ -1294,7 +1300,71 @@ const ProtobufCMessageDescriptor nspanel_entity_state__cover__descriptor =
   (ProtobufCMessageInit) nspanel_entity_state__cover__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[4] =
+static const ProtobufCFieldDescriptor nspanel_entity_state__switch__field_descriptors[3] =
+{
+  {
+    "switch_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Switch, switch_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "name",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Switch, name),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "state",
+    3,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Switch, state),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_entity_state__switch__field_indices_by_name[] = {
+  1,   /* field[1] = name */
+  2,   /* field[2] = state */
+  0,   /* field[0] = switch_id */
+};
+static const ProtobufCIntRange nspanel_entity_state__switch__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 3 }
+};
+const ProtobufCMessageDescriptor nspanel_entity_state__switch__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelEntityState.Switch",
+  "Switch",
+  "NSPanelEntityState__Switch",
+  "",
+  sizeof(NSPanelEntityState__Switch),
+  3,
+  nspanel_entity_state__switch__field_descriptors,
+  nspanel_entity_state__switch__field_indices_by_name,
+  1,  nspanel_entity_state__switch__number_ranges,
+  (ProtobufCMessageInit) nspanel_entity_state__switch__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[5] =
 {
   {
     "light",
@@ -1344,17 +1414,30 @@ static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[4]
     0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "switch",
+    5,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelEntityState, entity_case),
+    offsetof(NSPanelEntityState, switch_),
+    &nspanel_entity_state__switch__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_entity_state__field_indices_by_name[] = {
   3,   /* field[3] = cover */
   0,   /* field[0] = light */
   2,   /* field[2] = media_player */
+  4,   /* field[4] = switch */
   1,   /* field[1] = thermostat */
 };
 static const ProtobufCIntRange nspanel_entity_state__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 4 }
+  { 0, 5 }
 };
 const ProtobufCMessageDescriptor nspanel_entity_state__descriptor =
 {
@@ -1364,7 +1447,7 @@ const ProtobufCMessageDescriptor nspanel_entity_state__descriptor =
   "NSPanelEntityState",
   "",
   sizeof(NSPanelEntityState),
-  4,
+  5,
   nspanel_entity_state__field_descriptors,
   nspanel_entity_state__field_indices_by_name,
   1,  nspanel_entity_state__number_ranges,

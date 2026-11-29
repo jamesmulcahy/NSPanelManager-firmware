@@ -23,6 +23,7 @@ typedef struct NSPanelEntityState__Thermostat__ThermostatOption__ThermostatOptio
 typedef struct NSPanelEntityState__MediaPlayer NSPanelEntityState__MediaPlayer;
 typedef struct NSPanelEntityState__MediaPlayer__SourceSelection NSPanelEntityState__MediaPlayer__SourceSelection;
 typedef struct NSPanelEntityState__Cover NSPanelEntityState__Cover;
+typedef struct NSPanelEntityState__Switch NSPanelEntityState__Switch;
 
 
 /* --- enums --- */
@@ -255,12 +256,25 @@ struct  NSPanelEntityState__Cover
     , 0, (char *)protobuf_c_empty_string, NSPANEL_ENTITY_STATE__COVER__COVER_STATE__UNKNOWN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0 }
 
 
+struct  NSPanelEntityState__Switch
+{
+  ProtobufCMessage base;
+  int32_t switch_id;
+  char *name;
+  protobuf_c_boolean state;
+};
+#define NSPANEL_ENTITY_STATE__SWITCH__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_entity_state__switch__descriptor) \
+    , 0, (char *)protobuf_c_empty_string, 0 }
+
+
 typedef enum {
   NSPANEL_ENTITY_STATE__ENTITY__NOT_SET = 0,
   NSPANEL_ENTITY_STATE__ENTITY_LIGHT = 1,
   NSPANEL_ENTITY_STATE__ENTITY_THERMOSTAT = 2,
   NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER = 3,
-  NSPANEL_ENTITY_STATE__ENTITY_COVER = 4
+  NSPANEL_ENTITY_STATE__ENTITY_COVER = 4,
+  NSPANEL_ENTITY_STATE__ENTITY_SWITCH = 5
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ENTITY_STATE__ENTITY__CASE)
 } NSPanelEntityState__EntityCase;
 
@@ -273,6 +287,7 @@ struct  NSPanelEntityState
     NSPanelEntityState__Thermostat *thermostat;
     NSPanelEntityState__MediaPlayer *media_player;
     NSPanelEntityState__Cover *cover;
+    NSPanelEntityState__Switch *switch_;
   };
 };
 #define NSPANEL_ENTITY_STATE__INIT \
@@ -301,6 +316,9 @@ void   nspanel_entity_state__media_player__init
 /* NSPanelEntityState__Cover methods */
 void   nspanel_entity_state__cover__init
                      (NSPanelEntityState__Cover         *message);
+/* NSPanelEntityState__Switch methods */
+void   nspanel_entity_state__switch__init
+                     (NSPanelEntityState__Switch         *message);
 /* NSPanelEntityState methods */
 void   nspanel_entity_state__init
                      (NSPanelEntityState         *message);
@@ -343,6 +361,9 @@ typedef void (*NSPanelEntityState__MediaPlayer_Closure)
 typedef void (*NSPanelEntityState__Cover_Closure)
                  (const NSPanelEntityState__Cover *message,
                   void *closure_data);
+typedef void (*NSPanelEntityState__Switch_Closure)
+                 (const NSPanelEntityState__Switch *message,
+                  void *closure_data);
 typedef void (*NSPanelEntityState_Closure)
                  (const NSPanelEntityState *message,
                   void *closure_data);
@@ -363,6 +384,7 @@ extern const ProtobufCMessageDescriptor nspanel_entity_state__media_player__sour
 extern const ProtobufCEnumDescriptor    nspanel_entity_state__media_player__playback_state__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_entity_state__cover__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_entity_state__cover__cover_state__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_entity_state__switch__descriptor;
 
 PROTOBUF_C__END_DECLS
 

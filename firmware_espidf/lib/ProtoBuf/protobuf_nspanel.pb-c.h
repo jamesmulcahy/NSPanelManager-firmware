@@ -24,6 +24,8 @@ typedef struct NSPanelStatusReport NSPanelStatusReport;
 typedef struct BuildInfo BuildInfo;
 typedef struct NSPanelRoomEntitiesPage NSPanelRoomEntitiesPage;
 typedef struct NSPanelRoomEntitiesPage__EntitySlot NSPanelRoomEntitiesPage__EntitySlot;
+typedef struct NSPanelRoomLayout NSPanelRoomLayout;
+typedef struct NSPanelRoomLayout__Tile NSPanelRoomLayout__Tile;
 typedef struct NSPanelRoomStatus NSPanelRoomStatus;
 typedef struct NSPanelWeatherUpdate NSPanelWeatherUpdate;
 typedef struct NSPanelWeatherUpdate__ForecastItem NSPanelWeatherUpdate__ForecastItem;
@@ -41,6 +43,8 @@ typedef struct NSPanelMQTTManagerCommand__ThermostatTemperatureCommand NSPanelMQ
 typedef struct NSPanelMQTTManagerCommand__ThermostatCommand NSPanelMQTTManagerCommand__ThermostatCommand;
 typedef struct NSPanelMQTTManagerCommand__MediaPlayerCommand NSPanelMQTTManagerCommand__MediaPlayerCommand;
 typedef struct NSPanelMQTTManagerCommand__CoverCommand NSPanelMQTTManagerCommand__CoverCommand;
+typedef struct NSPanelMQTTManagerCommand__TileTap NSPanelMQTTManagerCommand__TileTap;
+typedef struct NSPanelMQTTManagerCommand__RoomCoversCommand NSPanelMQTTManagerCommand__RoomCoversCommand;
 typedef struct NSPanelMQTTManagerCommand__LvglLook NSPanelMQTTManagerCommand__LvglLook;
 
 
@@ -163,6 +167,32 @@ typedef enum _NSPanelRoomEntitiesPage__EntitySlot__EntityType {
   NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_COVER = 7
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE)
 } NSPanelRoomEntitiesPage__EntitySlot__EntityType;
+typedef enum _NSPanelRoomLayout__Tile__Kind {
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED = 0,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__LIGHT = 1,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__SWITCH = 2,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__BUTTON = 3,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__MEDIA_PLAYER = 4,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__COVER = 5,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__THERMOSTAT = 6,
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE = 7
+    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_LAYOUT__TILE__KIND)
+} NSPanelRoomLayout__Tile__Kind;
+/*
+ * M4. Covers in the room and what they add up to.
+ */
+typedef enum _NSPanelRoomStatus__RoomCoversState {
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_UNKNOWN = 0,
+  /*
+   * Aggregated by the manager (Room in MQTTManager)
+   */
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPEN = 1,
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSED = 2,
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPENING = 3,
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSING = 4,
+  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_MIXED = 5
+    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE)
+} NSPanelRoomStatus__RoomCoversState;
 typedef enum _NSPanelEnergyUpdate__Availability {
   /*
    * Not set up in the manager: the card leaves this part out
@@ -505,6 +535,57 @@ struct  NSPanelRoomEntitiesPage
     , 0, 0, (char *)protobuf_c_empty_string, 0,NULL }
 
 
+struct  NSPanelRoomLayout__Tile
+{
+  ProtobufCMessage base;
+  NSPanelRoomLayout__Tile__Kind kind;
+  /*
+   * Entity id; Scene id for SCENE
+   */
+  int32_t id;
+  char *name;
+  /*
+   * Its NSPanelEntityState topic; empty for BUTTON and SCENE
+   */
+  char *mqtt_state_topic;
+};
+#define NSPANEL_ROOM_LAYOUT__TILE__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_layout__tile__descriptor) \
+    , NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string }
+
+
+/*
+ * The room's tiles in order (overview + tile pages). Retained on
+ * nspanel/mqttmanager_<address>/room/<room_id>/layout and republished only when it changes
+ * (config, not state). Tile state comes from each tile's own NSPanelEntityState topic.
+ */
+struct  NSPanelRoomLayout
+{
+  ProtobufCMessage base;
+  int32_t room_id;
+  /*
+   * 4, 6 or 8 tiles per page
+   */
+  int32_t tile_density;
+  /*
+   * "Ceiling" for migrated rooms
+   */
+  char *light_group_a_name;
+  /*
+   * "Table"
+   */
+  char *light_group_b_name;
+  /*
+   * In room order. Scenes among them are also the overview chips
+   */
+  size_t n_tiles;
+  NSPanelRoomLayout__Tile **tiles;
+};
+#define NSPANEL_ROOM_LAYOUT__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_layout__descriptor) \
+    , 0, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0,NULL }
+
+
 /*
  * Data showed on the main page.
  * When pressing "next room" it will request a new NSPanelRoomStatus from the manager.
@@ -540,10 +621,29 @@ struct  NSPanelRoomStatus
    */
   int32_t num_color_temperature_lights;
   protobuf_c_boolean color_temperature_lights_known;
+  /*
+   * Main-page lights (controlled_from_main_page) by group. Ungrouped lights count only in num_lights.
+   */
+  int32_t num_lights;
+  int32_t num_lights_on;
+  int32_t num_group_a_lights;
+  int32_t num_group_a_lights_on;
+  int32_t group_a_dim_level;
+  int32_t group_a_color_temperature_value;
+  int32_t num_group_b_lights;
+  int32_t num_group_b_lights_on;
+  int32_t group_b_dim_level;
+  int32_t group_b_color_temperature_value;
+  /*
+   * M4. The playing media player (else the room's first, in room order); 0 when the room has none.
+   */
+  int32_t active_media_player_id;
+  int32_t num_covers;
+  NSPanelRoomStatus__RoomCoversState covers_state;
 };
 #define NSPANEL_ROOM_STATUS__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_status__descriptor) \
-    , 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,NULL, 0, 0 }
+    , 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_UNKNOWN }
 
 
 struct  NSPanelWeatherUpdate__ForecastItem
@@ -675,6 +775,10 @@ struct  NSPanelEnergyUpdate
     , NSPANEL_ENERGY_UPDATE__AVAILABILITY__NOT_CONFIGURED, 0, NSPANEL_ENERGY_UPDATE__AVAILABILITY__NOT_CONFIGURED, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, NSPANEL_ENERGY_UPDATE__AVAILABILITY__NOT_CONFIGURED, 0, 0, 0 }
 
 
+/*
+ * The group sliders on the room overview reuse FirstPageTurnLightOn/Off: CEILING_LIGHTS means
+ * light group A and TABLE_LIGHTS means light group B (the names change at cleanup).
+ */
 struct  NSPanelMQTTManagerCommand__FirstPageTurnLightOn
 {
   ProtobufCMessage base;
@@ -836,6 +940,39 @@ struct  NSPanelMQTTManagerCommand__CoverCommand
 
 
 /*
+ * A tap on a tile: the tile's primary action. Light/switch: toggle. Button: press. Scene: activate.
+ * Media player: play/pause. Cover: stop if moving, else close if open, else open.
+ * Thermostat taps open the detail page on the panel and send nothing.
+ */
+struct  NSPanelMQTTManagerCommand__TileTap
+{
+  ProtobufCMessage base;
+  NSPanelRoomLayout__Tile__Kind kind;
+  int32_t id;
+};
+#define NSPANEL_MQTTMANAGER_COMMAND__TILE_TAP__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__tile_tap__descriptor) \
+    , NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED, 0 }
+
+
+/*
+ * M4. Every cover in the room.
+ */
+struct  NSPanelMQTTManagerCommand__RoomCoversCommand
+{
+  ProtobufCMessage base;
+  int32_t room_id;
+  /*
+   * OPEN, CLOSE or STOP only
+   */
+  NSPanelMQTTManagerCommand__CoverCommand__Action action;
+};
+#define NSPANEL_MQTTMANAGER_COMMAND__ROOM_COVERS_COMMAND__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__room_covers_command__descriptor) \
+    , 0, NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION__NONE }
+
+
+/*
  * A look chosen on the panel (LVGL mode), to be saved as the panel's lvgl_theme and lvgl_background.
  * The manager confirms it with a config that carries the same look (NSPanelConfig fields 49 and 50).
  */
@@ -868,7 +1005,9 @@ typedef enum {
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_THERMOSTAT_COMMAND = 8,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_MEDIA_PLAYER_COMMAND = 9,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_COVER_COMMAND = 10,
-  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_LVGL_LOOK = 11
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_LVGL_LOOK = 11,
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TILE_TAP = 12,
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_ROOM_COVERS_COMMAND = 13
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA__CASE)
 } NSPanelMQTTManagerCommand__CommandDataCase;
 
@@ -892,6 +1031,8 @@ struct  NSPanelMQTTManagerCommand
     NSPanelMQTTManagerCommand__MediaPlayerCommand *media_player_command;
     NSPanelMQTTManagerCommand__CoverCommand *cover_command;
     NSPanelMQTTManagerCommand__LvglLook *lvgl_look;
+    NSPanelMQTTManagerCommand__TileTap *tile_tap;
+    NSPanelMQTTManagerCommand__RoomCoversCommand *room_covers_command;
   };
 };
 #define NSPANEL_MQTTMANAGER_COMMAND__INIT \
@@ -1006,6 +1147,28 @@ NSPanelRoomEntitiesPage *
 void   nspanel_room_entities_page__free_unpacked
                      (NSPanelRoomEntitiesPage *message,
                       ProtobufCAllocator *allocator);
+/* NSPanelRoomLayout__Tile methods */
+void   nspanel_room_layout__tile__init
+                     (NSPanelRoomLayout__Tile         *message);
+/* NSPanelRoomLayout methods */
+void   nspanel_room_layout__init
+                     (NSPanelRoomLayout         *message);
+size_t nspanel_room_layout__get_packed_size
+                     (const NSPanelRoomLayout   *message);
+size_t nspanel_room_layout__pack
+                     (const NSPanelRoomLayout   *message,
+                      uint8_t             *out);
+size_t nspanel_room_layout__pack_to_buffer
+                     (const NSPanelRoomLayout   *message,
+                      ProtobufCBuffer     *buffer);
+NSPanelRoomLayout *
+       nspanel_room_layout__unpack
+                     (ProtobufCAllocator  *allocator,
+                      size_t               len,
+                      const uint8_t       *data);
+void   nspanel_room_layout__free_unpacked
+                     (NSPanelRoomLayout *message,
+                      ProtobufCAllocator *allocator);
 /* NSPanelRoomStatus methods */
 void   nspanel_room_status__init
                      (NSPanelRoomStatus         *message);
@@ -1118,6 +1281,12 @@ void   nspanel_mqttmanager_command__media_player_command__init
 /* NSPanelMQTTManagerCommand__CoverCommand methods */
 void   nspanel_mqttmanager_command__cover_command__init
                      (NSPanelMQTTManagerCommand__CoverCommand         *message);
+/* NSPanelMQTTManagerCommand__TileTap methods */
+void   nspanel_mqttmanager_command__tile_tap__init
+                     (NSPanelMQTTManagerCommand__TileTap         *message);
+/* NSPanelMQTTManagerCommand__RoomCoversCommand methods */
+void   nspanel_mqttmanager_command__room_covers_command__init
+                     (NSPanelMQTTManagerCommand__RoomCoversCommand         *message);
 /* NSPanelMQTTManagerCommand__LvglLook methods */
 void   nspanel_mqttmanager_command__lvgl_look__init
                      (NSPanelMQTTManagerCommand__LvglLook         *message);
@@ -1169,6 +1338,12 @@ typedef void (*NSPanelRoomEntitiesPage__EntitySlot_Closure)
 typedef void (*NSPanelRoomEntitiesPage_Closure)
                  (const NSPanelRoomEntitiesPage *message,
                   void *closure_data);
+typedef void (*NSPanelRoomLayout__Tile_Closure)
+                 (const NSPanelRoomLayout__Tile *message,
+                  void *closure_data);
+typedef void (*NSPanelRoomLayout_Closure)
+                 (const NSPanelRoomLayout *message,
+                  void *closure_data);
 typedef void (*NSPanelRoomStatus_Closure)
                  (const NSPanelRoomStatus *message,
                   void *closure_data);
@@ -1217,6 +1392,12 @@ typedef void (*NSPanelMQTTManagerCommand__MediaPlayerCommand_Closure)
 typedef void (*NSPanelMQTTManagerCommand__CoverCommand_Closure)
                  (const NSPanelMQTTManagerCommand__CoverCommand *message,
                   void *closure_data);
+typedef void (*NSPanelMQTTManagerCommand__TileTap_Closure)
+                 (const NSPanelMQTTManagerCommand__TileTap *message,
+                  void *closure_data);
+typedef void (*NSPanelMQTTManagerCommand__RoomCoversCommand_Closure)
+                 (const NSPanelMQTTManagerCommand__RoomCoversCommand *message,
+                  void *closure_data);
 typedef void (*NSPanelMQTTManagerCommand__LvglLook_Closure)
                  (const NSPanelMQTTManagerCommand__LvglLook *message,
                   void *closure_data);
@@ -1247,7 +1428,11 @@ extern const ProtobufCMessageDescriptor build_info__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_entities_page__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_entities_page__entity_slot__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_room_entities_page__entity_slot__entity_type__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_room_layout__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor;
+extern const ProtobufCEnumDescriptor    nspanel_room_layout__tile__kind__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_status__descriptor;
+extern const ProtobufCEnumDescriptor    nspanel_room_status__room_covers_state__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_weather_update__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_weather_update__forecast_item__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_calendar_update__descriptor;
@@ -1267,6 +1452,8 @@ extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__media_playe
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__media_player_command__playback_action__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__cover_command__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__cover_command__action__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__tile_tap__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__room_covers_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__lvgl_look__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__affect_lights_options__descriptor;
 
