@@ -29,10 +29,20 @@ void OverviewPage::show() {
       LvglUi::defer([action, value]() { OverviewPage::_action((int)action, value); });
     };
     OverviewView::is_swipe = []() { return LvglUi::swiping(); };
+    OverviewView::on_overflow = [](int content_px, int body_px) {
+      // GUI task. Once per room: show() runs on every state change.
+      static uint32_t logged_room = 0;
+      const uint32_t room = RoomManager::get_current_room_id();
+      if (logged_room != room) {
+        logged_room = room;
+        ESP_LOGI("Overview", "room %u content %d px exceeds %d px", (unsigned)room, content_px, body_px);
+      }
+    };
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
     // The room list needs every room's name; most arrive only once (ROOM_NAMES_UPDATED).
     RoomManager::request_room_names();
   }
+  ESP_LOGD(TAG, "Showing the overview.");
   RoomPages::note_overview();
   RoomManager::set_visible_tiles(0, 0); // No tile is on screen (the overview shows no tile's state yet)
 

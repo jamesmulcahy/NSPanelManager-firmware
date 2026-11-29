@@ -818,30 +818,20 @@ static RoomChromeState room_chrome(const char *room, int page_index, int page_co
   return chrome;
 }
 
-// The overview's scrolling body: the one object that scrolls vertically only (OverviewView makes it so).
-static lv_obj_t *find_scroller(lv_obj_t *obj) {
-  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(obj) == LV_DIR_VER) {
-    return obj;
-  }
-  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++) {
-    if (lv_obj_t *found = find_scroller(lv_obj_get_child(obj, i))) {
-      return found;
-    }
-  }
-  return NULL;
+// Overflow of the sections above the chips, reported by the view (nothing scrolls: it clips).
+static int overflow_content = 0, overflow_body = 0;
+static void note_overflow(int content, int body) {
+  overflow_content = content;
+  overflow_body = body;
 }
-
-// How tall the overview is against its body, printed once per page size (the background-preset runs draw it again).
 static void report_height(lv_obj_t *root, const char *name, bool landscape) {
-  static std::set<std::string> done;
-  const char *size = Theme::hd() ? "hd" : landscape ? "eu" : "us";
-  if (!done.insert(std::string(size) + name).second) {
-    return;
+  const char *size = landscape ? "eu" : "us";
+  if (overflow_content > 0) {
+    printf("room height  %-30s %-2s: sections %d px exceed the body's %d px (clipped)\n", name, size, overflow_content, overflow_body);
+  } else {
+    printf("room height  %-30s %-2s: sections fit\n", name, size);
   }
-  lv_obj_t *body = find_scroller(root);
-  lv_obj_update_layout(body);
-  const int body_h = lv_obj_get_height(body), over = lv_obj_get_scroll_bottom(body) + lv_obj_get_scroll_top(body);
-  printf("room height  %-30s %-2s: body %d px, content %d px, %s\n", name, size, body_h, body_h + over, over > 0 ? "scrolls" : "fits");
+  overflow_content = overflow_body = 0;
 }
 
 static OverviewState overview;
@@ -862,6 +852,20 @@ static void overview_full() {
   overview.covers = {true, 3, OverviewCovers::State::MIXED};
   overview.climate = {true, "Kitchen", "71\xC2\xB0", "68\xC2\xB0", NSPM_ICON_FIRE};
   overview.scene_chips = {"Dinner", "Bright", "Off", "Movie", "Night", "Morning", "Cleaning", "Party"}; // 9 scenes: the first 8
+}
+// fixture "living": a realistic big room: group B lights only, media, covers and four scene chips, all of which fit.
+static void overview_living() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Living Room", 0, 3);
+  overview.lights.shown = true;
+  overview.lights.on = true;
+  overview.lights.brightness = 50;
+  overview.lights.has_color_temperature = true;
+  overview.lights.color_temperature = 30;
+  overview.lights.groups[1] = {true, "Table", 50};
+  overview.media = {true, "Living Room Sonos", "Harvest Moon", "Neil Young", true, true, true};
+  overview.covers = {true, 2, OverviewCovers::State::OPEN};
+  overview.scene_chips = {"Dinner", "Movie", "Relax", "Off"};
 }
 static void overview_lights_only() {
   overview = OverviewState();
@@ -892,25 +896,21 @@ static void overview_long_names() {
   overview.scene_chips = {"Late Evening Relax", "Wake Up Slowly"};
 }
 
-static void build_overview(lv_obj_t *root, bool landscape, const char *name, void (*fixture)(), bool scrolled = false) {
+static void build_overview(lv_obj_t *root, bool landscape, const char *name, void (*fixture)()) {
   fixture();
+  OverviewView::on_overflow = note_overflow;
   OverviewView::build(root, landscape);
   OverviewView::show(overview);
   report_height(root, name, landscape);
-  if (scrolled) {
-    // To the bottom, as a finger would leave it: the last chips show.
-    lv_obj_t *body = find_scroller(root);
-    lv_obj_scroll_by(body, 0, -lv_obj_get_scroll_bottom(body), LV_ANIM_OFF);
-  }
 }
 #define OVERVIEW_CASE(case_name, fixture, ...) \
-  static void build_room_overview_##fixture(lv_obj_t *root, bool landscape) { build_overview(root, landscape, case_name, overview_##fixture, ##__VA_ARGS__); }
+  static void build_room_overview_##fixture(lv_obj_t *root, bool landscape) { build_overview(root, landscape, case_name, overview_##fixture); }
 OVERVIEW_CASE("room-overview-full", full)
 OVERVIEW_CASE("room-overview-lights_only", lights_only)
 OVERVIEW_CASE("room-overview-no_lights", no_lights)
 OVERVIEW_CASE("room-overview-climate_only", climate_only)
 OVERVIEW_CASE("room-overview-long_names", long_names)
-static void build_room_overview_full_scrolled(lv_obj_t *root, bool landscape) { build_overview(root, landscape, "room-overview-full-scrolled", overview_full, true); }
+OVERVIEW_CASE("room-overview-living", living)
 
 static void update_overview_brightness() {
   overview.lights.brightness = 35;
@@ -1083,7 +1083,7 @@ const std::vector<PageCase> &page_cases() {
       {"timer-alarm", build_timer_alarm, "a second timer done", update_timer_alarm},
       {"clean-screen", build_clean, "countdown tick", update_clean},
       {"room-overview-full", build_room_overview_full, "master brightness 70 -> 35", update_overview_brightness},
-      {"room-overview-full-scrolled", build_room_overview_full_scrolled, nullptr, nullptr},
+      {"room-overview-living", build_room_overview_living, nullptr, nullptr},
       {"room-overview-full-picker", build_room_overview_full, "room list opens", open_overview_picker},
       {"room-overview-lights_only", build_room_overview_lights_only, nullptr, nullptr},
       {"room-overview-no_lights", build_room_overview_no_lights, nullptr, nullptr},
