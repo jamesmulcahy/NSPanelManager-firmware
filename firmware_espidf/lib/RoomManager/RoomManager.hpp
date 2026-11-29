@@ -117,6 +117,12 @@ public:
   static void retry_holds();
 
   /**
+   * @brief Whether an event could not be posted (the queue stayed full) since the last call, and clears it: a page
+   * that missed it may be stale and should look at everything again. Any task.
+   */
+  static bool take_dropped_events() { return RoomManager::_events_dropped.exchange(false); }
+
+  /**
    * @brief Navigate to the default room
    * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
    */
@@ -290,6 +296,7 @@ private:
 
   // Vars:
   // The holds on the topics below. _subscriptions_mutex serialises replacing them, from any task.
+  static inline std::atomic<bool> _events_dropped = false;
   static inline std::mutex _subscriptions_mutex;
   // Serialises go_to_room_id(), which changes the room id and the room's holds together. Taken before the others.
   static inline std::mutex _navigation_mutex;

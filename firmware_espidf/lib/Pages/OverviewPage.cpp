@@ -57,6 +57,10 @@ void OverviewPage::unshow() {
 
 void OverviewPage::_handle_roommanager_event(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   // RoomManager's loop: only draw, or ask LvglUi's task, which may change the page.
+  if (RoomPages::take_resync()) {
+    RoomPages::request_reconcile(); // Something was dropped: look at everything, which covers this event too
+    return;
+  }
   switch (event_id) {
   case roommanager_event_t::HOME_PAGE_UPDATED:
   case roommanager_event_t::ROOM_LAYOUT_UPDATED:

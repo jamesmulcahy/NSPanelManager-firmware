@@ -659,7 +659,10 @@ void RoomManager::_post_event(roommanager_event_t event, int32_t index) {
   // lost here is replaced by the next one; the layout and the room's own events are posted the same way.
   if (esp_event_post_to(RoomManager::_local_event_loop, ROOMMANAGER_EVENT, event, event == roommanager_event_t::ROOM_TILE_UPDATED ? &index : NULL,
                         event == roommanager_event_t::ROOM_TILE_UPDATED ? sizeof(index) : 0, pdMS_TO_TICKS(100)) != ESP_OK) {
-    ESP_LOGW("RoomManager", "Failed to post event %d (room layout or tile state).", (int)event);
+    // Not replaced by a later one if it was the last: the pages are told to look at everything again on the next event or minute.
+    if (!RoomManager::_events_dropped.exchange(true)) {
+      ESP_LOGW("RoomManager", "Failed to post event %d (room layout or tile state); the pages will resync.", (int)event);
+    }
   }
 }
 

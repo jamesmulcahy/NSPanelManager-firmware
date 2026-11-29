@@ -180,8 +180,21 @@ void RoomPages::open_menu() {
 
 void RoomPages::request_reconcile() {
   if (!RoomPages::_reconcile_pending.exchange(true) && !LvglUi::defer([]() { RoomPages::reconcile(); })) {
-    RoomPages::_reconcile_pending = false; // Not queued: the next event asks again
+    RoomPages::_reconcile_pending = false; // Not queued: the next event or the minute asks again
+    RoomPages::note_dropped("a reconcile");
   }
+}
+
+void RoomPages::note_dropped(const char *what) {
+  if (!RoomPages::_resync.exchange(true)) {
+    ESP_LOGW(TAG, "Dropped %s: the screen may be stale until the next event or minute.", what);
+  }
+}
+
+bool RoomPages::take_resync() {
+  const bool dropped_here = RoomPages::_resync.exchange(false);
+  const bool dropped_there = RoomManager::take_dropped_events();
+  return dropped_here || dropped_there;
 }
 
 void RoomPages::reconcile() {
@@ -190,6 +203,7 @@ void RoomPages::reconcile() {
   if (!RoomPages::showing()) {
     return;
   }
+  RoomManager::retry_holds(); // Any tile topic that failed to subscribe
   const uint32_t room = RoomManager::get_current_room_id();
   if (RoomPages::_page_room != room) {
     // The room changed under the page (the screensaver, the default room, a picker race): its first page.
@@ -295,8 +309,10 @@ void RoomPages::handle_config_update(void *arg, esp_event_base_t event_base, int
 }
 
 void RoomPages::on_minute() {
-  // LvglUi's task, once a minute: the clock in the corner.
-  if (InterfaceManager::is_current_page(OverviewPage::unshow)) {
+  // LvglUi's task, once a minute: the clock in the corner, and a full look at the page if something was dropped.
+  if (RoomPages::take_resync() && RoomPages::showing()) {
+    RoomPages::reconcile();
+  } else if (InterfaceManager::is_current_page(OverviewPage::unshow)) {
     OverviewPage::render();
   } else if (InterfaceManager::is_current_page(TilesPage::unshow)) {
     TilesPage::render();

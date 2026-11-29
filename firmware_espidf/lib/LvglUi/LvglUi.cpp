@@ -137,7 +137,7 @@ void LvglUi::_start_terminal() {
 }
 
 void LvglUi::show(View view, void (*build)(lv_obj_t *parent, bool landscape), std::function<void()> apply) {
-  LvglRenderer::post([view, build, apply]() {
+  const bool posted = LvglRenderer::post([view, build, apply]() {
     if (LvglUi::_view != view) {
       bool landscape = LvglRenderer::landscape();
       build(Theme::page_root(LvglRenderer::pages_screen(), landscape), landscape);
@@ -148,6 +148,9 @@ void LvglUi::show(View view, void (*build)(lv_obj_t *parent, bool landscape), st
     LvglUi::_apply = apply;
     apply();
   });
+  if (!posted) {
+    RoomPages::note_dropped("a page draw"); // The page will be drawn again on the next event or minute
+  }
   LvglRenderer::activate(LvglRenderer::Screen::PAGES);
 }
 

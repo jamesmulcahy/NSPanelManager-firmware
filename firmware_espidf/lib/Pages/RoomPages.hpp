@@ -79,6 +79,17 @@ public:
   static void request_reconcile();
 
   /**
+   * A draw or an event was dropped (a full queue): the screen may be stale. The next RoomManager event or the
+   * minute tick turns it into a full reconcile. Logs once at WARN until that happens. Any task.
+   */
+  static void note_dropped(const char *what);
+
+  /**
+   * Whether something was dropped since the last call (this or RoomManager's events), and clears it. Any task.
+   */
+  static bool take_resync();
+
+  /**
    * LvglUi's task: make the page that is up match the sequence (the layout arrived, the lights went, the room
    * changed under the page), then draw it.
    */
@@ -135,5 +146,6 @@ private:
   static inline std::atomic<int> _tile_page = 0;
   static inline std::atomic<uint32_t> _page_room = 0; // The room _on_overview and _tile_page are of
   static inline std::atomic<bool> _reconcile_pending = false;
+  static inline std::atomic<bool> _resync = false;
   static inline std::atomic<int32_t> _last_default_room = -1;
 };

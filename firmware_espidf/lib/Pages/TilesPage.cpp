@@ -92,6 +92,10 @@ void TilesPage::unshow() {
 
 void TilesPage::_handle_roommanager_event(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   // RoomManager's loop: only draw, or ask LvglUi's task, which may change the page.
+  if (RoomPages::take_resync()) {
+    RoomPages::request_reconcile(); // Something was dropped: look at everything, which covers this event too
+    return;
+  }
   switch (event_id) {
   case roommanager_event_t::HOME_PAGE_UPDATED:
   case roommanager_event_t::ROOM_LAYOUT_UPDATED:
@@ -163,6 +167,7 @@ void TilesPage::_tile_updated(int32_t index) {
   const uint32_t generation = TilesPage::_gate.generation();
   if (!LvglRenderer::post([generation]() { TilesPage::_flush_tiles(generation); })) {
     TilesPage::_gate.post_failed(); // Dropped: the next update asks again
+    RoomPages::note_dropped("a tile redraw"); // ... and the next event or minute redraws the whole page
   }
 }
 
