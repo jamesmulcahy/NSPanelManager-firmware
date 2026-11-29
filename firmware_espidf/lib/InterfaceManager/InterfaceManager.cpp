@@ -1,8 +1,7 @@
 #include <ConfigManager.hpp>
-#include <EntitiesPage.hpp>
 #include <EntityPage.hpp>
 #include <GUI_data.hpp>
-#include <HomePage.hpp>
+#include <RoomPages.hpp>
 #include <InterfaceManager.hpp>
 #include <LoadingPage.hpp>
 #include <LvglUi.hpp>
@@ -256,33 +255,8 @@ void InterfaceManager::show_default_page() {
     InterfaceManager::_show_legacy_screen();
     return;
   }
-  std::shared_ptr<NSPanelConfig> config;
-  if (NSPM_ConfigManager::get_config(&config) == ESP_OK) [[likely]] {
-    switch (config->default_page) {
-    case NSPanelConfig__NSPanelDefaultPage::NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__HOME: {
-      HomePage::show();
-      break;
-    }
-
-    case NSPanelConfig__NSPanelDefaultPage::NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__SCENES: {
-      EntitiesPage::show(EntitiesPage::display_type_t::SCENES);
-      break;
-    }
-
-    case NSPanelConfig__NSPanelDefaultPage::NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__ENTITIES: {
-      EntitiesPage::show(EntitiesPage::display_type_t::ENTITIES);
-      break;
-    }
-
-    default: {
-      ESP_LOGE("InterfaceManager", "Unknown default page %ld, will default to home page!", static_cast<uint32_t>(config->default_page));
-      HomePage::show();
-      break;
-    }
-    }
-  } else {
-    ESP_LOGE("InterfaceManager", "Failed to get config while trying to display the default page.");
-  }
+  // Always the room's pages, starting at the first: NSPanelConfig.default_page is no longer read (it goes at cleanup).
+  RoomPages::show_home();
 }
 
 esp_err_t InterfaceManager::go_to_hmi_page(const char *page, uint16_t mutex_timeout) {
@@ -393,7 +367,7 @@ void InterfaceManager::_task_page_transitions(void *param) {
     } else if (requested & PAGE_TRANSITION_SHOW_PAGE) {
       switch (InterfaceManager::_requested_page.exchange(PageRequest::NONE)) {
       case PageRequest::HOME:
-        HomePage::show();
+        RoomPages::show_home();
         break;
 
       case PageRequest::SCREEN_ON: {
@@ -453,7 +427,6 @@ void InterfaceManager::_associate_with_manager_if_ready() {
     } else if (!ConfigManager::has_updated) [[likely]] {
       ESP_LOGI("InterfaceManager", "Home page status and base config loaded.");
       RoomManager::go_to_default_room();
-      RoomManager::go_to_first_entities_page(); // Also select the first entities page for default room as this is the first time and no room is currently selected.
 
       if (!ScreensaverPage::showing()) {
         ESP_LOGD("InterfaceManager", "Screensaver is not active and new status received. Show default page.");
@@ -619,14 +592,6 @@ void InterfaceManager::_nspm_configmanager_event_handler(void *arg, esp_event_ba
       default:
         ESP_LOGE("InterfaceManager", "Unknown screensaver mode. Will not send state update.");
         break;
-      }
-
-      // Go to new default page if it has changed
-      if (InterfaceManager::_nspm_cur_config != nullptr) {
-        if (InterfaceManager::_nspm_cur_config->default_page != config->default_page && !ScreensaverPage::showing()) {
-          ESP_LOGD("InterfaceManager", "Navigating to new default page.");
-          InterfaceManager::show_default_page();
-        }
       }
 
       InterfaceManager::_nspm_cur_config = config;

@@ -14,6 +14,8 @@ using the same topics and retained-message conventions as the real manager
   manager -> nspanel/mqttmanager_<addr>/room/<id>/state        NSPanelRoomStatus (retained)
   manager -> nspanel/mqttmanager_<addr>/all_rooms_status       NSPanelRoomStatus (retained)
   manager -> nspanel/mqttmanager_<addr>/entity_pages/<id>/state NSPanelRoomEntitiesPage (retained)
+  manager -> nspanel/mqttmanager_<addr>/room/<id>/layout       NSPanelRoomLayout (retained), for a room with tiles
+  manager -> nspanel/mqttmanager_<addr>/entities/<kind>/<id>/state NSPanelEntityState of each tile that has one (retained)
   manager -> nspanel/mqttmanager_<addr>/status/weather          NSPanelWeatherUpdate (retained)
   panel   -> nspanel/mqttmanager_<addr>/command      NSPanelMQTTManagerCommand; its lvgl_look (a look
                                                      chosen on the panel) is, with confirm_looks,
@@ -38,6 +40,89 @@ log = logging.getLogger("manager")
 QEMU_HOST_ADDRESS = "10.0.2.2"
 
 
+Layout = pb.NSPanelRoomLayout
+TileKind = pb.NSPanelRoomLayout.Tile
+
+# The topic segment of each kind of entity that has a state topic (MQTTManager's entity classes).
+_STATE_TOPIC_KIND = {
+    TileKind.LIGHT: "lights",
+    TileKind.SWITCH: "switches",
+    TileKind.MEDIA_PLAYER: "media_players",
+    TileKind.COVER: "covers",
+    TileKind.THERMOSTAT: "thermostats",
+}
+
+
+@dataclass
+class Tile:
+    """One tile of a room's layout (ROOM_PAGES_CONTRACT.md section 2). `state` holds the fields of its
+    NSPanelEntityState message (Light, Switch, MediaPlayer, Cover or Thermostat) other than the id and name;
+    buttons and scenes have no state."""
+    kind: int
+    id: int
+    name: str
+    state: Dict[str, object] = field(default_factory=dict)
+
+    @property
+    def has_state(self) -> bool:
+        return self.kind in _STATE_TOPIC_KIND
+
+    def topic(self, base: str) -> str:
+        return "%s/entities/%s/%d/state" % (base, _STATE_TOPIC_KIND[self.kind], self.id) if self.has_state else ""
+
+    def entity_state(self) -> "pb.NSPanelEntityState":
+        from .proto import entity
+        state = entity.NSPanelEntityState()
+        if self.kind == TileKind.LIGHT:
+            state.light.CopyFrom(entity.NSPanelEntityState.Light(light_id=self.id, name=self.name, **self.state))
+        elif self.kind == TileKind.SWITCH:
+            state.switch.CopyFrom(entity.NSPanelEntityState.Switch(switch_id=self.id, name=self.name, **self.state))
+        elif self.kind == TileKind.MEDIA_PLAYER:
+            state.media_player.CopyFrom(entity.NSPanelEntityState.MediaPlayer(media_player_id=self.id, name=self.name, **self.state))
+        elif self.kind == TileKind.COVER:
+            state.cover.CopyFrom(entity.NSPanelEntityState.Cover(cover_id=self.id, name=self.name, **self.state))
+        elif self.kind == TileKind.THERMOSTAT:
+            state.thermostat.CopyFrom(entity.NSPanelEntityState.Thermostat(thermostat_id=self.id, name=self.name, **self.state))
+        else:
+            raise ValueError("a tile of kind %d has no state" % self.kind)
+        return state
+
+
+def light_tile(id: int, name: str, on: bool = False, brightness: int = 0) -> Tile:
+    return Tile(TileKind.LIGHT, id, name, {"state": on, "brightness": brightness, "can_color_temp": True})
+
+
+def switch_tile(id: int, name: str, on: bool = False) -> Tile:
+    return Tile(TileKind.SWITCH, id, name, {"state": on})
+
+
+def button_tile(id: int, name: str) -> Tile:
+    return Tile(TileKind.BUTTON, id, name)
+
+
+def scene_tile(id: int, name: str) -> Tile:
+    return Tile(TileKind.SCENE, id, name)
+
+
+def media_tile(id: int, name: str, state: str = "PAUSED", title: str = "", artist: str = "") -> Tile:
+    from .proto import entity
+    return Tile(TileKind.MEDIA_PLAYER, id, name, {"state": getattr(entity.NSPanelEntityState.MediaPlayer, state), "media_title": title,
+                                                 "media_artist": artist, "can_play": True, "can_pause": True})
+
+
+def cover_tile(id: int, name: str, state: str = "CLOSED", position: Optional[int] = None) -> Tile:
+    from .proto import entity
+    fields = {"state": getattr(entity.NSPanelEntityState.Cover, state), "can_open": True, "can_close": True, "can_stop": True}
+    if position is not None:
+        fields.update(has_position=True, position=position)
+    return Tile(TileKind.COVER, id, name, fields)
+
+
+def thermostat_tile(id: int, name: str, current: float = 71.0, setpoint: float = 68.0) -> Tile:
+    return Tile(TileKind.THERMOSTAT, id, name, {"has_current_temperature": True, "current_temperature": current, "set_temperature": setpoint,
+                                                "step_size": 1})
+
+
 @dataclass
 class Room:
     id: int
@@ -54,6 +139,22 @@ class Room:
     num_color_temperature_lights: Optional[int] = None
     entity_page_ids: List[int] = field(default_factory=list)
     scene_page_ids: List[int] = field(default_factory=list)
+    # The room's tiles in order (the overview's scene chips and the tile pages), published as its layout.
+    # None: no layout is published, as by a manager from before the room pages.
+    tiles: Optional[List[Tile]] = None
+    tile_density: int = 6
+    light_group_a_name: str = "Ceiling"
+    light_group_b_name: str = "Table"
+
+    def layout(self) -> "pb.NSPanelRoomLayout":
+        return pb.NSPanelRoomLayout(
+            room_id=self.id, tile_density=self.tile_density,
+            light_group_a_name=self.light_group_a_name, light_group_b_name=self.light_group_b_name,
+            tiles=[pb.NSPanelRoomLayout.Tile(kind=t.kind, id=t.id, name=t.name, mqtt_state_topic=t.topic(self.base))
+                   for t in self.tiles or []])
+
+    # The topic prefix the tiles' state topics hang off; FakeManager sets it when it takes the room.
+    base: str = ""
 
     def status(self) -> "pb.NSPanelRoomStatus":
         lights_on = self.num_ceiling_lights_on + self.num_table_lights_on
@@ -73,6 +174,17 @@ class Room:
             num_ceiling_lights_on=self.num_ceiling_lights_on,
             num_table_lights_on=self.num_table_lights_on,
             entity_page_ids=self.entity_page_ids,
+            # The main-page lights by group (fields 16-25); group A is the ceiling lights and B the table's
+            num_lights=self.num_ceiling_lights + self.num_table_lights,
+            num_lights_on=lights_on,
+            num_group_a_lights=self.num_ceiling_lights,
+            num_group_a_lights_on=self.num_ceiling_lights_on,
+            group_a_dim_level=self.ceiling_lights_dim_level,
+            group_a_color_temperature_value=self.color_temperature,
+            num_group_b_lights=self.num_table_lights,
+            num_group_b_lights_on=self.num_table_lights_on,
+            group_b_dim_level=self.table_lights_dim_level,
+            group_b_color_temperature_value=self.color_temperature,
         )
 
     def status_bytes(self) -> bytes:
@@ -92,10 +204,28 @@ class Room:
         return status.SerializeToString() + extra
 
 
+def office_tiles() -> List[Tile]:
+    """The Office's tiles, in the manager's automatic order (lights, media, covers, climate, switches, buttons, scenes):
+    15 tiles, three pages at density 6 (6, 6 and 3). Entity ids are the room's (1xx)."""
+    return [
+        light_tile(101, "Desk lamp"), light_tile(102, "Floor lamp"), light_tile(103, "Shelf"),
+        media_tile(101, "Office Sonos", "PAUSED"),
+        cover_tile(101, "Blinds left", "CLOSED", 0), cover_tile(102, "Blinds right", "OPEN", 100),
+        thermostat_tile(101, "Office Heat"),
+        switch_tile(101, "Fan"), switch_tile(102, "Heater"),
+        button_tile(101, "Doorbell"),
+        scene_tile(101, "Dinner"), scene_tile(102, "Bright"), scene_tile(103, "Off"), scene_tile(104, "Movie"), scene_tile(105, "Night"),
+    ]
+
+
+def kitchen_tiles() -> List[Tile]:
+    return [light_tile(201, "Island"), light_tile(202, "Pendant"), switch_tile(201, "Kettle"), scene_tile(201, "Morning")]
+
+
 def default_rooms() -> List[Room]:
     return [
-        Room(1, "Office", entity_page_ids=[11]),
-        Room(2, "Kitchen", entity_page_ids=[21]),
+        Room(1, "Office", entity_page_ids=[11], tiles=office_tiles()),
+        Room(2, "Kitchen", entity_page_ids=[21], tiles=kitchen_tiles()),
     ]
 
 
@@ -197,6 +327,8 @@ class FakeManager:
         self.port = port
         self.nspanel_id = nspanel_id
         self.rooms: Dict[int, Room] = {r.id: r for r in (rooms or default_rooms())}
+        for room in self.rooms.values():
+            room.base = self.base
         self.entity_pages = default_entity_pages()
         self.accept_registrations = True
         self.register_requests: List[dict] = []
@@ -286,6 +418,33 @@ class FakeManager:
     def publish_room(self, room_id: int) -> None:
         self.broker.publish("%s/room/%d/state" % (self.base, room_id), self.rooms[room_id].status_bytes(), retain=True)
 
+    def publish_layout(self, room_id: int) -> None:
+        """The room's layout, retained (a room with tiles=None has none), and the state of each of its tiles that has one."""
+        room = self.rooms[room_id]
+        room.base = self.base
+        if room.tiles is None:
+            return
+        self.broker.publish("%s/room/%d/layout" % (self.base, room_id), room.layout().SerializeToString(), retain=True)
+        for tile in room.tiles:
+            self.publish_tile(room_id, tile)
+
+    def publish_tile(self, room_id: int, tile: Tile) -> None:
+        if tile.has_state:
+            self.broker.publish(tile.topic(self.base), tile.entity_state().SerializeToString(), retain=True)
+
+    def tile(self, room_id: int, kind: int, tile_id: int) -> Tile:
+        for tile in self.rooms[room_id].tiles or []:
+            if tile.kind == kind and tile.id == tile_id:
+                return tile
+        raise KeyError("room %d has no tile of kind %d and id %d" % (room_id, kind, tile_id))
+
+    def set_tile_state(self, room_id: int, kind: int, tile_id: int, **fields) -> Tile:
+        """Change fields of one tile's state (as a Tile.state, e.g. state=True, brightness=60) and publish it."""
+        tile = self.tile(room_id, kind, tile_id)
+        tile.state.update(fields)
+        self.publish_tile(room_id, tile)
+        return tile
+
     def publish_all_rooms(self) -> None:
         rooms = list(self.rooms.values())
         merged = Room(0, "All rooms",
@@ -311,6 +470,7 @@ class FakeManager:
         self.publish_online()
         for room_id in self.rooms:
             self.publish_room(room_id)
+            self.publish_layout(room_id)
         self.publish_all_rooms()
         for page_id in self.entity_pages:
             self.publish_entity_page(page_id)
@@ -341,6 +501,18 @@ class FakeManager:
                 raise TimeoutError("manager did not receive a matching command within %.0fs; got %s"
                                    % (timeout, [c.WhichOneof("CommandData") for c in self.commands[since:]]))
         return found[0]
+
+    def wait_for_tile_tap(self, kind: Optional[int] = None, tile_id: Optional[int] = None, since: int = 0,
+                          timeout: float = 30) -> "pb.NSPanelMQTTManagerCommand.TileTap":
+        """The first TileTap command since `since` (a command_mark()) for this kind and id (None: any)."""
+        def match(c):
+            return (c.WhichOneof("CommandData") == "tile_tap" and (kind is None or c.tile_tap.kind == kind)
+                    and (tile_id is None or c.tile_tap.id == tile_id))
+        return self.wait_for_command(match, timeout=timeout, since=since).tile_tap
+
+    def tile_taps(self, since: int = 0) -> List["pb.NSPanelMQTTManagerCommand.TileTap"]:
+        with self._cond:
+            return [c.tile_tap for c in self.commands[since:] if c.WhichOneof("CommandData") == "tile_tap"]
 
     def wait_for_look_report(self, since: int = 0, timeout: float = 30) -> dict:
         with self._cond:

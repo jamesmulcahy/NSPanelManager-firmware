@@ -55,7 +55,7 @@ public:
   static DisplayMode display_mode() { return LvglUi::_display_mode; }
 
   // The views show() can host; one is built on the pages screen at a time.
-  enum class View : uint8_t { NONE, PLACEHOLDER, SCREENSAVER, ENTITIES, MEDIA_PLAYER, HOME, LIGHT, THERMOSTAT, COVER, MENU, CLEAN_SCREEN, LOOK, TIMERS, TIMER_SET, TIMER_ALARM };
+  enum class View : uint8_t { NONE, PLACEHOLDER, SCREENSAVER, ENTITIES, MEDIA_PLAYER, HOME, LIGHT, THERMOSTAT, COVER, MENU, CLEAN_SCREEN, LOOK, TIMERS, TIMER_SET, TIMER_ALARM, OVERVIEW, TILES };
 
   /**
    * From any task: show `view`, built with `build` if another view is shown, then run `apply` (which
@@ -64,10 +64,16 @@ public:
   static void show(View view, void (*build)(lv_obj_t *parent, bool landscape), std::function<void()> apply);
 
   /**
-   * From any task (views' actions run on the GUI task, which must not publish or switch pages):
-   * run `work` on LvglUi's own task, in order.
+   * GUI task only: whether `view` is what is built on the pages screen now (for work posted with
+   * LvglRenderer::post() that changes one widget of a page and must not outlive it).
    */
-  static void defer(std::function<void()> work);
+  static bool built(View view) { return LvglUi::_view == view; }
+
+  /**
+   * From any task (views' actions run on the GUI task, which must not publish or switch pages):
+   * run `work` on LvglUi's own task, in order. False if it was dropped (no task, or its queue is full).
+   */
+  static bool defer(std::function<void()> work);
 
   /**
    * Before a TFT update: end the terminal session (the update needs the UART) and keep it ended.
@@ -108,6 +114,9 @@ private:
   static void _tick();
   static bool _touch(bool down, uint16_t x, uint16_t y);
   static void _pressed(lv_obj_t *target);
+  // LvglUi's task: the room pages turn by `direction` (1 next, -1 previous) if the press `seq` that swiped did not start on
+  // a slider or a scrolling body (known once the GUI task has seen the press).
+  static void _side_swipe(int direction, uint32_t seq);
   static bool _screensaver_touch(bool down, uint16_t x, uint16_t y);
   static void _start_terminal();
   static void _rebuild(); // GUI task: build the last view again and apply its last state
@@ -127,6 +136,12 @@ private:
   static inline int _press_x = 0, _press_y = 0;
   static inline int64_t _press_us = 0;
   static inline std::atomic<bool> _swiping = false;
+  // The press being tracked, as the GUI task sees it (_pressed()): its number, which the terminal task
+  // advances on each press; whether the GUI task has seen it yet; and whether it landed on a slider or
+  // something that scrolls, which keeps a sideways drag from turning the room page.
+  static inline std::atomic<uint32_t> _press_seq = 0;
+  static inline std::atomic<bool> _press_seen = false;
+  static inline std::atomic<bool> _press_blocks_swipe = false;
   // A press on the screensaver that may still become a swipe between its cards (terminal task only).
   static inline bool _screensaver_press = false;
   static inline bool _was_screensaver = false; // _tick() only

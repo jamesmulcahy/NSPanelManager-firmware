@@ -265,6 +265,7 @@ void OverviewView::_build_chips(lv_obj_t *parent) {
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     Ui::reach_screen_edges(chip, Theme::px(24), Theme::SPACE_S);
     on_click(chip, Action::SCENE_CHIP, i);
+    Ui::set_own_sound(chip, true); // The host raises the scene sound for a tap, as for a scene tile
     _chip[i] = chip;
     _chip_label[i] = label;
   }
@@ -294,6 +295,9 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
   lv_obj_set_scroll_dir(_body, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(_body, LV_SCROLLBAR_MODE_OFF);
   lv_obj_remove_flag(_body, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM));
+  // A sideways swipe does not turn the room page from a body that scrolls (the host asks Ui::blocks_swipe());
+  // sliders block it on their own.
+  Ui::block_swipes(_body, true);
 
   if (!landscape) {
     // One column: lights, media, covers, climate, chips.

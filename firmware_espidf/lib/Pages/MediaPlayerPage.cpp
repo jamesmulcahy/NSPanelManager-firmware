@@ -1,4 +1,4 @@
-#include <EntitiesPage.hpp>
+#include <RoomPages.hpp>
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglArt.hpp>
@@ -230,7 +230,7 @@ void MediaPlayerPage::_perform(_action action, const char *name) {
   switch (action) {
   case _action::BACK:
     ESP_LOGD("MediaPlayerPage", "Received touch event to go back.");
-    EntitiesPage::show(EntitiesPage::display_type_t::ENTITIES);
+    RoomPages::show_remembered(); // The room page it was opened from
     break;
 
   case _action::PLAY_PAUSE:

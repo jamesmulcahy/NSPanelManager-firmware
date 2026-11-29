@@ -4,7 +4,7 @@
 #include <EntityPage.hpp>
 #include <LvglText.hpp>
 #include <LvglUi.hpp>
-#include <EntitiesPage.hpp>
+#include <RoomPages.hpp>
 #include <MqttManager.hpp>
 #include <NSPM_ConfigManager.hpp>
 #include <cstdio>
@@ -144,7 +144,7 @@ void CoverPage::_lvgl_action(int action, int32_t value) {
   const NSPanelEntityState__Cover *cover = state->cover;
   switch ((CoverView::Action)action) {
   case CoverView::Action::BACK:
-    EntitiesPage::show(EntitiesPage::display_type_t::ENTITIES);
+    RoomPages::show_remembered(); // The room page it was opened from
     return;
   case CoverView::Action::OPEN:
     // A cover that can only be positioned opens to 100.

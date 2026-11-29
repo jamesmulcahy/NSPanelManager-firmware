@@ -10,7 +10,12 @@
 #include <WiFiManager.hpp>
 #include <esp_event.h>
 #include <esp_log.h>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <protobuf_nspanel_entity.pb-c.h>
 #include <vector>
 
 ESP_EVENT_DEFINE_BASE(ROOMMANAGER_EVENT);
@@ -153,10 +158,17 @@ esp_err_t RoomManager::go_to_room_id(uint32_t room_id) {
     new_mqtt_room_topic.append("/state");
     // Set the room before holding its topic: the callback drops states for any other room. Holding
     // the current room's topic again delivers its cached state, so HOME_PAGE_UPDATED follows either way.
-    RoomManager::_current_room_id = room_id;
+    const bool moved = RoomManager::_current_room_id.exchange(room_id) != room_id;
+    if (moved) {
+      RoomManager::_enter_room(room_id); // After the id above: the layout and tile callbacks drop other rooms'
+    }
     ESP_LOGD("RoomManager", "Holding room topic %s.", new_mqtt_room_topic.c_str());
     RoomManager::_hold(&RoomManager::_current_home_page_status_topic, &RoomManager::_home_page_subscription, new_mqtt_room_topic,
                        &RoomManager::_handle_room_state, room_id, false);
+    // Then its layout, whose tiles' state topics are held when it arrives (_handle_room_layout).
+    std::string layout_topic = "nspanel/mqttmanager_" + NSPM_ConfigManager::get_manager_address() + "/room/" + std::to_string(room_id) + "/layout";
+    RoomManager::_hold(&RoomManager::_current_layout_topic, &RoomManager::_layout_subscription, layout_topic,
+                       &RoomManager::_handle_room_layout, room_id, false);
     return ESP_OK;
   }
   return ESP_ERR_NOT_FINISHED;
@@ -601,6 +613,40 @@ esp_err_t RoomManager::go_to_next_global_scenes_page() {
   return ESP_ERR_NOT_FINISHED;
 }
 
+std::shared_ptr<const RoomLayout> RoomManager::get_layout() {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  return RoomManager::_layout;
+}
+
+void RoomManager::get_tiles(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states) {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  *layout = RoomManager::_layout;
+  *states = RoomManager::_tile_states;
+}
+
+bool RoomManager::get_tile_state(size_t index, RoomTileState *state) {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  if (index >= RoomManager::_tile_states.size()) {
+    return false;
+  }
+  *state = RoomManager::_tile_states[index];
+  return true;
+}
+
+void RoomManager::set_visible_tiles(int first, int count) {
+  RoomManager::_visible_first = first;
+  RoomManager::_visible_count = count;
+}
+
+void RoomManager::_post_event(roommanager_event_t event, int32_t index) {
+  // 100 ms at most: this runs on mqtt_dispatch, which must not wait on a full queue for long. A tile update
+  // lost here is replaced by the next one; the layout and the room's own events are posted the same way.
+  if (esp_event_post_to(RoomManager::_local_event_loop, ROOMMANAGER_EVENT, event, event == roommanager_event_t::ROOM_TILE_UPDATED ? &index : NULL,
+                        event == roommanager_event_t::ROOM_TILE_UPDATED ? sizeof(index) : 0, pdMS_TO_TICKS(100)) != ESP_OK) {
+    ESP_LOGW("RoomManager", "Failed to post event %d (room layout or tile state).", (int)event);
+  }
+}
+
 esp_err_t RoomManager::register_handler(int32_t event_id, esp_event_handler_t event_handler, void *event_handler_arg) {
   if (RoomManager::_local_event_loop != NULL) {
     return esp_event_handler_register_with(RoomManager::_local_event_loop, ROOMMANAGER_EVENT, event_id, event_handler, event_handler_arg);
@@ -666,6 +712,287 @@ void RoomManager::_handle_entities_page_state(const mqtt::Message &message, void
     ESP_LOGE("RoomManager", "Got new status for entities page but couldn't take mutex to update it! Will free unpacked data.");
     nspanel_room_entities_page__free_unpacked(entities_page, psram_protobuf_allocator());
   }
+}
+
+// Fields of a tile's state, from a decoded NSPanelEntityState of the kind the tile is. False if it is another
+// kind (the layout and the topic disagree): the state is dropped. Only integers are formatted: mqtt_dispatch's
+// stack is small and printf's floating point formatting needs several KB.
+static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind, RoomTileState *out) {
+  RoomTileState decoded;
+  decoded.known = true;
+  switch (kind) {
+  case RoomTileKind::LIGHT:
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_LIGHT) {
+      return false;
+    }
+    decoded.on = state->light->state;
+    decoded.detail = decoded.on && state->light->brightness > 0 ? std::to_string(state->light->brightness) + "%" : decoded.on ? "On" : "Off";
+    break;
+  case RoomTileKind::SWITCH:
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_SWITCH) {
+      return false;
+    }
+    decoded.on = state->switch_->state;
+    decoded.detail = decoded.on ? "On" : "Off";
+    break;
+  case RoomTileKind::MEDIA_PLAYER: {
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER) {
+      return false;
+    }
+    const NSPanelEntityState__MediaPlayer *media = state->media_player;
+    decoded.media_state = (int)media->state;
+    decoded.media_title = media->media_title != NULL ? media->media_title : "";
+    decoded.media_artist = media->media_artist != NULL ? media->media_artist : "";
+    decoded.on = media->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__PLAYING ||
+                 media->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__BUFFERING;
+    decoded.detail = decoded.on ? "Playing" : media->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__PAUSED ? "Paused" : "Off";
+    break;
+  }
+  case RoomTileKind::COVER: {
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_COVER) {
+      return false;
+    }
+    const NSPanelEntityState__Cover *cover = state->cover;
+    decoded.cover_state = (int)cover->state;
+    decoded.cover_position = cover->has_position ? cover->position : -1;
+    decoded.on = cover->state == NSPANEL_ENTITY_STATE__COVER__COVER_STATE__OPEN || cover->state == NSPANEL_ENTITY_STATE__COVER__COVER_STATE__OPENING;
+    switch (cover->state) {
+    case NSPANEL_ENTITY_STATE__COVER__COVER_STATE__OPEN:
+      decoded.detail = decoded.cover_position > 0 && decoded.cover_position < 100 ? "Open " + std::to_string(decoded.cover_position) + "%" : "Open";
+      break;
+    case NSPANEL_ENTITY_STATE__COVER__COVER_STATE__OPENING: decoded.detail = "Opening"; break;
+    case NSPANEL_ENTITY_STATE__COVER__COVER_STATE__CLOSING: decoded.detail = "Closing"; break;
+    case NSPANEL_ENTITY_STATE__COVER__COVER_STATE__CLOSED: decoded.detail = "Closed"; break;
+    default: break; // Unknown or unavailable: no detail
+    }
+    break;
+  }
+  case RoomTileKind::THERMOSTAT: {
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_THERMOSTAT) {
+      return false;
+    }
+    const NSPanelEntityState__Thermostat *thermostat = state->thermostat;
+    decoded.has_current_temperature = thermostat->has_current_temperature;
+    decoded.current_temperature = thermostat->current_temperature;
+    decoded.set_temperature = thermostat->set_temperature;
+    if (thermostat->set_temperature != 0) {
+      decoded.detail = std::to_string((int)lroundf(thermostat->set_temperature)) + "\xC2\xB0";
+    }
+    for (size_t i = 0; i < thermostat->n_options; i++) {
+      const NSPanelEntityState__Thermostat__ThermostatOption *option = thermostat->options[i];
+      if (option == NULL || option->current_value == NULL) {
+        continue;
+      }
+      const bool named_mode = option->name != NULL && strcasecmp(option->name, "mode") == 0;
+      if (named_mode || decoded.thermostat_mode.empty()) {
+        decoded.thermostat_mode = option->current_value;
+      }
+      if (named_mode) {
+        break;
+      }
+    }
+    break;
+  }
+  default:
+    return false; // Buttons and scenes have no state topic
+  }
+  *out = std::move(decoded);
+  return true;
+}
+
+void RoomManager::_handle_room_layout(const mqtt::Message &message, void *context) {
+  const uint32_t room_id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(context));
+  if (message.payload.empty() || room_id != RoomManager::_current_room_id) {
+    return; // A cleared retained layout, or a room no longer shown.
+  }
+  NSPanelRoomLayout *decoded = nspanel_room_layout__unpack(psram_protobuf_allocator(), message.payload.size(), message.payload.data());
+  if (decoded == NULL) {
+    ESP_LOGE("RoomManager", "Got a room layout but failed to unpack it.");
+    return;
+  }
+  auto layout = std::make_shared<RoomLayout>();
+  layout->room_id = decoded->room_id;
+  layout->density = decoded->tile_density;
+  layout->group_a_name = decoded->light_group_a_name != NULL ? decoded->light_group_a_name : "";
+  layout->group_b_name = decoded->light_group_b_name != NULL ? decoded->light_group_b_name : "";
+  layout->tiles.reserve(decoded->n_tiles);
+  for (size_t i = 0; i < decoded->n_tiles; i++) {
+    const NSPanelRoomLayout__Tile *tile = decoded->tiles[i];
+    if (tile == NULL) {
+      continue;
+    }
+    layout->tiles.push_back({(RoomTileKind)tile->kind, tile->id, tile->name != NULL ? tile->name : "", tile->mqtt_state_topic != NULL ? tile->mqtt_state_topic : ""});
+  }
+  nspanel_room_layout__free_unpacked(decoded, psram_protobuf_allocator());
+  if (layout->room_id != (int32_t)room_id) {
+    ESP_LOGW("RoomManager", "Dropping a layout for room %d on room %u's topic.", (int)layout->room_id, (unsigned)room_id);
+    return;
+  }
+
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+    if (room_id != RoomManager::_current_room_id) {
+      return; // The room changed while this was decoded
+    }
+    if (RoomManager::_layout != nullptr && *RoomManager::_layout == *layout) {
+      return; // The same again (a re-hold's cached copy): nothing changes
+    }
+    // States already known stay for tiles that keep their topic, so a republished layout does not blank them.
+    std::vector<RoomTileState> states(layout->tiles.size());
+    if (RoomManager::_layout != nullptr) {
+      for (size_t i = 0; i < layout->tiles.size(); i++) {
+        const std::string &topic = layout->tiles[i].state_topic;
+        if (topic.empty()) {
+          continue;
+        }
+        for (size_t j = 0; j < RoomManager::_layout->tiles.size(); j++) {
+          if (RoomManager::_layout->tiles[j].state_topic == topic && RoomManager::_layout->tiles[j].kind == layout->tiles[i].kind) {
+            states[i] = RoomManager::_tile_states[j];
+            break;
+          }
+        }
+      }
+    }
+    RoomManager::_layout = layout;
+    RoomManager::_tile_states = std::move(states);
+    line = RoomManager::_entry_progress_locked();
+  }
+  RoomManager::_hold_tiles(layout);
+  RoomManager::_post_event(roommanager_event_t::ROOM_LAYOUT_UPDATED, 0);
+  if (!line.empty()) {
+    ESP_LOGI("RoomPages", "%s", line.c_str());
+  }
+}
+
+void RoomManager::_hold_tiles(const std::shared_ptr<const RoomLayout> &layout) {
+  // The visible tiles first, then the rest in order; a tile with no topic (a button, a scene) has none to hold.
+  const int count = (int)layout->tiles.size();
+  const int first = std::clamp(RoomManager::_visible_first.load(), 0, count);
+  const int last = std::clamp(first + std::max(RoomManager::_visible_count.load(), 0), first, count);
+  std::vector<std::string> topics;
+  topics.reserve(layout->tiles.size());
+  auto add = [&](int i) {
+    const std::string &topic = layout->tiles[i].state_topic;
+    if (!topic.empty() && std::find(topics.begin(), topics.end(), topic) == topics.end()) {
+      topics.push_back(topic);
+    }
+  };
+  for (int i = first; i < last; i++) {
+    add(i);
+  }
+  for (int i = 0; i < count; i++) {
+    if (i < first || i >= last) {
+      add(i);
+    }
+  }
+
+  std::lock_guard<std::mutex> lock(RoomManager::_subscriptions_mutex);
+  if ((uint32_t)layout->room_id != RoomManager::_current_room_id || topics == RoomManager::_held_tile_topics) {
+    return; // Another room by now (its _enter_room() already ran), or the same topics held
+  }
+  // Every new hold is taken before the old ones go, so a topic that stays is never unsubscribed.
+  std::vector<mqtt::Subscription> holds;
+  holds.reserve(topics.size());
+  for (const std::string &topic : topics) {
+    holds.push_back(mqtt::subscribe(topic, mqtt::Kind::STATE, &RoomManager::_handle_tile_state, reinterpret_cast<void *>(static_cast<uintptr_t>(layout->room_id)),
+                                    PanelMetrics::HANDLER_ROOM_MANAGER));
+    if (!holds.back().active()) {
+      ESP_LOGE("RoomManager", "Failed to subscribe to tile state topic %s.", topic.c_str());
+    }
+  }
+  RoomManager::_tile_subscriptions = std::move(holds);
+  RoomManager::_held_tile_topics = std::move(topics);
+}
+
+void RoomManager::_handle_tile_state(const mqtt::Message &message, void *context) {
+  const uint32_t room_id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(context));
+  if (message.payload.empty() || room_id != RoomManager::_current_room_id) {
+    return; // A cleared retained state, or a room no longer shown.
+  }
+  // Which tile it is, and of what kind.
+  std::shared_ptr<const RoomLayout> layout;
+  size_t index = 0;
+  {
+    std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+    layout = RoomManager::_layout;
+  }
+  if (layout == nullptr) {
+    return; // Cannot happen before a layout: its topics are the ones held. A state from the layout before this one.
+  }
+  for (; index < layout->tiles.size(); index++) {
+    if (layout->tiles[index].state_topic == message.topic) {
+      break;
+    }
+  }
+  if (index == layout->tiles.size()) {
+    return;
+  }
+  NSPanelEntityState *state = nspanel_entity_state__unpack(psram_protobuf_allocator(), message.payload.size(), message.payload.data());
+  if (state == NULL) {
+    ESP_LOGE("RoomManager", "Got a tile state but failed to unpack it.");
+    return;
+  }
+  RoomTileState decoded;
+  const bool ok = decode_tile_state(state, layout->tiles[index].kind, &decoded);
+  nspanel_entity_state__free_unpacked(state, psram_protobuf_allocator());
+  if (!ok) {
+    ESP_LOGW("RoomManager", "State on %.*s is not a %d's: dropped.", (int)message.topic.size(), message.topic.data(), (int)layout->tiles[index].kind);
+    return;
+  }
+
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+    if (RoomManager::_layout != layout || index >= RoomManager::_tile_states.size()) {
+      return; // A newer layout, or another room: its own states will come
+    }
+    if (RoomManager::_tile_states[index] == decoded) {
+      return; // An identical state (a retained replay): nothing to redraw
+    }
+    RoomManager::_tile_states[index] = std::move(decoded);
+    line = RoomManager::_entry_progress_locked();
+  }
+  RoomManager::_post_event(roommanager_event_t::ROOM_TILE_UPDATED, (int32_t)index);
+  if (!line.empty()) {
+    ESP_LOGI("RoomPages", "%s", line.c_str());
+  }
+}
+
+std::string RoomManager::_entry_progress_locked() {
+  if (RoomManager::_entry_logged || RoomManager::_layout == nullptr) {
+    return "";
+  }
+  int held = 0;
+  for (size_t i = 0; i < RoomManager::_layout->tiles.size(); i++) {
+    if (RoomManager::_layout->tiles[i].state_topic.empty()) {
+      continue;
+    }
+    if (!RoomManager::_tile_states[i].known) {
+      return ""; // Still waiting for this one
+    }
+    held++;
+  }
+  RoomManager::_entry_logged = true;
+  const long long elapsed_ms = (esp_timer_get_time() - RoomManager::_room_entered_us) / 1000;
+  return "room " + std::to_string(RoomManager::_layout->room_id) + " tiles=" + std::to_string(held) + " held->last state " + std::to_string(elapsed_ms) + " ms";
+}
+
+void RoomManager::_enter_room(uint32_t room_id) {
+  {
+    std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+    RoomManager::_layout = nullptr;
+    RoomManager::_tile_states.clear();
+    RoomManager::_room_entered_us = esp_timer_get_time();
+    RoomManager::_entry_logged = false;
+  }
+  {
+    // The holds lapse into their linger: coming back to the room within it finds the states in the cache.
+    std::lock_guard<std::mutex> lock(RoomManager::_subscriptions_mutex);
+    RoomManager::_tile_subscriptions.clear();
+    RoomManager::_held_tile_topics.clear();
+  }
+  RoomManager::_post_event(roommanager_event_t::ROOM_LAYOUT_UPDATED, 0);
 }
 
 void RoomManager::_handle_all_rooms_state(const mqtt::Message &message, void *context) {
@@ -836,6 +1163,8 @@ void RoomManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
   uint32_t room_id = RoomManager::_current_room_id;
   RoomManager::_hold(&RoomManager::_current_home_page_status_topic, &RoomManager::_home_page_subscription, topic_prefix + "/room/" + std::to_string(room_id) + "/state",
                      &RoomManager::_handle_room_state, room_id, true);
+  RoomManager::_hold(&RoomManager::_current_layout_topic, &RoomManager::_layout_subscription, topic_prefix + "/room/" + std::to_string(room_id) + "/layout",
+                     &RoomManager::_handle_room_layout, room_id, true);
 
   if (!RoomManager::_current_entities_page_status_topic.get().empty()) {
     uint32_t page_id = RoomManager::_current_entities_page_id;

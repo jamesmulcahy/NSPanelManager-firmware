@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <ConfigManager.hpp>
 #include <CoverPage.hpp>
-#include <EntitiesPage.hpp>
+#include <RoomPages.hpp>
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LightView.hpp>
@@ -219,7 +219,7 @@ void EntityPage::_handle_string_event_thermostat(const std::shared_ptr<NSPanelEn
     } else {
       EntityPage::_send_thermostat_setpoint_command();
     }
-    EntitiesPage::show(EntitiesPage::display_type_t::ENTITIES);
+    RoomPages::show_remembered(); // The room page it was opened from
   } else if (strcmp(data, "tempup") == 0) {
     if (EntityPage::_is_currently_editing) {
       if (EntityPage::_selected_thermostat_option_index < state->thermostat->n_options) {
@@ -522,7 +522,7 @@ void EntityPage::_lvgl_light_action(int action, int32_t value) {
   }
   switch ((LightView::Action)action) {
   case LightView::Action::BACK:
-    EntitiesPage::show(EntitiesPage::display_type_t::ENTITIES);
+    RoomPages::show_remembered(); // The room page it was opened from
     return;
   case LightView::Action::SWITCH_MODE:
     EntityPage::_current_mode = EntityPage::_current_mode == _entity_page_modes::LIGHT_RGB ? _entity_page_modes::LIGHT_COLOR_TEMPERATURE : _entity_page_modes::LIGHT_RGB;

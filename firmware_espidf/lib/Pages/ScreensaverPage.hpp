@@ -48,6 +48,11 @@ public:
   static bool showing();
 
   /**
+   * The inside temperature as last measured, as the manager's text ("21.5") or "--" while there is none. Any task.
+   */
+  static std::string inside_temperature() { return ScreensaverPage::_current_temperature.get(); }
+
+  /**
    * With LVGL as the UI: whether the screensaver shown has cards a swipe can turn between (two or
    * more in the rotation). Any task.
    */

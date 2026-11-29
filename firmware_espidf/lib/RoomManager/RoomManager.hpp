@@ -1,4 +1,6 @@
 #pragma once
+#include "RoomLayout.hpp"
+#include "RoomManager_event.hpp"
 #include <MqttSubscriptions.hpp>
 #include <MutexWrapper.hpp>
 #include <atomic>
@@ -83,6 +85,30 @@ public:
    * Posts ROOM_NAMES_UPDATED when done. The current room's own subscription is untouched. Any task.
    */
   static void request_room_names();
+
+  /**
+   * @brief The current room's layout (its tiles, in order), or nullptr until it has arrived for the room
+   * shown now: it is dropped when the room changes, so a layout of another room is never returned. Any task.
+   */
+  static std::shared_ptr<const RoomLayout> get_layout();
+
+  /**
+   * @brief The layout and every tile's state as of one moment: states[i] belongs to layout->tiles[i].
+   * layout is nullptr (and states empty) when there is none. Any task.
+   */
+  static void get_tiles(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
+
+  /**
+   * @brief The state of layout tile `index`; false if the room has no such tile (any more). Any task.
+   */
+  static bool get_tile_state(size_t index, RoomTileState *state);
+
+  /**
+   * @brief Which tiles are on screen: the room's tile topics are held in this range first, then the rest
+   * in order (Q1: the visible page's state fills in first). Applies to the next hold, so call it before the
+   * room's layout arrives; count 0 when no tiles are shown. Any task.
+   */
+  static void set_visible_tiles(int first, int count);
 
   /**
    * @brief Navigate to the default room
@@ -216,6 +242,18 @@ private:
   static void _handle_all_rooms_state(const mqtt::Message &message, void *context);
   static void _handle_entities_page_state(const mqtt::Message &message, void *context);
   static void _handle_room_names_scan(const mqtt::Message &message, void *context);
+  static void _handle_room_layout(const mqtt::Message &message, void *context);
+  static void _handle_tile_state(const mqtt::Message &message, void *context);
+
+  // A new room is shown: forget the last room's layout and tile states, release its tile holds (they linger,
+  // so coming back is quick) and start timing the new room's state. Any task.
+  static void _enter_room(uint32_t room_id);
+  // Hold the topics of `layout`'s tiles (the visible page's first), unless they are the ones already held.
+  static void _hold_tiles(const std::shared_ptr<const RoomLayout> &layout);
+  // The room's time from hold to last tile state, once, when the last one arrives: the line to log (after
+  // unlocking), or "". Caller holds _tiles_mutex.
+  static std::string _entry_progress_locked();
+  static void _post_event(roommanager_event_t event, int32_t index);
 
   /**
    * @brief Handle events triggered from other places.
@@ -250,6 +288,23 @@ private:
   static inline mqtt::Subscription _home_page_subscription;
   static inline mqtt::Subscription _all_rooms_subscription;
   static inline mqtt::Subscription _entities_page_subscription;
+  // The current room's layout topic, and its tiles' state topics (under _subscriptions_mutex), in the order held.
+  static inline MutexWrapped<std::string> _current_layout_topic;
+  static inline mqtt::Subscription _layout_subscription;
+  static inline std::vector<mqtt::Subscription> _tile_subscriptions;
+  static inline std::vector<std::string> _held_tile_topics;
+  // Which tile indexes are on screen (set_visible_tiles()); read when holding.
+  static inline std::atomic<int> _visible_first = 0;
+  static inline std::atomic<int> _visible_count = 0;
+
+  // The current room's layout and what its tiles' topics said. Written on mqtt_dispatch and by _enter_room(),
+  // read from any task; _tiles_mutex guards all of it and is never held with _subscriptions_mutex or while
+  // posting an event.
+  static inline std::mutex _tiles_mutex;
+  static inline std::shared_ptr<const RoomLayout> _layout;
+  static inline std::vector<RoomTileState> _tile_states; // Parallel to _layout->tiles
+  static inline int64_t _room_entered_us = 0;
+  static inline bool _entry_logged = true;
 
   // Status of home page for currently selected room
   static inline std::shared_ptr<NSPanelRoomStatus> _home_page = nullptr;

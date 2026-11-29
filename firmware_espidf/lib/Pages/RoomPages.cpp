@@ -1,0 +1,287 @@
+#include <ConfigManager.hpp>
+#include <InterfaceManager.hpp>
+#include <LvglText.hpp>
+#include <LvglUi.hpp>
+#include <MenuPage.hpp>
+#include <MqttManager.hpp>
+#include <NSPM_ConfigManager.hpp>
+#include <NSPM_ConfigManager_event.hpp>
+#include <OverviewPage.hpp>
+#include <PanelClock.hpp>
+#include <RoomChrome.hpp>
+#include <RoomManager.hpp>
+#include <RoomPages.hpp>
+#include <ScreensaverPage.hpp>
+#include <TilesPage.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <esp_log.h>
+#include <vector>
+
+static const char *TAG = "RoomPages";
+
+int RoomPages::light_count(const NSPanelRoomStatus &status) {
+  if (status.num_lights > 0 || status.num_group_a_lights > 0 || status.num_group_b_lights > 0) {
+    return std::max<int>(status.num_lights, status.num_group_a_lights + status.num_group_b_lights);
+  }
+  return status.num_ceiling_lights + status.num_table_lights; // A manager from before the room pages
+}
+
+std::shared_ptr<NSPanelRoomStatus> RoomPages::status() {
+  std::shared_ptr<NSPanelRoomStatus> status;
+  if (RoomManager::get_home_page_status(&status) != ESP_OK || status == nullptr) {
+    return nullptr;
+  }
+  // RoomManager keeps the last room's status until the new room's arrives.
+  if ((uint32_t)status->id != RoomManager::get_current_room_id()) {
+    return nullptr;
+  }
+  return status;
+}
+
+RoomPages::Sequence RoomPages::sequence() {
+  std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
+  if (layout == nullptr) {
+    return {true, 0}; // No layout (yet): the overview alone, from the room's status
+  }
+  const int tile_pages = layout->tile_pages();
+  // Does the overview have anything to show? Until the room's status has arrived the lights are not known:
+  // keep the overview, rather than open on the tiles and move the user when it does.
+  // F4 adds the rows it shows (media, covers, climate) here.
+  std::shared_ptr<NSPanelRoomStatus> room = RoomPages::status();
+  bool content = room == nullptr || RoomPages::light_count(*room) > 0;
+  for (const RoomTile &tile : layout->tiles) {
+    content = content || tile.kind == RoomTileKind::SCENE;
+  }
+  return {content || tile_pages == 0, tile_pages};
+}
+
+int RoomPages::index() {
+  if (RoomPages::_on_overview) {
+    return 0;
+  }
+  return (RoomPages::sequence().overview ? 1 : 0) + RoomPages::_tile_page;
+}
+
+bool RoomPages::showing() {
+  return InterfaceManager::is_current_page(OverviewPage::unshow) || InterfaceManager::is_current_page(TilesPage::unshow);
+}
+
+void RoomPages::note_overview() {
+  RoomPages::_on_overview = true;
+  RoomPages::_page_room = RoomManager::get_current_room_id();
+}
+
+void RoomPages::note_tile_page(int tile_page) {
+  RoomPages::_tile_page = tile_page;
+  RoomPages::_on_overview = false;
+  RoomPages::_page_room = RoomManager::get_current_room_id();
+}
+
+void RoomPages::_show_current() {
+  // Where the user is, fitted to what the room has now.
+  const Sequence seq = RoomPages::sequence();
+  if (RoomPages::_on_overview && !seq.overview) {
+    RoomPages::_on_overview = false;
+    RoomPages::_tile_page = 0;
+  }
+  if (!RoomPages::_on_overview) {
+    if (seq.tile_pages == 0) {
+      RoomPages::_on_overview = true;
+    } else {
+      RoomPages::_tile_page = std::clamp<int>(RoomPages::_tile_page, 0, seq.tile_pages - 1);
+    }
+  }
+  if (RoomPages::_on_overview) {
+    OverviewPage::show();
+  } else {
+    TilesPage::show(RoomPages::_tile_page);
+  }
+}
+
+void RoomPages::show_home() {
+  RoomPages::_on_overview = true;
+  RoomPages::_tile_page = 0;
+  RoomPages::_page_room = RoomManager::get_current_room_id();
+  RoomPages::_show_current();
+}
+
+void RoomPages::show_remembered() {
+  if (RoomPages::_page_room != RoomManager::get_current_room_id()) {
+    RoomPages::show_home(); // The room changed while the detail page was up
+    return;
+  }
+  RoomPages::_show_current();
+}
+
+void RoomPages::swipe(int direction) {
+  if (!RoomPages::showing()) {
+    return; // Left for another page between the swipe and here
+  }
+  const Sequence seq = RoomPages::sequence();
+  const int target = RoomPages::index() + direction;
+  if (target < 0 || target >= seq.count()) {
+    return; // No wrap: the ends stay where they are
+  }
+  if (seq.overview && target == 0) {
+    RoomPages::_on_overview = true;
+  } else {
+    RoomPages::_on_overview = false;
+    RoomPages::_tile_page = target - (seq.overview ? 1 : 0);
+  }
+  ESP_LOGD(TAG, "Swipe to page %d of %d.", target, seq.count());
+  RoomPages::_show_current();
+}
+
+void RoomPages::_after_room_change() {
+  RoomPages::show_home();
+}
+
+void RoomPages::previous_room() {
+  RoomManager::go_to_previous_room();
+  RoomPages::_after_room_change();
+}
+
+void RoomPages::next_room() {
+  RoomManager::go_to_next_room();
+  RoomPages::_after_room_change();
+}
+
+void RoomPages::select_room(int index) {
+  std::vector<RoomManager::RoomName> rooms = RoomManager::room_names();
+  if (index < 0 || index >= (int)rooms.size() || rooms[index].id == RoomManager::get_current_room_id()) {
+    return;
+  }
+  RoomManager::go_to_room_id(rooms[index].id);
+  RoomPages::_after_room_change();
+}
+
+void RoomPages::open_menu() {
+  MenuPage::show();
+}
+
+void RoomPages::request_reconcile() {
+  if (!RoomPages::_reconcile_pending.exchange(true) && !LvglUi::defer([]() { RoomPages::reconcile(); })) {
+    RoomPages::_reconcile_pending = false; // Not queued: the next event asks again
+  }
+}
+
+void RoomPages::reconcile() {
+  RoomPages::_reconcile_pending = false;
+  if (!RoomPages::showing()) {
+    return;
+  }
+  const uint32_t room = RoomManager::get_current_room_id();
+  if (RoomPages::_page_room != room) {
+    // The room changed under the page (the screensaver, the default room, a picker race): its first page.
+    RoomPages::show_home();
+    return;
+  }
+  // What the page should be now, and whether it is.
+  const Sequence seq = RoomPages::sequence();
+  bool overview = RoomPages::_on_overview;
+  int tile_page = RoomPages::_tile_page;
+  if (overview && !seq.overview) {
+    overview = false;
+    tile_page = 0;
+  }
+  if (!overview && seq.tile_pages == 0) {
+    overview = true;
+  }
+  if (!overview) {
+    tile_page = std::clamp(tile_page, 0, seq.tile_pages - 1);
+  }
+  const bool on_overview_page = InterfaceManager::is_current_page(OverviewPage::unshow);
+  if (overview != on_overview_page || (!overview && tile_page != RoomPages::_tile_page)) {
+    RoomPages::_on_overview = overview;
+    RoomPages::_tile_page = tile_page;
+    RoomPages::_show_current();
+  } else if (overview) {
+    OverviewPage::render();
+  } else {
+    TilesPage::render();
+  }
+}
+
+void RoomPages::fill_chrome(RoomChromeState &chrome, int page_index, int page_count) {
+  const uint32_t current = RoomManager::get_current_room_id();
+  std::string name;
+  for (const RoomManager::RoomName &room : RoomManager::room_names()) {
+    if (room.id == current) {
+      chrome.room_index = (int)chrome.rooms.size();
+      name = room.name;
+    }
+    chrome.rooms.push_back(room.name.empty() ? "Room " + std::to_string(room.id) : LvglText::utf8(room.name.c_str()));
+  }
+  if (name.empty()) {
+    std::shared_ptr<NSPanelRoomStatus> room = RoomPages::status();
+    name = room != nullptr ? room->name : "";
+  }
+  chrome.room = name.empty() ? "Room " + std::to_string(current) : LvglText::utf8(name.c_str());
+  chrome.can_prev_room = chrome.can_next_room = chrome.rooms.size() > 1;
+  chrome.page_index = page_index;
+  chrome.page_count = page_count;
+
+  std::shared_ptr<NSPanelConfig> config;
+  if (PanelClock::is_set() && NSPM_ConfigManager::get_config(&config) == ESP_OK && config) {
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    char text[16];
+    strftime(text, sizeof(text), config->clock_us_style ? "%l:%M %p" : "%H:%M", &local);
+    chrome.time = text[0] == ' ' ? text + 1 : text;
+  }
+  // The panel's own sensor, whole degrees (the manager's text is "21.5"); nothing until it has measured.
+  const std::string measured = ScreensaverPage::inside_temperature();
+  char *end = NULL;
+  const float degrees = strtof(measured.c_str(), &end);
+  if (!measured.empty() && end != measured.c_str() && *end == '\0') {
+    chrome.temperature = std::to_string((int)lroundf(degrees)) + "\xC2\xB0";
+  }
+}
+
+void RoomPages::send_tile_tap(int kind, int32_t id) {
+  NSPanelMQTTManagerCommand__TileTap tap = NSPANEL_MQTTMANAGER_COMMAND__TILE_TAP__INIT;
+  tap.kind = (NSPanelRoomLayout__Tile__Kind)kind;
+  tap.id = id;
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TILE_TAP;
+  cmd.tile_tap = &tap;
+  cmd.nspanel_id = NSPM_ConfigManager::get_nspanel_id();
+  ESP_LOGD(TAG, "Tile tap: kind %d, id %ld.", kind, (long)id);
+
+  const size_t packed_length = nspanel_mqttmanager_command__get_packed_size(&cmd);
+  std::vector<uint8_t> buffer(packed_length);
+  if (nspanel_mqttmanager_command__pack(&cmd, buffer.data()) != packed_length) {
+    ESP_LOGE(TAG, "Failed to pack the tile tap.");
+    return;
+  }
+  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to send the tile tap.");
+  }
+}
+
+void RoomPages::handle_config_update(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+  // The default room moved: a panel showing the old one follows. Default loop.
+  std::shared_ptr<NSPanelConfig> config;
+  if (NSPM_ConfigManager::get_config(&config) != ESP_OK || !config) {
+    ESP_LOGW(TAG, "Failed to get the new config. Can not tell if the default room has changed.");
+    return;
+  }
+  const int32_t last = RoomPages::_last_default_room.exchange(config->default_room);
+  if (last >= 0 && config->default_room != last && RoomManager::get_current_room_id() == (uint32_t)last) {
+    ESP_LOGD(TAG, "Default room page changed. Navigating to new default room.");
+    RoomManager::go_to_room_id(config->default_room);
+  }
+}
+
+void RoomPages::on_minute() {
+  // LvglUi's task, once a minute: the clock in the corner.
+  if (InterfaceManager::is_current_page(OverviewPage::unshow)) {
+    OverviewPage::render();
+  } else if (InterfaceManager::is_current_page(TilesPage::unshow)) {
+    TilesPage::render();
+  }
+}
