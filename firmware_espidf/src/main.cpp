@@ -156,6 +156,8 @@ extern "C" void app_main() {
   case ConfigFileState::BootAction::CONNECT:
     // The first boot after a firmware update stores its checksum now, before anything reports it.
     UpdateManager::promote_pending_firmware_checksum();
+    // Before Wi-Fi connects, so lwIP takes the NTP server from the DHCP lease.
+    PanelClock::start_sntp();
     // Start task that handles WiFi connection
     WiFiManager::start_client(&ConfigManager::wifi_ssid, &ConfigManager::wifi_psk, &ConfigManager::wifi_hostname, &ConfigManager::wifi_hostname);
     break;

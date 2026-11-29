@@ -110,6 +110,15 @@ extern Counter config_written_bytes;
 extern Gauge config_file_bytes;
 extern Gauge config_load_state;
 
+// The wall clock, recorded by PanelClock. nspanel_clock_source: what last set it, 0 not set since boot, 1 SNTP,
+// 2 the manager (only while SNTP has not synced recently). nspanel_clock_sets_total{source}: every time each one set
+// it: SNTP about once per CONFIG_LWIP_SNTP_UPDATE_DELAY, the manager once per epoch message it was used for.
+enum ClockSource { CLOCK_SOURCE_SNTP,
+                   CLOCK_SOURCE_MANAGER,
+                   CLOCK_SOURCE_COUNT };
+extern Gauge clock_source;
+extern Counter clock_sets[CLOCK_SOURCE_COUNT];
+
 #if defined(BOARD_CUSTOM)
 // The voice recorder (lib/VoiceRecorder, docs/VOICE_RECORDER.md section 8).
 // nspanel_voice_recordings_total{outcome}: how each recording ended.
