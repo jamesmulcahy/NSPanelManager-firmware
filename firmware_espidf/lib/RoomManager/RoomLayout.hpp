@@ -23,6 +23,7 @@ struct RoomTile {
   int32_t id = 0;              // Entity id; scene id for SCENE
   std::string name;
   std::string state_topic;     // The tile's NSPanelEntityState topic; empty for BUTTON and SCENE
+  bool can_save = false;       // SCENE only: an NSPM scene, which a hold saves (SaveScene)
   bool operator==(const RoomTile &) const = default;
 };
 

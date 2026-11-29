@@ -1,10 +1,13 @@
 #include <BuzzerManager.hpp>
 #include <ConfigManager.hpp>
+#include <EntitiesPage.hpp>
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglRenderer.hpp>
 #include <LvglText.hpp>
 #include <LvglUi.hpp>
+#include <MqttManager.hpp>
+#include <NSPM_ConfigManager.hpp>
 #include <NSPM_ConfigManager_event.hpp>
 #include <RoomManager.hpp>
 #include <RoomManager_event.hpp>
@@ -15,6 +18,8 @@
 #include <esp_log.h>
 #include <memory>
 #include <vector>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 static const char *TAG = "TilesPage";
 
@@ -85,6 +90,7 @@ void TilesPage::show(int tile_page) {
 }
 
 void TilesPage::unshow() {
+  TilesPage::_saving = false; // A save in progress stops: leaving the page cancels it
   // Event handlers stop with the page: InterfaceManager only dispatches to the current page.
 }
 
@@ -129,6 +135,8 @@ void TilesPage::render() {
       state.tiles[i] = tile_state(layout->tiles[first + i], states[first + i]);
     }
   }
+  state.save_index = TilesPage::_save_slot;
+  state.save_progress = TilesPage::_save_progress;
   TilesPage::_dirty = 0; // Everything on the page is in `state`
   LvglUi::show(LvglUi::View::TILES, TilesView::build, [state]() { TilesView::show(state); });
 }
@@ -191,6 +199,9 @@ void TilesPage::_action(int action, int32_t value) {
   case TilesView::Action::MENU:
     RoomPages::open_menu();
     return;
+  case TilesView::Action::TILE_RELEASED:
+    TilesPage::_saving = false; // Let go: a save in progress is cancelled (every press ends here, held or not)
+    return;
   case TilesView::Action::TILE:
   case TilesView::Action::TILE_LONG:
     break;
@@ -208,7 +219,19 @@ void TilesPage::_action(int action, int32_t value) {
   }
   const RoomTile &tile = layout->tiles[index];
   if ((TilesView::Action)action == TilesView::Action::TILE_LONG) {
-    // A hold: the detail page, for what has one. A switch has none; buttons and scenes have no state.
+    // A hold: save an NSPM scene (until let go, or the hold time), else the detail page, for what has one.
+    // A switch has none; buttons and other scenes have no state.
+    if (tile.kind == RoomTileKind::SCENE && tile.can_save) {
+      if (!TilesPage::_save_running.exchange(true)) {
+        TilesPage::_saving = true;
+        TilesPage::_save_slot = (int)value;
+        if (xTaskCreatePinnedToCore(TilesPage::_task_save_scene, "save_scene", 4096, (void *)(intptr_t)tile.id, 1, NULL, 1) != pdPASS) {
+          TilesPage::_save_running = false;
+          TilesPage::_saving = false;
+        }
+      }
+      return;
+    }
     if (!tile.state_topic.empty() && tile.kind != RoomTileKind::SWITCH) {
       EntityPage::show(tile.state_topic);
     }
@@ -228,4 +251,57 @@ void TilesPage::_action(int action, int32_t value) {
     }
   }
   RoomPages::send_tile_tap((int)tile.kind, tile.id);
+}
+
+void TilesPage::_show_save(int slot, int progress) {
+  std::lock_guard<std::mutex> lock(TilesPage::_post_mutex);
+  TilesPage::_save_slot = slot;
+  TilesPage::_save_progress = progress;
+  LvglRenderer::post([slot, progress]() {
+    if (LvglUi::built(LvglUi::View::TILES)) {
+      TilesView::show_save(slot, progress);
+    }
+  });
+}
+
+void TilesPage::_send_save_scene(int32_t scene_id) {
+  NSPanelMQTTManagerCommand__SaveScene save = NSPANEL_MQTTMANAGER_COMMAND__SAVE_SCENE__INIT;
+  save.scene_id = scene_id;
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE;
+  cmd.save_scene = &save;
+  cmd.nspanel_id = NSPM_ConfigManager::get_nspanel_id();
+  ESP_LOGD(TAG, "Saving scene %ld.", (long)scene_id);
+
+  const size_t packed_length = nspanel_mqttmanager_command__get_packed_size(&cmd);
+  std::vector<uint8_t> buffer(packed_length);
+  if (nspanel_mqttmanager_command__pack(&cmd, buffer.data()) != packed_length) {
+    ESP_LOGE(TAG, "Failed to pack the save scene command.");
+    return;
+  }
+  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to send the save scene command.");
+    return;
+  }
+  BuzzerManager::raise_event(buzzer_event_t::SCENE_SAVED);
+}
+
+void TilesPage::_task_save_scene(void *scene_id) {
+  const int32_t id = (int32_t)(intptr_t)scene_id;
+  const int slot = TilesPage::_save_slot;
+  ESP_LOGD(TAG, "Holding scene %ld to save it.", (long)id);
+  int progress = 0;
+  for (; progress < 100 && TilesPage::_saving; progress += EntitiesPage::SAVE_STEP) {
+    TilesPage::_show_save(slot, progress);
+    vTaskDelay(pdMS_TO_TICKS(EntitiesPage::SAVE_HOLD_MS / (100 / EntitiesPage::SAVE_STEP)));
+  }
+  TilesPage::_show_save(-1, -1);
+  if (progress >= 100 && TilesPage::_saving && InterfaceManager::is_current_page(TilesPage::unshow)) {
+    TilesPage::_send_save_scene(id);
+  } else {
+    ESP_LOGD(TAG, "Scene %ld not saved: let go or left the page.", (long)id);
+  }
+  TilesPage::_saving = false;
+  TilesPage::_save_running = false;
+  vTaskDelete(NULL);
 }

@@ -190,6 +190,39 @@ def test_a_hold_on_a_switch_does_nothing(awake):
     assert rig.manager.tile_taps(since=mark) == []
 
 
+def test_holding_a_saveable_scene_tile_to_the_end_sends_save_scene(awake):
+    rig = awake
+    go_to_tile_page(rig, 2)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    rig.nextion.tap_screen(*tile_xy(2), hold=5)  # Night (scene 105): the save takes 3 s after the hold registers
+    assert rig.manager.wait_for_save_scene(since=mark, timeout=30).scene_id == 105
+    assert len(rig.manager.save_scenes(since=mark)) == 1
+    assert rig.manager.tile_taps(since=mark) == []
+    assert rig.panel.log_lines(r"TilesPage: Saving scene 105", since=log)
+
+
+def test_letting_go_of_a_saveable_scene_early_saves_nothing(awake):
+    rig = awake
+    go_to_tile_page(rig, 2)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    rig.nextion.tap_screen(*tile_xy(2), hold=1.5)  # Past the hold (about 0.4 s), well short of 3 s more
+    rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
+    time.sleep(4)
+    assert rig.manager.save_scenes(since=mark) == []
+    assert not rig.panel.log_lines(r"TilesPage: Saving scene", since=log)
+
+
+def test_holding_a_scene_that_cannot_be_saved_does_nothing(awake):
+    rig = awake
+    go_to_tile_page(rig, 2)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    rig.nextion.tap_screen(*tile_xy(1), hold=5)  # Movie (scene 104)
+    time.sleep(2)
+    assert rig.manager.save_scenes(since=mark) == []
+    assert rig.manager.tile_taps(since=mark) == []
+    assert not rig.panel.log_lines(r"TilesPage: (Saving|Holding) scene", since=log)
+
+
 def test_a_scene_chip_sends_the_scene_tap(awake):
     settle(awake.nextion)
     awake.nextion.screenshot("chips")
