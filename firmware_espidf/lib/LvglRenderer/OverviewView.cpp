@@ -241,6 +241,7 @@ void OverviewView::_build_climate(lv_obj_t *parent) {
 void OverviewView::_build_chips(lv_obj_t *parent) {
   _chips = Theme::group(parent, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_width(_chips, lv_pct(100));
+  lv_obj_set_flex_grow(_chips, 1); // The rest of the body: show() draws the rows that fit
   lv_obj_set_style_pad_gap(_chips, Theme::SPACE_M, 0);
   lv_obj_set_style_pad_row(_chips, Theme::px(6), 0);
   for (int i = 0; i < OVERVIEW_MAX_SCENE_CHIPS; i++) {
@@ -265,6 +266,7 @@ void OverviewView::_build_chips(lv_obj_t *parent) {
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     Ui::reach_screen_edges(chip, Theme::px(24), Theme::SPACE_S);
     on_click(chip, Action::SCENE_CHIP, i);
+    Ui::set_own_sound(chip, true); // The host raises the scene sound for a tap, as for a scene tile
     _chip[i] = chip;
     _chip_label[i] = label;
   }
@@ -285,15 +287,9 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
   _chrome.is_swipe = []() { return is_swipe != nullptr && is_swipe(); };
   _body = _chrome.build(parent, landscape);
   lv_obj_set_style_pad_gap(_body, Theme::px(6), 0);
-  // The body scrolls vertically when its sections are taller than it, and not otherwise: no scrollbar, no
-  // rubber band, no coasting (every frame of an animation is sent). It is made scrollable before its
-  // children are built, so that Ui::reach_screen_edges() stops at it and what scrolls stays inside it.
-  // A drag that scrolls ends the press as lost (no tap, no slider release); a tap is only a tap if the
-  // body did not move.
-  lv_obj_add_flag(_body, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(_body, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(_body, LV_SCROLLBAR_MODE_OFF);
-  lv_obj_remove_flag(_body, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM));
+  // Nothing scrolls: the sections take the height they need and the scene chips fill what is left (show()).
+  // A body that cannot hold the sections alone clips at the bottom, and on_overflow says so.
+  lv_obj_remove_flag(_body, LV_OBJ_FLAG_SCROLLABLE);
 
   if (!landscape) {
     // One column: lights, media, covers, climate, chips.
@@ -398,5 +394,55 @@ void OverviewView::show(const OverviewState &state) {
     Ui::set_visible(_column[0], lights.shown);
     Ui::set_visible(_column[1], right);
     Ui::set_visible(_columns, lights.shown || right);
+  }
+  _fit_chips(chips);
+}
+
+// The chips are as many whole rows of whole chips as the body has room for below the other sections; the rest are not
+// drawn (they are tiles too). If the sections alone are taller than the body, it clips them and on_overflow reports it.
+static int32_t edge_bottom(lv_obj_t *obj) {
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  return area.y2;
+}
+static int32_t edge_top(lv_obj_t *obj) {
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  return area.y1;
+}
+
+void OverviewView::_fit_chips(int chips) {
+  lv_obj_update_layout(_body);
+  const int32_t body_bottom = edge_bottom(_body) - lv_obj_get_style_pad_bottom(_body, LV_PART_MAIN);
+  for (int i = 0; i < chips; i++) {
+    // Hidden chips take no room, so a chip is checked at its place with the ones before it showing.
+    Ui::set_visible(_chip[i], true);
+  }
+  lv_obj_update_layout(_body);
+  const int32_t room = edge_bottom(_chips);
+  for (int i = 0; i < chips; i++) {
+    if (edge_bottom(_chip[i]) > room || edge_bottom(_chip[i]) > body_bottom) {
+      Ui::set_visible(_chip[i], false);
+    }
+  }
+  // The sections above the chips, against the body.
+  int32_t bottom = 0;
+  for (lv_obj_t *section : {_columns != NULL ? _columns : _lights, _media, _covers, _climate}) {
+    if (section != NULL && !lv_obj_has_flag(section, LV_OBJ_FLAG_HIDDEN)) {
+      bottom = LV_MAX(bottom, edge_bottom(section));
+    }
+  }
+  if (_columns != NULL) {
+    for (lv_obj_t *column : _column) {
+      for (uint32_t k = 0; column != NULL && k < lv_obj_get_child_count(column); k++) {
+        lv_obj_t *child = lv_obj_get_child(column, k);
+        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
+          bottom = LV_MAX(bottom, edge_bottom(child));
+        }
+      }
+    }
+  }
+  if (bottom > body_bottom && on_overflow != nullptr) {
+    on_overflow(bottom - edge_top(_body), body_bottom - edge_top(_body));
   }
 }

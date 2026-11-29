@@ -11,6 +11,7 @@
 #include <NextionTerminal.hpp>
 #include <Nextion_event.hpp>
 #include <PlaceholderView.hpp>
+#include <RoomPages.hpp>
 #include <ScreensaverPage.hpp>
 #include <Theme.hpp>
 #include <Ui.hpp>
@@ -177,15 +178,17 @@ void LvglUi::show_placeholder(const char *page) {
   LvglUi::show(View::PLACEHOLDER, PlaceholderView::build, [name]() { PlaceholderView::show(name); });
 }
 
-void LvglUi::defer(std::function<void()> work) {
+bool LvglUi::defer(std::function<void()> work) {
   if (LvglUi::_work == NULL) {
-    return;
+    return false;
   }
   auto *item = new std::function<void()>(std::move(work));
   if (xQueueSend(LvglUi::_work, &item, 0) != pdTRUE) {
     delete item;
     ESP_LOGW(TAG, "Action queue full; dropped an action.");
+    return false;
   }
+  return true;
 }
 
 bool LvglUi::suspend(uint32_t timeout_ms) {
@@ -203,7 +206,10 @@ bool LvglUi::suspend(uint32_t timeout_ms) {
 }
 
 void LvglUi::_pressed(lv_obj_t *target) {
-  // GUI task. The touch sound, unless the widget pressed raises its own sound when tapped (a scene), so
+  // GUI task. First what the sideways swipe needs to know of the press.
+  LvglUi::_press_blocks_swipe = Ui::blocks_swipe(target);
+  LvglUi::_press_seen = true;
+  // The touch sound, unless the widget pressed raises its own sound when tapped (a scene), so
   // one tap never plays two. A press LVGL never sees (swallowed, screensaver) plays none, as before.
   if (LvglUi::touch_sound && !Ui::has_own_sound(target)) {
     LvglUi::defer([]() { BuzzerManager::raise_event(buzzer_event_t::TOUCH); }); // Not on this task
@@ -230,10 +236,17 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
   static bool in_popup = false;
   // The press has become a swipe-down: LVGL was told to drop it, the menu opens on the release.
   static bool swipe_down = false;
+  // The press has moved like a sideways swipe (+1 left, -1 right): the room page turns on the release, unless
+  // the press began on a slider or a scrolling body, which the GUI task tells us once it sees the press.
+  static int side_swipe = 0;
   const int64_t now = esp_timer_get_time();
   if (down && !was_down) {
     in_popup = Ui::popup_open;
     swipe_down = false;
+    side_swipe = 0;
+    LvglUi::_press_blocks_swipe = false;
+    LvglUi::_press_seen = false;
+    LvglUi::_press_seq++;
     LvglUi::_press_x = x;
     LvglUi::_press_y = y;
     LvglUi::_press_us = now;
@@ -254,12 +267,43 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
       LvglRenderer::cancel_press = true;
     }
   }
+  // Sideways, on the room pages only (a slider, a list or the screensaver's cards keep their own drags). Decided from
+  // the moves, as above. LVGL is told to drop the press when the GUI task has already seen it land on something that
+  // is not a slider or a scrolling body; if it has not yet (it lags while it draws), the release's own click is kept
+  // from the page by LvglUi::swiping(), and _side_swipe() checks before it turns the page.
+  if (down && was_down && side_swipe == 0 && !swipe_down && !in_popup && now - LvglUi::_press_us < SWIPE_MAX_US &&
+      abs(dx) >= SWIPE_PX && abs(dy) * 2 <= abs(dx) && RoomPages::showing()) {
+    if (!LvglUi::_press_seen || !LvglUi::_press_blocks_swipe) {
+      side_swipe = dx < 0 ? 1 : -1;
+      LvglUi::_swiping = true;
+      if (LvglUi::_press_seen) {
+        LvglRenderer::cancel_press = true;
+      }
+    }
+  }
   if (!down && was_down && swipe_down) {
     swipe_down = false;
     LvglUi::defer([]() { MenuPage::swipe_down(); });
   }
+  if (!down && was_down && side_swipe != 0) {
+    const int direction = side_swipe;
+    const uint32_t seq = LvglUi::_press_seq;
+    side_swipe = 0;
+    LvglUi::defer([direction, seq]() { LvglUi::_side_swipe(direction, seq); });
+  }
   was_down = down;
   return false;
+}
+
+void LvglUi::_side_swipe(int direction, uint32_t seq) {
+  // LvglUi's task, so it may wait for the GUI task to have seen the press (it lags while it draws).
+  for (int waited_ms = 0; !LvglUi::_press_seen && waited_ms < 500 && LvglUi::_press_seq == seq; waited_ms += 10) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  if (LvglUi::_press_seq != seq || !LvglUi::_press_seen || LvglUi::_press_blocks_swipe) {
+    return; // A newer press began, LVGL never saw this one, or it started on a slider or something that scrolls
+  }
+  RoomPages::swipe(direction);
 }
 
 bool LvglUi::_screensaver_touch(bool down, uint16_t x, uint16_t y) {

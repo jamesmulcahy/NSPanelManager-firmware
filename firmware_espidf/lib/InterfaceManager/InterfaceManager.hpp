@@ -51,7 +51,7 @@ public:
   static bool is_dispatched(esp_event_loop_handle_t event_loop, esp_event_base_t event_base);
 
   /**
-   * Show the user selected default page
+   * Show the room pages (RoomPages::show_home()), the panel's home page. NSPanelConfig.default_page is ignored.
    */
   static void show_default_page();
 
@@ -74,8 +74,8 @@ public:
   static void hold_screen_for_reboot();
 
   /**
-   * @brief Show the home page from the page-transition task.
-   * Use this instead of HomePage::show() from a handler on the RoomManager
+   * @brief Show the room pages' first page from the page-transition task.
+   * Use this instead of RoomPages::show_home() from a handler on the RoomManager
    * event loop; see _task_page_transitions for why.
    */
   static void request_show_home_page();

@@ -3,12 +3,14 @@ share: they assert the behaviour through what the LVGL UI shows (log lines, the 
 the commands a tap sends the manager). NSPM's own Nextion TFT is covered by tests/test_legacy_tft.py
 only: the firmware has no HMI pages. Not a test module itself: the tests import from it.
 
-Where things are on the US home page, as the screen shows it (tests/.../screens/*-home.png):
+Where things are on the US overview page, as the screen shows it (tests/.../screens/*-overview.png), for
+the fake manager's Office (lights in groups A and B, colour temperature, five scenes):
 
-    header      scenes (top left), the room's entities "..." (top right, 288,30)
-    tiles       ceiling (82,128), table (238,128)
-    sliders     brightness (x 54..254, y 258), colour temperature (y 366)
-    footer      the room list (90,448; it opens upwards), the Room/All switch
+    header      room arrows (30,31) and (221,31) (with no clock yet), the menu "..." (291,31)
+    lights      the master toggle (46,86); sliders: brightness y 86, colour temperature y 129,
+                group A y 166, group B y 203 (all x 114..260)
+    footer      the room list (280,449; it opens upwards)
+    tile pages  a 2 x 3 grid at density 6: columns x 82 and 238, rows y 115, 238 and 361
 """
 
 import json
@@ -23,19 +25,32 @@ lvgl_only = pytest.mark.skipif(TERMINAL is None, reason="needs the LVGL UI: NSPM
 # Touch coordinates below are for the US layout.
 lvgl_us_only = pytest.mark.skipif(TERMINAL not in (None, "us"), reason="touch coordinates are for the US layout")
 
-HOME = r"HomePage: Updating displayed values"
+HOME = r"OverviewPage: Showing the overview"
+TILE_PAGE = r"TilesPage: Showing tile page %d"
 SCREENSAVER = r"ScreensaverPage: Showing screensaver page"
 
-US_CEILING_TILE = (82, 128)
-US_BRIGHTNESS_X0, US_BRIGHTNESS_X1, US_BRIGHTNESS_Y = 54, 254, 258
-US_ENTITIES_BUTTON = (288, 30)
-US_ROOM_LIST = (90, 448)
-US_ROOM_FOOTER_BOX = (8, 424, 186, 472)  # x0, y0, x1, y1: the room list's button
-US_ROW_HEIGHT = 42  # of the room list that opened upwards; its last row is at y 401
+US_MASTER_TOGGLE = (49, 86)
+US_MASTER_X0, US_MASTER_X1, US_MASTER_Y = 114, 260, 86
+US_GROUP_A_Y, US_GROUP_B_Y, US_CT_Y = 166, 203, 129
+US_HEADER_PREV, US_HEADER_NEXT, US_HEADER_MENU = (30, 31), (221, 31), (291, 31)
+US_ROOM_LIST = (280, 449)
+US_ROOM_NAME_BOX = (60, 12, 200, 50)  # x0, y0, x1, y1: the room's name in the header
+US_ROW_HEIGHT = 42  # of the room list that opened upwards
 US_LIST_LAST_ROW_Y = 401
-# An empty strip of the home page, between the tiles and the sliders: a tap there wakes a
-# screensaver and then lands on nothing.
-US_HOME_GAP = (160, 203)
+US_TOGGLE_BOX = (8, 62, 90, 110)
+# An empty strip below the overview's sections: a tap there touches nothing.
+US_HOME_GAP = (160, 400)
+US_TILE_COLUMNS, US_TILE_ROWS = (82, 238), (115, 238, 361)
+
+
+def tile_xy(slot):
+    """Where tile `slot` of a density-6 page is on the US screen."""
+    return US_TILE_COLUMNS[slot % 2], US_TILE_ROWS[slot // 2]
+
+
+def tile_box(slot):
+    x, y = tile_xy(slot)
+    return (x - 70, y - 50, x + 70, y + 50)
 
 
 def wait_for_room_names(rig, count=2):
@@ -49,22 +64,22 @@ def pick_room(rig, index, count=2):
     settle(rig.nextion)
     rig.nextion.tap_screen(*US_ROOM_LIST)
     settle(rig.nextion)
-    rig.nextion.tap_screen(60, US_LIST_LAST_ROW_Y - (count - 1 - index) * US_ROW_HEIGHT)
+    rig.nextion.tap_screen(200, US_LIST_LAST_ROW_Y - (count - 1 - index) * US_ROW_HEIGHT)
     settle(rig.nextion)
 
 
-def tap_ceiling(rig):
-    """Taps the ceiling tile and returns the first_page_turn_on command it sends the manager."""
+def tap_lights(rig):
+    """Taps the overview's master toggle and returns the first_page_turn_on command it sends the manager."""
     settle(rig.nextion)
     mark = rig.manager.command_mark()
-    rig.nextion.tap_screen(*US_CEILING_TILE)
+    rig.nextion.tap_screen(*US_MASTER_TOGGLE)
     return rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on",
                                         since=mark, timeout=30).first_page_turn_on
 
 
 def selected_room(rig):
-    """The room the home page is on, as the manager is told it: the room a ceiling tap controls."""
-    return tap_ceiling(rig).selected_room
+    """The room the overview is on, as the manager is told it: the room a master toggle tap controls."""
+    return tap_lights(rig).selected_room
 
 
 def swipe(rig, x, y, x2, y2, hold_ms=300):

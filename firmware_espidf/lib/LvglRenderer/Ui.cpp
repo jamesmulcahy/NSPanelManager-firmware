@@ -267,6 +267,27 @@ bool has_own_sound(lv_obj_t *obj) {
   return false;
 }
 
+static constexpr lv_obj_flag_t BLOCK_SWIPES_FLAG = LV_OBJ_FLAG_USER_2;
+static constexpr lv_obj_flag_t BLOCK_SWIPES_IF_SCROLLING_FLAG = LV_OBJ_FLAG_USER_3;
+
+void block_swipes(lv_obj_t *obj, bool only_while_scrolling) {
+  if (obj != NULL) {
+    lv_obj_add_flag(obj, only_while_scrolling ? BLOCK_SWIPES_IF_SCROLLING_FLAG : BLOCK_SWIPES_FLAG);
+  }
+}
+
+bool blocks_swipe(lv_obj_t *target) {
+  for (lv_obj_t *obj = target; obj != NULL; obj = lv_obj_get_parent(obj)) {
+    if (lv_obj_check_type(obj, &lv_slider_class) || lv_obj_has_flag(obj, BLOCK_SWIPES_FLAG)) {
+      return true;
+    }
+    if (lv_obj_has_flag(obj, BLOCK_SWIPES_IF_SCROLLING_FLAG) && (lv_obj_get_scroll_top(obj) > 0 || lv_obj_get_scroll_bottom(obj) > 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void set_tile_outlined(lv_obj_t *tile, bool outlined) {
   int32_t width = outlined ? Theme::px(2) : Theme::LIP_WIDTH;
   if (tile == NULL || lv_obj_get_style_border_width(tile, LV_PART_MAIN) == width) {

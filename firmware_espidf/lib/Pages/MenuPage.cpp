@@ -1,4 +1,4 @@
-#include <HomePage.hpp>
+#include <RoomPages.hpp>
 #include <InterfaceManager.hpp>
 #include <LoadingPage.hpp>
 #include <LookPage.hpp>
@@ -80,7 +80,7 @@ void MenuPage::_action(int action, int32_t item) {
     return;
   }
   if ((MenuView::Action)action == MenuView::Action::BACK) {
-    HomePage::show();
+    RoomPages::show_remembered(); // Back to the room page the menu was opened over
   } else if (item == LOOK_ITEM) {
     LookPage::show();
   } else if (item == CLEAN_SCREEN_ITEM) {
@@ -131,7 +131,7 @@ void MenuPage::_tick(void *arg) {
     esp_timer_stop(MenuPage::_timer);
     LvglUi::defer([]() {
       if (InterfaceManager::is_current_page(MenuPage::unshow_clean_screen)) {
-        HomePage::show();
+        RoomPages::show_remembered(); // Back to the room page the menu was opened over
       }
     });
   } else {
@@ -143,7 +143,7 @@ void MenuPage::swipe_down() {
   if (InterfaceManager::is_current_page(MenuPage::unshow) || InterfaceManager::is_current_page(MenuPage::unshow_clean_screen) ||
       InterfaceManager::is_current_page(LookPage::unshow) || InterfaceManager::is_current_page(TimerPage::unshow) ||
       InterfaceManager::is_current_page(TimerPage::unshow_set)) {
-    HomePage::show();
+    RoomPages::show_remembered(); // Back to the room page the menu was opened over
   } else if (!LoadingPage::showing() && !ScreensaverPage::showing() && !InterfaceManager::is_current_page(TimerPage::unshow_alarm)) {
     // From any page, not only Home: the panel may wake to Scenes, and a physical button opens an
     // entity page. The menu's back still goes Home. The timer alarm ignores it: only Dismiss closes it.

@@ -120,6 +120,7 @@ void TilesView::show_tile(int index, const TileState &tile) {
     return;
   }
   lv_obj_t *t = _tile[index];
+  Ui::set_own_sound(t, tile.kind == TileState::Kind::SCENE); // The host raises the scene sound for a tap on a scene
   // Unknown (the state has not arrived) is neutral: dimmed, with nothing to claim "off".
   const bool known = tile.known;
   Ui::set_tile_on(t, known && tile.on);

@@ -3,7 +3,7 @@
 import re
 import time
 
-from shared_behaviour import awake, lvgl_only, lvgl_us_only, tap_ceiling, wake_to_home  # noqa: F401 (awake: a fixture)
+from shared_behaviour import awake, lvgl_only, lvgl_us_only, tap_lights, wake_to_home  # noqa: F401 (awake: a fixture)
 
 # NSPM_ConfigManager::_task_send_register_request re-sends until accepted, this often.
 REGISTER_REQUEST_PERIOD = 5
@@ -75,4 +75,4 @@ def test_resubscribes_and_reregisters_after_connection_drop_on_lvgl(awake):
 
     # Still usable afterwards: the display is up again, a tap wakes it, and the next one reaches the manager.
     wake_to_home(home)
-    assert tap_ceiling(home).selected_room == 1
+    assert tap_lights(home).selected_room == 1

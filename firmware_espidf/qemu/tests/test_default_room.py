@@ -4,7 +4,7 @@ import time
 
 from nspm_qemu.fake_manager import Room
 from shared_behaviour import (HOME, SCREENSAVER, awake, lvgl_only, lvgl_us_only, pick_room, region,
-                              selected_room, settle, wait_until_quiet as _wait_until_quiet, US_ROOM_FOOTER_BOX,
+                              selected_room, settle, wait_until_quiet as _wait_until_quiet, US_ROOM_NAME_BOX,
                               wake_to_home)  # noqa: F401 (awake: a fixture)
 
 
@@ -14,13 +14,13 @@ def _set_default_room(rig, room_id):
 
 
 # ---- The LVGL UI -------------------------------------------------------------------------------
-# The home page's room is a dropdown, so the
+# The room page's room is a dropdown, so the
 # room the page is on is read two ways: the firmware's own record of it (RoomManager logs the room
-# topic it holds, and HomePage logs that it followed a default room change), and what a tap on the
-# ceiling tile controls (selected_room of the command it sends the manager), which is the room the
+# topic it holds, and RoomPages logs that it followed a default room change), and what a tap on the
+# master toggle controls (selected_room of the command it sends the manager), which is the room the
 # page really shows to its user.
 
-DEFAULT_ROOM_CHANGED = r"HomePage: Default room page changed. Navigating to new default room"
+DEFAULT_ROOM_CHANGED = r"RoomPages: Default room page changed. Navigating to new default room"
 
 
 def _holding(room_id):
@@ -32,14 +32,14 @@ def _holding(room_id):
 def test_changing_default_room_moves_home_page_showing_it_on_lvgl(awake):
     settle(awake.nextion)
     assert selected_room(awake) == 1
-    before = region(awake.nextion, US_ROOM_FOOTER_BOX)
+    before = region(awake.nextion, US_ROOM_NAME_BOX)
     mark = awake.panel.mark()
 
     _set_default_room(awake, 2)
 
     awake.panel.wait_for_log(DEFAULT_ROOM_CHANGED, since=mark, timeout=30)
     awake.panel.wait_for_log(_holding(2), since=mark, timeout=30)
-    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_FOOTER_BOX) != before).any(), timeout=30,
+    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_NAME_BOX) != before).any(), timeout=30,
                            what="the room's name redrawn")
     assert selected_room(awake) == 2
 

@@ -73,14 +73,14 @@ def test_weather_that_arrives_on_another_page_waits_for_the_screensaver_on_lvgl(
     wake_to_home(weather)
     settle(n)
     mark = weather.panel.mark()
-    tile = region(n, (8, 60, 156, 198))
+    tile = region(n, (8, 62, 90, 110))
     weather.manager.publish_weather(sent)
     # The panel handles MQTT messages in order, so once this room update is drawn the weather
     # before it has been handled too.
     room = weather.manager.rooms[1]
     room.num_ceiling_lights_on, room.ceiling_lights_dim_level = 1, 40
     weather.manager.publish_room(1)
-    n.wait_for(lambda n: (region(n, (8, 60, 156, 198)) != tile).any(), timeout=30, what="the ceiling tile redrawn")
+    n.wait_for(lambda n: (region(n, (8, 62, 90, 110)) != tile).any(), timeout=30, what="the master toggle redrawn")
     # The firmware's own account: it kept the weather and rendered none of it.
     assert not weather.panel.log_lines(r"ScreensaverPage: Updating (forecast|screensaver page data)", since=mark), \
         "weather rendered while the home page was shown"

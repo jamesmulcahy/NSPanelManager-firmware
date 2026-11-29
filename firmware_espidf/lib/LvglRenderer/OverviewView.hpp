@@ -89,10 +89,15 @@ public:
   // Whether the press being released was a swipe (the host detects them): a tap or hold then does nothing.
   static inline bool (*is_swipe)() = nullptr;
 
+  // The sections without the chips are taller than the body (height in px of the content, then of the body): it
+  // clips them. No live room does; the host logs it. Called from show().
+  static inline void (*on_overflow)(int content_px, int body_px) = nullptr;
+
   static void build(lv_obj_t *parent, bool landscape);
   static void show(const OverviewState &state);
 
 private:
+  static void _fit_chips(int chips);
   static inline bool _landscape = false;
   static inline RoomChrome _chrome;
   static inline lv_obj_t *_body = NULL;

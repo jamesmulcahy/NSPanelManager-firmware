@@ -1,0 +1,131 @@
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <esp_event.h>
+#include <memory>
+#include <protobuf_nspanel.pb-c.h>
+#include <string>
+
+struct RoomChromeState; // LvglRenderer/RoomChrome.hpp
+
+/**
+ * A room's pages as one sequence (ROOM_PAGES_PLAN.md, "Target UX"): the overview (OverviewPage), then the tile
+ * pages (TilesPage), swiped through sideways. This is the panel's home: show_home() is what every "go home"
+ * shows, the detail pages' "back" returns to the page they were opened from (show_remembered()), and the room
+ * arrows and picker in the header come here too. The two page classes only draw and handle their own taps.
+ *
+ * The overview is page 0, unless the room has nothing for it (no main-page lights and no scene chips): then
+ * the room opens on its first tile page. A room with no layout yet (not arrived, or never published) has the
+ * overview alone, drawn from the room's status.
+ *
+ * Threads: show_*(), swipe(), reconcile() and the room switching functions run on LvglUi's task, the page
+ * transition task or the default event loop (they call begin_page(), which never blocks); never on the
+ * RoomManager loop, which asks for them with request_reconcile(). The page and room it is on are atomics.
+ */
+class RoomPages {
+public:
+  struct Sequence {
+    bool overview;  // Page 0 is the overview
+    int tile_pages;
+    int count() const { return (overview ? 1 : 0) + tile_pages; }
+  };
+
+  /**
+   * The current room's page sequence, from its layout and status as they are now. Any task.
+   */
+  static Sequence sequence();
+
+  /**
+   * The room's first page: the overview, or its first tile page when the overview would be empty. What
+   * InterfaceManager::show_default_page() and every "back to home" show.
+   */
+  static void show_home();
+
+  /**
+   * The page the user was on before a detail page (or the menu) took the screen, in the room they were in:
+   * the same tile page, or the overview. The room's first page if the room has changed since.
+   */
+  static void show_remembered();
+
+  /**
+   * Turn the page by `direction` (+1 next, -1 previous). Does nothing at an end (no wrap), or when a room
+   * page is not showing. LvglUi's task.
+   */
+  static void swipe(int direction);
+
+  /**
+   * Is a room page (overview or tile page) the current page? Any task.
+   */
+  static bool showing();
+
+  /**
+   * The header's room arrows, room picker (an index into RoomManager::room_names()) and "..." button. The new
+   * room opens on its first page. LvglUi's task.
+   */
+  static void previous_room();
+  static void next_room();
+  static void select_room(int index);
+  static void open_menu();
+
+  /**
+   * Called from RoomManager's loop (a handler of the page showing) when the layout, status or room changed:
+   * has LvglUi's task check that the page shown is still the right one, and draw it. Coalesces.
+   */
+  static void request_reconcile();
+
+  /**
+   * LvglUi's task: make the page that is up match the sequence (the layout arrived, the lights went, the room
+   * changed under the page), then draw it.
+   */
+  static void reconcile();
+
+  /**
+   * The current room's status as RoomManager last got it, or nullptr until it has arrived for this room (the
+   * status held may still be the last room's).
+   */
+  static std::shared_ptr<NSPanelRoomStatus> status();
+
+  /**
+   * How many main-page lights the room has, from the group counts (num_lights, 16-25) or, from a manager that
+   * does not send them yet, the ceiling and table counts.
+   */
+  static int light_count(const NSPanelRoomStatus &status);
+
+  /**
+   * Fill the header and footer of a room page: the room, the clock, the panel's temperature, the room list and
+   * the dots for `page_index` of `page_count`.
+   */
+  static void fill_chrome(RoomChromeState &chrome, int page_index, int page_count);
+
+  /**
+   * A tap on a tile or a scene chip: TileTap{kind, id} to the manager (kind is NSPanelRoomLayout.Tile.Kind).
+   */
+  static void send_tile_tap(int kind, int32_t id);
+
+  /**
+   * For a page's show(): which page of the room it is, and the room (so a room change under it is noticed).
+   */
+  static void note_overview();
+  static void note_tile_page(int tile_page);
+
+  /**
+   * Handlers a room page adds to its PageHandlers.
+   */
+  static void handle_config_update(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+  static void on_minute();
+
+  /**
+   * The flat index of the page shown (0 is the first page of the room), for the dots.
+   */
+  static int index();
+
+private:
+  static void _show_current();
+  static void _after_room_change();
+
+  static inline std::atomic<bool> _on_overview = true;
+  static inline std::atomic<int> _tile_page = 0;
+  static inline std::atomic<uint32_t> _page_room = 0; // The room _on_overview and _tile_page are of
+  static inline std::atomic<bool> _reconcile_pending = false;
+  static inline std::atomic<int32_t> _last_default_room = -1;
+};
