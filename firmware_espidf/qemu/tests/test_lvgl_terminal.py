@@ -148,7 +148,7 @@ def test_room_with_only_table_lights_shows_only_group_b(lvgl_home):
     from nspm_qemu.proto import nspanel as pb
     Cmd = pb.NSPanelMQTTManagerCommand
     settle(lvgl_home.nextion)
-    group_a = (110, 150, 266, 182)
+    group_a = (8, 150, 110, 182)  # the row's name: group B's takes its place
     before = region(lvgl_home.nextion, group_a)
     room = lvgl_home.manager.rooms[1]
     room.num_ceiling_lights = 0
