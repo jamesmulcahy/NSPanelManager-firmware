@@ -130,6 +130,10 @@ esp_err_t RoomManager::get_home_page_status_mutable_all_rooms(std::shared_ptr<NS
 
 esp_err_t RoomManager::go_to_room_id(uint32_t room_id) {
   ESP_LOGD("RoomManager", "Request to navigate to room page ID %lu", room_id);
+  // LvglUi's task, the default loop (the default room moving) and the page-transition task (the screensaver) all come
+  // here: without this the room id could end up Y while X's topics are held. No events are posted and nothing calls
+  // into LVGL while it is held.
+  std::unique_lock<std::mutex> navigation(RoomManager::_navigation_mutex);
 
   std::shared_ptr<NSPanelConfig> config;
   if (NSPM_ConfigManager::get_config(&config) == ESP_OK) {
@@ -169,6 +173,10 @@ esp_err_t RoomManager::go_to_room_id(uint32_t room_id) {
     std::string layout_topic = "nspanel/mqttmanager_" + NSPM_ConfigManager::get_manager_address() + "/room/" + std::to_string(room_id) + "/layout";
     RoomManager::_hold(&RoomManager::_current_layout_topic, &RoomManager::_layout_subscription, layout_topic,
                        &RoomManager::_handle_room_layout, room_id, false);
+    navigation.unlock();
+    if (moved) {
+      RoomManager::_post_event(roommanager_event_t::ROOM_LAYOUT_UPDATED, 0); // The layout is gone: pages redraw without it
+    }
     return ESP_OK;
   }
   return ESP_ERR_NOT_FINISHED;
@@ -992,7 +1000,6 @@ void RoomManager::_enter_room(uint32_t room_id) {
     RoomManager::_tile_subscriptions.clear();
     RoomManager::_held_tile_topics.clear();
   }
-  RoomManager::_post_event(roommanager_event_t::ROOM_LAYOUT_UPDATED, 0);
 }
 
 void RoomManager::_handle_all_rooms_state(const mqtt::Message &message, void *context) {

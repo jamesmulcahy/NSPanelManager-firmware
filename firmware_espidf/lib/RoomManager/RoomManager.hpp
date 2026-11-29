@@ -247,7 +247,7 @@ private:
 
   // A new room is shown: forget the last room's layout and tile states, release its tile holds (they linger,
   // so coming back is quick) and start timing the new room's state. Any task.
-  static void _enter_room(uint32_t room_id);
+  static void _enter_room(uint32_t room_id); // Does not post ROOM_LAYOUT_UPDATED: go_to_room_id() does, once it has let go of _navigation_mutex
   // Hold the topics of `layout`'s tiles (the visible page's first), unless they are the ones already held.
   static void _hold_tiles(const std::shared_ptr<const RoomLayout> &layout);
   // The room's time from hold to last tile state, once, when the last one arrives: the line to log (after
@@ -285,6 +285,8 @@ private:
   // Vars:
   // The holds on the topics below. _subscriptions_mutex serialises replacing them, from any task.
   static inline std::mutex _subscriptions_mutex;
+  // Serialises go_to_room_id(), which changes the room id and the room's holds together. Taken before the others.
+  static inline std::mutex _navigation_mutex;
   static inline mqtt::Subscription _home_page_subscription;
   static inline mqtt::Subscription _all_rooms_subscription;
   static inline mqtt::Subscription _entities_page_subscription;
