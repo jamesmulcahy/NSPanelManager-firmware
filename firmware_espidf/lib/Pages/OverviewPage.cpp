@@ -1,4 +1,5 @@
 #include <BuzzerManager.hpp>
+#include <EntityPage.hpp>
 #include <ConfigManager.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglText.hpp>
@@ -11,8 +12,11 @@
 #include <RoomManager.hpp>
 #include <RoomManager_event.hpp>
 #include <RoomPages.hpp>
+#include <RoomRows.hpp>
 #include <algorithm>
+#include <cstdio>
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <memory>
 #include <protobuf_nspanel.pb-c.h>
 #include <vector>
@@ -44,7 +48,7 @@ void OverviewPage::show() {
   }
   ESP_LOGD(TAG, "Showing the overview.");
   RoomPages::note_overview();
-  RoomManager::set_visible_tiles(0, 0); // No tile is on screen (the overview shows no tile's state yet)
+  RoomManager::set_visible_tiles(0, 0); // No tile page is on screen (the rows' tiles are held with the rest)
 
   handlers->add_to(RoomManager::event_loop(), ROOMMANAGER_EVENT, ESP_EVENT_ANY_ID, OverviewPage::_handle_roommanager_event);
   handlers->add(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, RoomPages::handle_config_update);
@@ -65,8 +69,21 @@ void OverviewPage::_handle_roommanager_event(void *arg, esp_event_base_t event_b
   case roommanager_event_t::ROOM_NAMES_UPDATED:
     OverviewPage::render(); // The room list
     break;
+  case roommanager_event_t::ROOM_TILE_UPDATED:
+    if (event_data != NULL) {
+      // Only the tiles the media, covers and climate rows read; render() redraws the rows without rebuilding the page.
+      std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
+      const int32_t index = *static_cast<int32_t *>(event_data);
+      if (layout != nullptr && index >= 0 && index < (int32_t)layout->tiles.size()) {
+        const RoomTileKind kind = layout->tiles[index].kind;
+        if (kind == RoomTileKind::MEDIA_PLAYER || kind == RoomTileKind::COVER || kind == RoomTileKind::THERMOSTAT) {
+          OverviewPage::render();
+        }
+      }
+    }
+    break;
   default:
-    break; // Tile states: the overview shows none until F4
+    break;
   }
 }
 
@@ -75,7 +92,9 @@ void OverviewPage::render() {
     return;
   }
   OverviewState state;
-  std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
+  std::shared_ptr<const RoomLayout> layout;
+  std::vector<RoomTileState> tile_states;
+  RoomManager::get_tiles(&layout, &tile_states);
   std::shared_ptr<NSPanelRoomStatus> status = RoomPages::status();
   const RoomPages::Sequence sequence = RoomPages::sequence();
   RoomPages::fill_chrome(state.chrome, 0, sequence.count());
@@ -102,8 +121,171 @@ void OverviewPage::render() {
         state.scene_chips.push_back(LvglText::utf8(tile.name));
       }
     }
+    OverviewPage::_fill_rows(state, *layout, tile_states);
+    OverviewPage::_log_rows(state);
   }
   LvglUi::show(LvglUi::View::OVERVIEW, OverviewView::build, [state]() { OverviewView::show(state); });
+}
+
+void OverviewPage::_fill_rows(OverviewState &state, const RoomLayout &layout, const std::vector<RoomTileState> &tile_states) {
+  const int media = room_rows::pick_media(layout.tiles, tile_states);
+  if (media >= 0) {
+    const RoomTileState &tile_state = tile_states[media];
+    state.media.shown = true;
+    state.media.player = LvglText::utf8(layout.tiles[media].name);
+    state.media.title = tile_state.known ? LvglText::utf8(tile_state.media_title) : "";
+    state.media.artist = tile_state.known ? LvglText::utf8(tile_state.media_artist) : "";
+    state.media.playing = tile_state.known && tile_state.on;
+    state.media.can_play_pause = tile_state.known;
+    state.media.can_next = tile_state.known;
+  }
+
+  const int covers = room_rows::count_covers(layout.tiles);
+  if (covers > 0) {
+    state.covers.shown = true;
+    state.covers.count = covers;
+    state.covers.state = (OverviewCovers::State)room_rows::aggregate_covers(layout.tiles, tile_states);
+  }
+
+  const int climate = room_rows::pick_climate(layout.tiles);
+  if (climate >= 0) {
+    const RoomTile &tile = layout.tiles[climate];
+    const RoomTileState &tile_state = tile_states[climate];
+    state.climate.shown = true;
+    state.climate.name = LvglText::utf8(tile.name);
+    if (tile_state.known) {
+      float setpoint = tile_state.set_temperature;
+      {
+        std::lock_guard<std::mutex> lock(OverviewPage::_pending_mutex);
+        const OverviewPendingSetpoint &pending = OverviewPage::_pending_setpoint;
+        if (pending.thermostat_id == tile.id && esp_timer_get_time() < pending.until_us && setpoint != pending.value) {
+          setpoint = pending.value;
+        }
+      }
+      state.climate.current = tile_state.has_current_temperature ? room_rows::temperature_text(tile_state.current_temperature) : "";
+      state.climate.setpoint = setpoint != 0 ? room_rows::temperature_text(setpoint) : "";
+      const char glyph[2] = {tile_state.thermostat_mode_icon, 0};
+      state.climate.mode_icon = thermostat_icon(glyph);
+    }
+  }
+}
+
+void OverviewPage::_log_rows(const OverviewState &state) {
+  // The rows as drawn, once per change (the tile states arrive often).
+  static const char *const covers_names[] = {"unknown", "open", "closed", "opening", "closing", "mixed"};
+  char line[256];
+  snprintf(line, sizeof(line), "Rows: media %s [%s - %s] %s, covers %d %s, climate %s [%s > %s]",
+           state.media.shown ? state.media.player.c_str() : "-", state.media.title.c_str(), state.media.artist.c_str(),
+           state.media.playing ? "playing" : "not playing", state.covers.shown ? state.covers.count : 0,
+           state.covers.shown ? covers_names[(int)state.covers.state] : "-", state.climate.shown ? state.climate.name.c_str() : "-",
+           state.climate.current.c_str(), state.climate.setpoint.c_str());
+  static std::mutex mutex;
+  static std::string last;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (last != line) {
+    last = line;
+    ESP_LOGD(TAG, "%s", line);
+  }
+}
+
+void OverviewPage::_publish_command(NSPanelMQTTManagerCommand &cmd, const char *what) {
+  cmd.nspanel_id = NSPM_ConfigManager::get_nspanel_id();
+  const size_t packed_length = nspanel_mqttmanager_command__get_packed_size(&cmd);
+  std::vector<uint8_t> buffer(packed_length);
+  if (nspanel_mqttmanager_command__pack(&cmd, buffer.data()) != packed_length) {
+    ESP_LOGE(TAG, "Failed to pack the %s command.", what);
+    return;
+  }
+  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to send the %s command.", what);
+  }
+}
+
+void OverviewPage::_media_action(int action) {
+  std::shared_ptr<const RoomLayout> layout;
+  std::vector<RoomTileState> states;
+  RoomManager::get_tiles(&layout, &states);
+  const int index = layout != nullptr ? room_rows::pick_media(layout->tiles, states) : -1;
+  if (index < 0) {
+    return;
+  }
+  const RoomTile &tile = layout->tiles[index];
+  if ((OverviewView::Action)action == OverviewView::Action::MEDIA_OPEN) {
+    if (!tile.state_topic.empty()) {
+      EntityPage::show(tile.state_topic);
+    }
+    return;
+  }
+  NSPanelMQTTManagerCommand__MediaPlayerCommand media = NSPANEL_MQTTMANAGER_COMMAND__MEDIA_PLAYER_COMMAND__INIT;
+  media.media_player_id = tile.id;
+  if ((OverviewView::Action)action == OverviewView::Action::MEDIA_NEXT) {
+    media.playback_action = NSPANEL_MQTTMANAGER_COMMAND__MEDIA_PLAYER_COMMAND__PLAYBACK_ACTION__NEXT_TRACK;
+  } else {
+    media.playback_action = states[index].on ? NSPANEL_MQTTMANAGER_COMMAND__MEDIA_PLAYER_COMMAND__PLAYBACK_ACTION__PAUSE
+                                             : NSPANEL_MQTTMANAGER_COMMAND__MEDIA_PLAYER_COMMAND__PLAYBACK_ACTION__PLAY;
+  }
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_MEDIA_PLAYER_COMMAND;
+  cmd.media_player_command = &media;
+  OverviewPage::_publish_command(cmd, "media player");
+}
+
+void OverviewPage::_covers_action(int action) {
+  std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
+  if (layout == nullptr) {
+    return;
+  }
+  NSPanelMQTTManagerCommand__RoomCoversCommand covers = NSPANEL_MQTTMANAGER_COMMAND__ROOM_COVERS_COMMAND__INIT;
+  covers.room_id = layout->room_id;
+  switch ((OverviewView::Action)action) {
+  case OverviewView::Action::COVERS_OPEN: covers.action = NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION__OPEN; break;
+  case OverviewView::Action::COVERS_STOP: covers.action = NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION__STOP; break;
+  default: covers.action = NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION__CLOSE; break;
+  }
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_ROOM_COVERS_COMMAND;
+  cmd.room_covers_command = &covers;
+  OverviewPage::_publish_command(cmd, "all covers");
+}
+
+void OverviewPage::_climate_action(int action) {
+  std::shared_ptr<const RoomLayout> layout;
+  std::vector<RoomTileState> states;
+  RoomManager::get_tiles(&layout, &states);
+  const int index = layout != nullptr ? room_rows::pick_climate(layout->tiles) : -1;
+  if (index < 0) {
+    return;
+  }
+  const RoomTile &tile = layout->tiles[index];
+  if ((OverviewView::Action)action == OverviewView::Action::CLIMATE_OPEN) {
+    if (!tile.state_topic.empty()) {
+      EntityPage::show(tile.state_topic);
+    }
+    return;
+  }
+  if (!states[index].known) {
+    return;
+  }
+  const float step = states[index].step_size > 0 ? states[index].step_size : 1;
+  float setpoint = states[index].set_temperature;
+  {
+    // Step from the setpoint asked for last while the state has not caught up, so quick taps compound.
+    std::lock_guard<std::mutex> lock(OverviewPage::_pending_mutex);
+    const OverviewPendingSetpoint &pending = OverviewPage::_pending_setpoint;
+    if (pending.thermostat_id == tile.id && esp_timer_get_time() < pending.until_us) {
+      setpoint = pending.value;
+    }
+    setpoint += (OverviewView::Action)action == OverviewView::Action::CLIMATE_UP ? step : -step;
+    OverviewPage::_pending_setpoint = {tile.id, setpoint, esp_timer_get_time() + 5000000};
+  }
+  NSPanelMQTTManagerCommand__ThermostatTemperatureCommand thermostat = NSPANEL_MQTTMANAGER_COMMAND__THERMOSTAT_TEMPERATURE_COMMAND__INIT;
+  thermostat.thermostat_id = tile.id;
+  thermostat.temperature = setpoint;
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_THERMOSTAT_TEMPERATURE_COMMAND;
+  cmd.thermostat_temperature_command = &thermostat;
+  OverviewPage::_publish_command(cmd, "thermostat setpoint");
+  OverviewPage::render(); // Show it now
 }
 
 void OverviewPage::_send_lights_command(int affect, bool has_brightness, int32_t brightness, bool has_kelvin, int32_t kelvin) {
@@ -213,7 +395,22 @@ void OverviewPage::_action(int action, int32_t value) {
   case OverviewView::Action::MENU:
     RoomPages::open_menu();
     break;
+  case OverviewView::Action::MEDIA_OPEN:
+  case OverviewView::Action::MEDIA_PLAY_PAUSE:
+  case OverviewView::Action::MEDIA_NEXT:
+    OverviewPage::_media_action(action);
+    break;
+  case OverviewView::Action::COVERS_OPEN:
+  case OverviewView::Action::COVERS_STOP:
+  case OverviewView::Action::COVERS_CLOSE:
+    OverviewPage::_covers_action(action);
+    break;
+  case OverviewView::Action::CLIMATE_OPEN:
+  case OverviewView::Action::CLIMATE_DOWN:
+  case OverviewView::Action::CLIMATE_UP:
+    OverviewPage::_climate_action(action);
+    break;
   default:
-    break; // The media, cover and climate rows are hidden until F4; the room list opening needs nothing
+    break; // The room list opening needs nothing
   }
 }

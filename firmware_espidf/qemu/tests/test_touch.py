@@ -105,7 +105,7 @@ def test_room_state_from_manager_updates_display_on_lvgl(awake):
 def test_sideways_swipe_opens_the_tile_page_on_lvgl(awake):
     settle(awake.nextion)
     mark = awake.panel.mark()
-    swipe(awake, 270, 390, 50, 390)
+    swipe(awake, 270, 415, 50, 415)
 
     awake.panel.wait_for_log(TILE_PAGE % 0, since=mark, timeout=30)
     awake.broker.wait_for_subscription(awake.panel.client_id, "nspanel/mqttmanager_10.0.2.2/entities/lights/101/state")

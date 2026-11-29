@@ -18,8 +18,8 @@ Cmd = pb.NSPanelMQTTManagerCommand
 pytestmark = [lvgl_only, lvgl_us_only]
 
 # A sideways swipe, across the empty strip below the overview's sections (and over tiles on a tile page).
-LEFT = (270, 390, 50, 390)
-RIGHT = (50, 390, 270, 390)
+LEFT = (270, 415, 50, 415)
+RIGHT = (50, 415, 270, 415)
 # The first scene chip on the overview (Dinner).
 US_FIRST_CHIP = (45, 247)
 
@@ -190,12 +190,19 @@ def test_a_hold_on_a_switch_does_nothing(awake):
     assert rig.manager.tile_taps(since=mark) == []
 
 
-def test_a_scene_chip_sends_the_scene_tap(awake):
-    settle(awake.nextion)
-    awake.nextion.screenshot("chips")
-    mark = awake.manager.command_mark()
-    awake.nextion.tap_screen(*US_FIRST_CHIP)
-    tap = awake.manager.wait_for_tile_tap(since=mark)
+def test_a_scene_chip_sends_the_scene_tap(rig):
+    # A room of lights and scenes: with media, covers and a thermostat the rows leave no room for the chips.
+    room = rig.manager.rooms[1]
+    room.tiles = [t for t in room.tiles if t.kind in (TileKind.LIGHT, TileKind.SCENE)]
+    rig.boot()
+    mark = rig.panel.mark()
+    rig.nextion.wake()
+    rig.panel.wait_for_log(HOME, since=mark, timeout=60)
+    settle(rig.nextion)
+    rig.nextion.screenshot("chips")
+    cmd_mark = rig.manager.command_mark()
+    rig.nextion.tap_screen(*US_FIRST_CHIP)
+    tap = rig.manager.wait_for_tile_tap(since=cmd_mark)
     assert (tap.kind, tap.id) == (TileKind.SCENE, 101)
 
 

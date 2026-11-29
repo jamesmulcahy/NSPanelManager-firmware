@@ -775,6 +775,7 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
     decoded.has_current_temperature = thermostat->has_current_temperature;
     decoded.current_temperature = thermostat->current_temperature;
     decoded.set_temperature = thermostat->set_temperature;
+    decoded.step_size = thermostat->step_size;
     if (thermostat->set_temperature != 0) {
       decoded.detail = std::to_string((int)lroundf(thermostat->set_temperature)) + "\xC2\xB0";
     }
@@ -786,6 +787,7 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
       const bool named_mode = option->name != NULL && strcasecmp(option->name, "mode") == 0;
       if (named_mode || decoded.thermostat_mode.empty()) {
         decoded.thermostat_mode = option->current_value;
+        decoded.thermostat_mode_icon = option->current_icon != NULL ? option->current_icon[0] : 0;
       }
       if (named_mode) {
         break;

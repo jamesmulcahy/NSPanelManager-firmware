@@ -433,7 +433,7 @@ void EntityPage::_send_thermostat_setpoint_command() {
 
 // The manager's thermostat option icons are characters of the HMI's icon font (MQTTManager's
 // entity_icons.hpp); these are the closest Material Design Icons in the 24 px font.
-static const char *thermostat_icon(const char *glyph) {
+const char *thermostat_icon(const char *glyph) {
   switch (glyph != nullptr ? glyph[0] : 0) {
   case '!': return NSPM_ICON_FIRE;                  // heating
   case '8': return NSPM_ICON_SNOWFLAKE;             // cooling

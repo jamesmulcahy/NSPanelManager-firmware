@@ -72,7 +72,7 @@ def test_waking_twice_to_the_overview_keeps_the_room_pages_working_on_lvgl(rig, 
 
     # Still working: a swipe turns to the tile page, and a tap on its first tile reaches the manager.
     mark = rig.panel.mark()
-    swipe(rig, 270, 390, 50, 390)
+    swipe(rig, 270, 415, 50, 415)
     rig.panel.wait_for_log(TILE_PAGE % 0, since=mark, timeout=30)
     settle(rig.nextion)
     rig.nextion.screenshot("tiles")

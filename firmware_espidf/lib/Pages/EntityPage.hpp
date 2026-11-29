@@ -126,3 +126,8 @@ private:
 
   static inline portMUX_TYPE _entity_page_spinlock = portMUX_INITIALIZER_UNLOCKED;
 };
+
+/**
+ * The 24 px icon for a thermostat option's current_icon glyph (the HMI icon font's character); NSPM_ICON_THERMOSTAT for any other.
+ */
+const char *thermostat_icon(const char *glyph);

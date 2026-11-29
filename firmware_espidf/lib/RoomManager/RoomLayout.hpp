@@ -57,6 +57,8 @@ struct RoomTileState {
   float current_temperature = 0;
   float set_temperature = 0;
   std::string thermostat_mode; // The option named "mode" (any case), else the first option; "" if none
+  char thermostat_mode_icon = 0; // That option's current_icon glyph (the HMI icon font's); 0 if none
+  float step_size = 0;         // The thermostat's setpoint step; 0 when the manager sent none
 
   bool operator==(const RoomTileState &) const = default;
 };
