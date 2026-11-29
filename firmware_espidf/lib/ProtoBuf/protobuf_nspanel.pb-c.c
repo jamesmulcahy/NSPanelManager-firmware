@@ -565,6 +565,12 @@ void   nspanel_mqttmanager_command__tile_tap__init
   static const NSPanelMQTTManagerCommand__TileTap init_value = NSPANEL_MQTTMANAGER_COMMAND__TILE_TAP__INIT;
   *message = init_value;
 }
+void   nspanel_mqttmanager_command__save_scene__init
+                     (NSPanelMQTTManagerCommand__SaveScene         *message)
+{
+  static const NSPanelMQTTManagerCommand__SaveScene init_value = NSPANEL_MQTTMANAGER_COMMAND__SAVE_SCENE__INIT;
+  *message = init_value;
+}
 void   nspanel_mqttmanager_command__room_covers_command__init
                      (NSPanelMQTTManagerCommand__RoomCoversCommand         *message)
 {
@@ -2411,7 +2417,7 @@ const ProtobufCEnumDescriptor nspanel_room_layout__tile__kind__descriptor =
   nspanel_room_layout__tile__kind__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_room_layout__tile__field_descriptors[4] =
+static const ProtobufCFieldDescriptor nspanel_room_layout__tile__field_descriptors[5] =
 {
   {
     "kind",
@@ -2461,8 +2467,21 @@ static const ProtobufCFieldDescriptor nspanel_room_layout__tile__field_descripto
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "can_save",
+    5,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelRoomLayout__Tile, can_save),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_room_layout__tile__field_indices_by_name[] = {
+  4,   /* field[4] = can_save */
   1,   /* field[1] = id */
   0,   /* field[0] = kind */
   3,   /* field[3] = mqtt_state_topic */
@@ -2471,7 +2490,7 @@ static const unsigned nspanel_room_layout__tile__field_indices_by_name[] = {
 static const ProtobufCIntRange nspanel_room_layout__tile__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 4 }
+  { 0, 5 }
 };
 const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor =
 {
@@ -2481,7 +2500,7 @@ const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor =
   "NSPanelRoomLayout__Tile",
   "",
   sizeof(NSPanelRoomLayout__Tile),
-  4,
+  5,
   nspanel_room_layout__tile__field_descriptors,
   nspanel_room_layout__tile__field_indices_by_name,
   1,  nspanel_room_layout__tile__number_ranges,
@@ -4506,6 +4525,44 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__tile_tap__descript
   (ProtobufCMessageInit) nspanel_mqttmanager_command__tile_tap__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__save_scene__field_descriptors[1] =
+{
+  {
+    "scene_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__SaveScene, scene_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_mqttmanager_command__save_scene__field_indices_by_name[] = {
+  0,   /* field[0] = scene_id */
+};
+static const ProtobufCIntRange nspanel_mqttmanager_command__save_scene__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 1 }
+};
+const ProtobufCMessageDescriptor nspanel_mqttmanager_command__save_scene__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelMQTTManagerCommand.SaveScene",
+  "SaveScene",
+  "NSPanelMQTTManagerCommand__SaveScene",
+  "",
+  sizeof(NSPanelMQTTManagerCommand__SaveScene),
+  1,
+  nspanel_mqttmanager_command__save_scene__field_descriptors,
+  nspanel_mqttmanager_command__save_scene__field_indices_by_name,
+  1,  nspanel_mqttmanager_command__save_scene__number_ranges,
+  (ProtobufCMessageInit) nspanel_mqttmanager_command__save_scene__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
 static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__room_covers_command__field_descriptors[2] =
 {
   {
@@ -4638,7 +4695,7 @@ const ProtobufCEnumDescriptor nspanel_mqttmanager_command__affect_lights_options
   nspanel_mqttmanager_command__affect_lights_options__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[14] =
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[15] =
 {
   {
     "first_page_turn_on",
@@ -4797,6 +4854,18 @@ static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descrip
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
   {
+    "save_scene",
+    14,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelMQTTManagerCommand, command_data_case),
+    offsetof(NSPanelMQTTManagerCommand, save_scene),
+    &nspanel_mqttmanager_command__save_scene__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
     "nspanel_id",
     100,
     PROTOBUF_C_LABEL_NONE,
@@ -4817,8 +4886,9 @@ static const unsigned nspanel_mqttmanager_command__field_indices_by_name[] = {
   2,   /* field[2] = light_command */
   10,   /* field[10] = lvgl_look */
   8,   /* field[8] = media_player_command */
-  13,   /* field[13] = nspanel_id */
+  14,   /* field[14] = nspanel_id */
   12,   /* field[12] = room_covers_command */
+  13,   /* field[13] = save_scene */
   4,   /* field[4] = save_scene_command */
   7,   /* field[7] = thermostat_command */
   6,   /* field[6] = thermostat_temperature_command */
@@ -4828,8 +4898,8 @@ static const unsigned nspanel_mqttmanager_command__field_indices_by_name[] = {
 static const ProtobufCIntRange nspanel_mqttmanager_command__number_ranges[2 + 1] =
 {
   { 1, 0 },
-  { 100, 13 },
-  { 0, 14 }
+  { 100, 14 },
+  { 0, 15 }
 };
 const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
 {
@@ -4839,7 +4909,7 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
   "NSPanelMQTTManagerCommand",
   "",
   sizeof(NSPanelMQTTManagerCommand),
-  14,
+  15,
   nspanel_mqttmanager_command__field_descriptors,
   nspanel_mqttmanager_command__field_indices_by_name,
   2,  nspanel_mqttmanager_command__number_ranges,
