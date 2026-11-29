@@ -62,6 +62,7 @@ class Tile:
     id: int
     name: str
     state: Dict[str, object] = field(default_factory=dict)
+    can_save: bool = False  # SCENE only: an NSPM scene, which a hold saves
 
     @property
     def has_state(self) -> bool:
@@ -100,8 +101,8 @@ def button_tile(id: int, name: str) -> Tile:
     return Tile(TileKind.BUTTON, id, name)
 
 
-def scene_tile(id: int, name: str) -> Tile:
-    return Tile(TileKind.SCENE, id, name)
+def scene_tile(id: int, name: str, can_save: bool = False) -> Tile:
+    return Tile(TileKind.SCENE, id, name, can_save=can_save)
 
 
 def media_tile(id: int, name: str, state: str = "PAUSED", title: str = "", artist: str = "") -> Tile:
@@ -150,7 +151,7 @@ class Room:
         return pb.NSPanelRoomLayout(
             room_id=self.id, tile_density=self.tile_density,
             light_group_a_name=self.light_group_a_name, light_group_b_name=self.light_group_b_name,
-            tiles=[pb.NSPanelRoomLayout.Tile(kind=t.kind, id=t.id, name=t.name, mqtt_state_topic=t.topic(self.base))
+            tiles=[pb.NSPanelRoomLayout.Tile(kind=t.kind, id=t.id, name=t.name, mqtt_state_topic=t.topic(self.base), can_save=t.can_save)
                    for t in self.tiles or []])
 
     # The topic prefix the tiles' state topics hang off; FakeManager sets it when it takes the room.
@@ -205,7 +206,7 @@ class Room:
 
 
 def office_tiles() -> List[Tile]:
-    """The Office's tiles, in the manager's automatic order (lights, media, covers, climate, switches, buttons, scenes):
+    """The Office's tiles, in the manager's automatic order (lights, media, covers, climate, switches, buttons, scenes; Night is an NSPM scene, saveable):
     15 tiles, three pages at density 6 (6, 6 and 3). Entity ids are the room's (1xx)."""
     return [
         light_tile(101, "Desk lamp"), light_tile(102, "Floor lamp"), light_tile(103, "Shelf"),
@@ -214,7 +215,7 @@ def office_tiles() -> List[Tile]:
         thermostat_tile(101, "Office Heat"),
         switch_tile(101, "Fan"), switch_tile(102, "Heater"),
         button_tile(101, "Doorbell"),
-        scene_tile(101, "Dinner"), scene_tile(102, "Bright"), scene_tile(103, "Off"), scene_tile(104, "Movie"), scene_tile(105, "Night"),
+        scene_tile(101, "Dinner"), scene_tile(102, "Bright"), scene_tile(103, "Off"), scene_tile(104, "Movie"), scene_tile(105, "Night", can_save=True),
     ]
 
 
@@ -509,6 +510,16 @@ class FakeManager:
             return (c.WhichOneof("CommandData") == "tile_tap" and (kind is None or c.tile_tap.kind == kind)
                     and (tile_id is None or c.tile_tap.id == tile_id))
         return self.wait_for_command(match, timeout=timeout, since=since).tile_tap
+
+    def wait_for_save_scene(self, scene_id: Optional[int] = None, since: int = 0, timeout: float = 30) -> "pb.NSPanelMQTTManagerCommand.SaveScene":
+        """The first SaveScene command since `since` (a command_mark()) for this scene (None: any)."""
+        def match(c):
+            return c.WhichOneof("CommandData") == "save_scene" and (scene_id is None or c.save_scene.scene_id == scene_id)
+        return self.wait_for_command(match, timeout=timeout, since=since).save_scene
+
+    def save_scenes(self, since: int = 0) -> List["pb.NSPanelMQTTManagerCommand.SaveScene"]:
+        with self._cond:
+            return [c.save_scene for c in self.commands[since:] if c.WhichOneof("CommandData") == "save_scene"]
 
     def tile_taps(self, since: int = 0) -> List["pb.NSPanelMQTTManagerCommand.TileTap"]:
         with self._cond:

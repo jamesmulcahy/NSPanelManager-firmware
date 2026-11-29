@@ -26,13 +26,16 @@ struct TilesState {
   int density = 6;               // 4, 6 or 8 (D11): fixes the grid, even on a short last page
   int count = 0;                 // Tiles on this page, <= density
   TileState tiles[MAX_TILES];    // This page's tiles only: the controller pages, not the view
+  int save_index = -1;           // The tile (on this page) held to be saved, or -1
+  int save_progress = -1;        // Its save bar, 0-100; -1 hidden
 };
 
 class TilesView {
 public:
   enum class Action {
     TILE,       // value: index on this page. Tap: the primary action
-    TILE_LONG,  // value: index. Hold: the detail page
+    TILE_LONG,  // value: index. Hold: the detail page, or a saveable scene's save
+    TILE_RELEASED, // value: index. Follows every press of a tile, held or not (a scene save stops when let go)
     SELECT_ROOM, PREV_ROOM, NEXT_ROOM, MENU,
     ROOM_PICKER, // The room list opened (value 0): the host may keep swipes from the page meanwhile
   };
@@ -45,6 +48,8 @@ public:
   // One tile's state changed (Q1: per-tile topics). Redraws that tile only; must be cheap, since
   // a dimming light calls it many times a second.
   static void show_tile(int index, const TileState &tile);
+  // The save bar of one tile (0-100), or none (-1, or an index of -1). Only that tile's bar is touched.
+  static void show_save(int index, int progress);
 
 private:
   static inline RoomChrome _chrome;
@@ -54,10 +59,13 @@ private:
   static inline lv_obj_t *_text[TilesState::MAX_TILES] = {}; // The column holding the name and the detail
   static inline lv_obj_t *_name[TilesState::MAX_TILES] = {};
   static inline lv_obj_t *_detail[TilesState::MAX_TILES] = {};
+  static inline lv_obj_t *_save[TilesState::MAX_TILES] = {}; // Floating at a tile's foot, hidden unless that tile is being saved
+  static inline int _save_shown = -1;                        // The tile whose bar is shown
   static inline bool _landscape = false;
   static inline int _density = 0; // The grid as laid out; 0 before the first show()
 
   static void _layout(int density);
   static void _tile_clicked(lv_event_t *event);
   static void _tile_held(lv_event_t *event);
+  static void _tile_released(lv_event_t *event);
 };
