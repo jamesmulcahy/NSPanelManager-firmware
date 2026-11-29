@@ -4,7 +4,7 @@ import time
 
 from nspm_qemu.fake_manager import Room
 from shared_behaviour import (HOME, SCREENSAVER, awake, lvgl_only, lvgl_us_only, pick_room, region,
-                              selected_room, settle, wait_until_quiet as _wait_until_quiet, US_ROOM_FOOTER_BOX,
+                              selected_room, settle, wait_until_quiet as _wait_until_quiet, US_ROOM_NAME_BOX,
                               wake_to_home)  # noqa: F401 (awake: a fixture)
 
 
@@ -32,14 +32,14 @@ def _holding(room_id):
 def test_changing_default_room_moves_home_page_showing_it_on_lvgl(awake):
     settle(awake.nextion)
     assert selected_room(awake) == 1
-    before = region(awake.nextion, US_ROOM_FOOTER_BOX)
+    before = region(awake.nextion, US_ROOM_NAME_BOX)
     mark = awake.panel.mark()
 
     _set_default_room(awake, 2)
 
     awake.panel.wait_for_log(DEFAULT_ROOM_CHANGED, since=mark, timeout=30)
     awake.panel.wait_for_log(_holding(2), since=mark, timeout=30)
-    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_FOOTER_BOX) != before).any(), timeout=30,
+    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_NAME_BOX) != before).any(), timeout=30,
                            what="the room's name redrawn")
     assert selected_room(awake) == 2
 

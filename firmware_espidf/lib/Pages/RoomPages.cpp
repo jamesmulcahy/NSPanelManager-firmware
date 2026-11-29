@@ -69,12 +69,22 @@ bool RoomPages::showing() {
   return InterfaceManager::is_current_page(OverviewPage::unshow) || InterfaceManager::is_current_page(TilesPage::unshow);
 }
 
+// The default room as of the config the page is shown with: handle_config_update() follows it when it moves.
+static void note_default_room(std::atomic<int32_t> &last_default_room) {
+  std::shared_ptr<NSPanelConfig> config;
+  if (NSPM_ConfigManager::get_config(&config) == ESP_OK && config) {
+    last_default_room = config->default_room;
+  }
+}
+
 void RoomPages::note_overview() {
+  note_default_room(RoomPages::_last_default_room);
   RoomPages::_on_overview = true;
   RoomPages::_page_room = RoomManager::get_current_room_id();
 }
 
 void RoomPages::note_tile_page(int tile_page) {
+  note_default_room(RoomPages::_last_default_room);
   RoomPages::_tile_page = tile_page;
   RoomPages::_on_overview = false;
   RoomPages::_page_room = RoomManager::get_current_room_id();
