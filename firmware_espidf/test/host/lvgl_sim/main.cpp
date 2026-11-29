@@ -11,6 +11,9 @@
 //
 // NSPM_THEME=<palette> (Theme.hpp: dark, light, ocean, ...) draws everything in that palette, as the
 // lvgl_theme command does; unset, or "auto", each background takes its own (dark without one).
+//
+// NSPM_SIM_PAGES=<a>,<b>,... draws only the page cases whose name contains one of the substrings
+// (e.g. "room-"); the boot screen and the HD art are skipped then. Unset: every page.
 #include "Background.hpp"
 #if defined(NSPM_HD_ART)
 #include "BackgroundHd.hpp"
@@ -38,6 +41,19 @@ static size_t wire_bytes, records;
 static uint32_t ticks;
 static std::vector<std::string> csv;
 static const Theme::Palette *theme; // NSPM_THEME; nullptr for auto
+static std::vector<std::string> page_filter; // NSPM_SIM_PAGES; empty for every page
+
+static bool page_selected(const char *name) {
+  if (page_filter.empty()) {
+    return true;
+  }
+  for (const std::string &part : page_filter) {
+    if (strstr(name, part.c_str()) != nullptr) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // A band as NextionTerminal sends it: one rectangle, its pixels PackBits-encoded into DATA records.
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *px_map) {
@@ -160,28 +176,30 @@ static void run(bool landscape, const char *out, bool hd = false) {
   Background::attach(screen);
   Theme::set_palette(Background::palette_for(Background::Preset::NONE, theme));
 
-  // The boot screen, as LvglRenderer builds it.
-  Theme::screen(screen);
-  lv_obj_t *root = Theme::group(screen, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_size(root, lv_pct(100), lv_pct(100));
-  lv_obj_set_style_pad_gap(root, Theme::px(12), 0);
-  BootScreen::build(root, landscape);
-  BootStatus status;
-  status.time = "12:34";
-  status.date = "Thursday 12 November";
-  status.wifi = "Home WiFi";
-  status.ip = "192.168.1.188";
-  status.mqtt = "MQTT connected";
-  status.loading = "Loading config and status";
-  status.version = "Firmware 0.3.1111";
-  BootScreen::show(status);
-  refresh();
-  report(region, "boot screen");
-  write_ppm(std::string(out) + "/" + region + "-boot.ppm");
-  status.time = "12:35";
-  BootScreen::show(status);
-  refresh();
-  report(region, "boot screen: clock 12:34 -> 12:35");
+  if (page_filter.empty()) {
+    // The boot screen, as LvglRenderer builds it.
+    Theme::screen(screen);
+    lv_obj_t *root = Theme::group(screen, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(root, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_pad_gap(root, Theme::px(12), 0);
+    BootScreen::build(root, landscape);
+    BootStatus status;
+    status.time = "12:34";
+    status.date = "Thursday 12 November";
+    status.wifi = "Home WiFi";
+    status.ip = "192.168.1.188";
+    status.mqtt = "MQTT connected";
+    status.loading = "Loading config and status";
+    status.version = "Firmware 0.3.1111";
+    BootScreen::show(status);
+    refresh();
+    report(region, "boot screen");
+    write_ppm(std::string(out) + "/" + region + "-boot.ppm");
+    status.time = "12:35";
+    BootScreen::show(status);
+    refresh();
+    report(region, "boot screen: clock 12:34 -> 12:35");
+  }
 
   // Every page, plain; on a portrait screen over each background preset, on a landscape one over one.
   std::vector<Background::Preset> presets = {Background::Preset::NONE, Background::Preset::OCEAN};
@@ -193,13 +211,16 @@ static void run(bool landscape, const char *out, bool hd = false) {
     const bool plain = preset == Background::Preset::NONE;
     int n = 0;
     for (const PageCase &page : page_cases()) {
+      char number[8];
+      snprintf(number, sizeof(number), "%02d", n++); // Counts every case, so a file keeps its number under a filter
+      if (!page_selected(page.name)) {
+        continue;
+      }
       page.build(Theme::page_root(screen, landscape), landscape);
       lv_obj_invalidate(screen);
       refresh();
       std::string what = plain ? std::string(page.name) : std::string(Background::name(preset)) + " " + page.name;
       report(region, what);
-      char number[8];
-      snprintf(number, sizeof(number), "%02d", n++);
       write_ppm(std::string(out) + "/" + region + (plain ? "-" + std::string(number) : std::string("-bg-") + Background::name(preset)) + "-" + page.name + ".ppm");
       if (plain && !landscape && strcmp(page.name, "media-photo-art") == 0) {
         check_media_hits();
@@ -245,8 +266,18 @@ int main(int argc, char **argv) {
     dump_hd_art(out);
     return 0;
   }
-  dump_hd_art(out);
+  if (getenv("NSPM_SIM_PAGES") == nullptr || *getenv("NSPM_SIM_PAGES") == '\0') {
+    dump_hd_art(out);
+  }
 #endif
+  for (const char *p = getenv("NSPM_SIM_PAGES"); p != nullptr && *p != '\0';) {
+    const char *end = strchr(p, ',');
+    std::string part(p, end != nullptr ? (size_t)(end - p) : strlen(p));
+    if (!part.empty()) {
+      page_filter.push_back(part);
+    }
+    p = end != nullptr ? end + 1 : p + strlen(p);
+  }
   theme = Theme::palette_from_name(getenv("NSPM_THEME"));
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return ticks; });

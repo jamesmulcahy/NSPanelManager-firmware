@@ -12,13 +12,19 @@
 #include "LookView.hpp"
 #include "MediaPlayerView.hpp"
 #include "MenuView.hpp"
+#include "OverviewView.hpp"
 #include "TimerView.hpp"
 #include "ScreensaverView.hpp"
 #include "ThermostatView.hpp"
+#include "TilesView.hpp"
 #include "Ui.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <set>
+#include <string>
 #include <vector>
 
 // --- Album art -----------------------------------------------------------------------------------
@@ -791,6 +797,230 @@ static void update_clean() {
   CleanScreenView::show(clean);
 }
 
+
+// --- Room pages (ROOM_PAGES_CONTRACT.md sections 1 and 7) --------------------------------------------
+// The fixture rooms, as OverviewView and TilesView draw them. "room-overview-*" are the overviews;
+// "room-tiles-*" the tile pages (density, then the page).
+
+static const char *const ROOMS[] = {"Kitchen", "Lounge", "Master Bedroom", "Office", "Garage"};
+
+static RoomChromeState room_chrome(const char *room, int page_index, int page_count) {
+  RoomChromeState chrome;
+  chrome.room = room;
+  chrome.time = "12:34 PM";
+  chrome.temperature = "72\xC2\xB0";
+  chrome.page_index = page_index;
+  chrome.page_count = page_count;
+  for (const char *name : ROOMS) {
+    chrome.rooms.push_back(name);
+  }
+  chrome.room_index = 0;
+  return chrome;
+}
+
+// The overview's scrolling body: the one object that scrolls vertically only (OverviewView makes it so).
+static lv_obj_t *find_scroller(lv_obj_t *obj) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(obj) == LV_DIR_VER) {
+    return obj;
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++) {
+    if (lv_obj_t *found = find_scroller(lv_obj_get_child(obj, i))) {
+      return found;
+    }
+  }
+  return NULL;
+}
+
+// How tall the overview is against its body, printed once per page size (the background-preset runs draw it again).
+static void report_height(lv_obj_t *root, const char *name, bool landscape) {
+  static std::set<std::string> done;
+  const char *size = Theme::hd() ? "hd" : landscape ? "eu" : "us";
+  if (!done.insert(std::string(size) + name).second) {
+    return;
+  }
+  lv_obj_t *body = find_scroller(root);
+  lv_obj_update_layout(body);
+  const int body_h = lv_obj_get_height(body), over = lv_obj_get_scroll_bottom(body) + lv_obj_get_scroll_top(body);
+  printf("room height  %-30s %-2s: body %d px, content %d px, %s\n", name, size, body_h, body_h + over, over > 0 ? "scrolls" : "fits");
+}
+
+static OverviewState overview;
+static const char *overview_name = "";
+
+// fixture "full": 6 lights (A "Ceiling" 3, B "Table" 2, 1 ungrouped), media playing, 3 covers (mixed), thermostat, 9 scenes.
+static void overview_full() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Kitchen", 0, 5);
+  overview.lights.shown = true;
+  overview.lights.on = true;
+  overview.lights.brightness = 70;
+  overview.lights.has_color_temperature = true;
+  overview.lights.color_temperature = 40;
+  overview.lights.groups[0] = {true, "Ceiling", 80};
+  overview.lights.groups[1] = {true, "Table", 55};
+  overview.media = {true, "Kitchen Sonos", "Harvest Moon", "Neil Young", true, true, true};
+  overview.covers = {true, 3, OverviewCovers::State::MIXED};
+  overview.climate = {true, "Kitchen", "71\xC2\xB0", "68\xC2\xB0", NSPM_ICON_FIRE};
+  overview.scene_chips = {"Dinner", "Bright", "Off", "Movie", "Night", "Morning", "Cleaning", "Party"}; // 9 scenes: the first 8
+}
+static void overview_lights_only() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Office", 0, 2);
+  overview.lights.shown = true;
+  overview.lights.on = true;
+  overview.lights.brightness = 60;
+}
+static void overview_no_lights() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Den", 0, 3);
+  overview.media = {true, "Den TV", "", "", false, true, false};
+  overview.covers = {true, 2, OverviewCovers::State::CLOSED};
+  overview.scene_chips = {"Movie", "Night", "Morning", "Off"};
+}
+static void overview_climate_only() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Hallway", 0, 2);
+  overview.climate = {true, "Hallway", "68\xC2\xB0", "", NSPM_ICON_POWER};
+}
+static void overview_long_names() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Master Bedroom Ensuite", 0, 2);
+  overview.lights.shown = true;
+  overview.lights.has_color_temperature = true;
+  overview.lights.color_temperature = 20;
+  overview.lights.brightness = 0;
+  overview.scene_chips = {"Late Evening Relax", "Wake Up Slowly"};
+}
+
+static void build_overview(lv_obj_t *root, bool landscape, const char *name, void (*fixture)(), bool scrolled = false) {
+  fixture();
+  OverviewView::build(root, landscape);
+  OverviewView::show(overview);
+  report_height(root, name, landscape);
+  if (scrolled) {
+    // To the bottom, as a finger would leave it: the last chips show.
+    lv_obj_t *body = find_scroller(root);
+    lv_obj_scroll_by(body, 0, -lv_obj_get_scroll_bottom(body), LV_ANIM_OFF);
+  }
+}
+#define OVERVIEW_CASE(case_name, fixture, ...) \
+  static void build_room_overview_##fixture(lv_obj_t *root, bool landscape) { build_overview(root, landscape, case_name, overview_##fixture, ##__VA_ARGS__); }
+OVERVIEW_CASE("room-overview-full", full)
+OVERVIEW_CASE("room-overview-lights_only", lights_only)
+OVERVIEW_CASE("room-overview-no_lights", no_lights)
+OVERVIEW_CASE("room-overview-climate_only", climate_only)
+OVERVIEW_CASE("room-overview-long_names", long_names)
+static void build_room_overview_full_scrolled(lv_obj_t *root, bool landscape) { build_overview(root, landscape, "room-overview-full-scrolled", overview_full, true); }
+
+static void update_overview_brightness() {
+  overview.lights.brightness = 35;
+  OverviewView::show(overview);
+}
+static void open_overview_picker() { lv_dropdown_open(find_dropdown(lv_screen_active())); }
+
+static TilesState tiles;
+
+static TileState tile(TileState::Kind kind, const char *name, const char *icon, bool known, bool on, const char *detail = "") {
+  TileState t;
+  t.kind = kind;
+  t.name = name;
+  t.icon = icon;
+  t.known = known || kind == TileState::Kind::BUTTON || kind == TileState::Kind::SCENE;
+  t.on = on;
+  t.detail = detail;
+  return t;
+}
+
+// fixture "full": 23 tiles in automatic order. Island is off, to be turned on; Sink and Under Cabinet
+// have no state yet (and so do the 8th tile, a cover, and the thermostat).
+static std::vector<TileState> full_tiles() {
+  using K = TileState::Kind;
+  std::vector<TileState> t = {
+      tile(K::LIGHT, "Island", NSPM_ICON_CEILING_LIGHT, true, false, "Off"),
+      tile(K::LIGHT, "Pendant", NSPM_ICON_LAMP, true, true, "70%"),
+      tile(K::LIGHT, "Sink", NSPM_ICON_LIGHTBULB, false, false),
+      tile(K::LIGHT, "Ceiling Spots", NSPM_ICON_CEILING_LIGHT, true, true, "100%"),
+      tile(K::LIGHT, "Table Lamp", NSPM_ICON_LAMP, true, false, "Off"),
+      tile(K::LIGHT, "Under Cabinet", NSPM_ICON_LIGHTBULB, false, false),
+      tile(K::MEDIA, "Kitchen Sonos", NSPM_ICON_SPEAKER, true, true, "Playing"),
+      tile(K::COVER, "Blinds Left", NSPM_ICON_BLINDS, false, false),
+      tile(K::COVER, "Blinds Right", NSPM_ICON_BLINDS, true, true, "Open 40%"),
+      tile(K::COVER, "Garage Door", NSPM_ICON_GARAGE, true, false, "Closed"),
+      tile(K::CLIMATE, "Thermostat", NSPM_ICON_THERMOSTAT, false, false),
+      tile(K::SWITCH, "Coffee Maker", NSPM_ICON_COFFEE_MAKER, true, true, "On"),
+      tile(K::SWITCH, "Fan", NSPM_ICON_FAN, true, false, "Off"),
+      tile(K::BUTTON, "Doorbell", NSPM_ICON_GESTURE_TAP_BUTTON, true, false),
+  };
+  for (const char *scene : {"Dinner", "Bright", "Off", "Movie", "Night", "Morning", "Cleaning", "Party", "Reading"}) {
+    t.push_back(tile(K::SCENE, scene, NSPM_ICON_PALETTE_SWATCH, true, false));
+  }
+  return t;
+}
+
+// fixture "big": 40 tiles, 20 lights, 4 media players, 6 covers, 10 scenes.
+static std::vector<TileState> big_tiles() {
+  using K = TileState::Kind;
+  std::vector<TileState> t;
+  static const char *const light_names[] = {"Hall", "Landing", "Stairs", "Porch", "Study", "Guest", "Nursery", "Bath", "Mirror", "Closet",
+                                            "Garage", "Shed", "Patio", "Deck", "Pool", "Path", "Gate", "Driveway", "Cellar", "Attic"};
+  for (int i = 0; i < 20; i++) {
+    const bool known = i % 5 != 4;
+    t.push_back(tile(K::LIGHT, light_names[i], i % 2 ? NSPM_ICON_LAMP : NSPM_ICON_CEILING_LIGHT, known, i % 3 == 0, i % 3 == 0 ? "70%" : "Off"));
+  }
+  for (const char *name : {"Kitchen Sonos", "Lounge Sonos", "Study Speaker", "Patio Speaker"}) {
+    t.push_back(tile(K::MEDIA, name, NSPM_ICON_SPEAKER, true, false, "Paused"));
+  }
+  for (const char *name : {"Blinds 1", "Blinds 2", "Blinds 3", "Blinds 4", "Garage Door", "Gate"}) {
+    t.push_back(tile(K::COVER, name, NSPM_ICON_BLINDS, true, false, "Closed"));
+  }
+  for (const char *name : {"Dinner", "Bright", "Off", "Movie", "Night", "Morning", "Cleaning", "Party", "Reading", "Away"}) {
+    t.push_back(tile(K::SCENE, name, NSPM_ICON_PALETTE_SWATCH, true, false));
+  }
+  return t;
+}
+
+static std::vector<TileState> long_name_tiles() {
+  using K = TileState::Kind;
+  return {
+      tile(K::LIGHT, "Downstairs Hallway Ceiling Spots", NSPM_ICON_CEILING_LIGHT, true, true, "70%"),
+      tile(K::LIGHT, "K\xC3\xBC" "chenarbeitsplattenbeleuchtung", NSPM_ICON_LIGHTBULB, true, false, "Off"),
+      tile(K::LIGHT, "Lamp", NSPM_ICON_LAMP, true, true, "40%"),
+      tile(K::LIGHT, "Bedside Reading Light Left", NSPM_ICON_LAMP, false, false),
+  };
+}
+
+// This page of `all`: `count` tiles from `first`, `density` to a page.
+static void build_tiles(lv_obj_t *root, bool landscape, const char *room, const std::vector<TileState> &all, int first, int density, int page_index,
+                        int page_count) {
+  tiles = TilesState();
+  tiles.chrome = room_chrome(room, page_index, page_count);
+  tiles.density = density;
+  tiles.count = std::min<int>(density, (int)all.size() - first);
+  for (int i = 0; i < tiles.count; i++) {
+    tiles.tiles[i] = all[first + i];
+  }
+  TilesView::build(root, landscape);
+  TilesView::show(tiles);
+}
+static void build_room_tiles_full_4(lv_obj_t *root, bool landscape) { build_tiles(root, landscape, "Kitchen", full_tiles(), 0, 4, 1, 5); }
+static void build_room_tiles_full_6(lv_obj_t *root, bool landscape) { build_tiles(root, landscape, "Kitchen", full_tiles(), 0, 6, 1, 5); }
+static void build_room_tiles_full_8(lv_obj_t *root, bool landscape) { build_tiles(root, landscape, "Kitchen", full_tiles(), 0, 8, 1, 4); }
+static void build_room_tiles_big_6_first(lv_obj_t *root, bool landscape) { build_tiles(root, landscape, "Barn", big_tiles(), 0, 6, 1, 8); }
+static void build_room_tiles_big_6_last(lv_obj_t *root, bool landscape) { build_tiles(root, landscape, "Barn", big_tiles(), 36, 6, 7, 8); }
+static void build_room_tiles_long_names_6(lv_obj_t *root, bool landscape) {
+  build_tiles(root, landscape, "Master Bedroom Ensuite", long_name_tiles(), 0, 6, 1, 2);
+}
+
+// A light turning on: tile 0 only, as one per-tile topic message would redraw it.
+static void update_tile() {
+  TileState t = tiles.tiles[0];
+  t.known = true;
+  t.on = true;
+  t.detail = "70%";
+  tiles.tiles[0] = t;
+  TilesView::show_tile(0, t);
+}
+
 const std::vector<PageCase> &page_cases() {
   static const std::vector<PageCase> cases = {
       {"boot", build_boot, "loading text changes", update_boot},
@@ -852,6 +1082,19 @@ const std::vector<PageCase> &page_cases() {
       {"timer-set", build_timer_set, "0:00:00, Start disabled", update_timer_set},
       {"timer-alarm", build_timer_alarm, "a second timer done", update_timer_alarm},
       {"clean-screen", build_clean, "countdown tick", update_clean},
+      {"room-overview-full", build_room_overview_full, "master brightness 70 -> 35", update_overview_brightness},
+      {"room-overview-full-scrolled", build_room_overview_full_scrolled, nullptr, nullptr},
+      {"room-overview-full-picker", build_room_overview_full, "room list opens", open_overview_picker},
+      {"room-overview-lights_only", build_room_overview_lights_only, nullptr, nullptr},
+      {"room-overview-no_lights", build_room_overview_no_lights, nullptr, nullptr},
+      {"room-overview-climate_only", build_room_overview_climate_only, nullptr, nullptr},
+      {"room-overview-long_names", build_room_overview_long_names, nullptr, nullptr},
+      {"room-tiles-full-4", build_room_tiles_full_4, "light turns on (show_tile)", update_tile},
+      {"room-tiles-full-6", build_room_tiles_full_6, "light turns on (show_tile)", update_tile},
+      {"room-tiles-full-8", build_room_tiles_full_8, "light turns on (show_tile)", update_tile},
+      {"room-tiles-big-6-first", build_room_tiles_big_6_first, "light turns on (show_tile)", update_tile},
+      {"room-tiles-big-6-last", build_room_tiles_big_6_last, nullptr, nullptr},
+      {"room-tiles-long_names-6", build_room_tiles_long_names_6, "light turns on (show_tile)", update_tile},
   };
   return cases;
 }
