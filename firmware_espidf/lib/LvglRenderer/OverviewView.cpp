@@ -177,27 +177,20 @@ void OverviewView::_build_lights(lv_obj_t *parent) {
   Ui::gradient_slider(card, lv_color_hex(0xF8A038), lv_color_hex(0xC8E0F8), false);
   _ct_value = value_label(_ct_row);
 
-  // The two light groups: a row each, or side by side on one.
-  const bool side_by_side = _landscape ? false : _variant >= 1;
-  _groups = Theme::group(_lights, side_by_side ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+  // The two light groups, a row each.
+  _groups = Theme::group(_lights, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_width(_groups, lv_pct(100));
-  lv_obj_set_style_pad_gap(_groups, side_by_side ? Theme::SPACE_L : Theme::SPACE_S, 0);
+  lv_obj_set_style_pad_gap(_groups, Theme::SPACE_S, 0);
   for (int i = 0; i < 2; i++) {
     lv_obj_t *cell = row(_groups);
     _group[i] = cell;
-    if (side_by_side) {
-      lv_obj_set_flex_grow(cell, 1);
-      lv_obj_set_width(cell, 0);
-    }
-    lv_obj_set_style_pad_gap(cell, side_by_side ? Theme::SPACE_S : Theme::SPACE_M, 0);
     lv_obj_t *name = Theme::label(cell, "", Theme::body_font(), Theme::muted());
-    lv_obj_set_width(name, Theme::px(side_by_side ? 52 : left_cell()));
+    lv_obj_set_width(name, Theme::px(left_cell()));
     lv_obj_set_height(name, lv_font_get_line_height(Theme::body_font()));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     _group_name[i] = name;
     _group_slider[i] = slider(cell, i == 0 ? Action::GROUP_A_BRIGHTNESS : Action::GROUP_B_BRIGHTNESS);
     _group_value[i] = value_label(cell);
-    lv_obj_set_width(_group_value[i], Theme::px(side_by_side ? 32 : 38));
   }
 }
 
@@ -280,9 +273,7 @@ void OverviewView::_build_chips(lv_obj_t *parent) {
 void OverviewView::build(lv_obj_t *parent, bool landscape) {
   _landscape = landscape;
   landscape_page = landscape;
-  _column[0] = _column[1] = NULL;
-  _chip_names.clear();
-  _chip_names.push_back(std::string()); // Never equal to a state's chips: the first show() lays them out
+  _column[0] = _column[1] = _columns = NULL;
   _chrome.on_action = [](RoomChrome::Action action) {
     emit(action == RoomChrome::Action::PREV_ROOM   ? Action::PREV_ROOM
          : action == RoomChrome::Action::NEXT_ROOM ? Action::NEXT_ROOM
@@ -294,6 +285,15 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
   _chrome.is_swipe = []() { return is_swipe != nullptr && is_swipe(); };
   _body = _chrome.build(parent, landscape);
   lv_obj_set_style_pad_gap(_body, Theme::px(6), 0);
+  // The body scrolls vertically when its sections are taller than it, and not otherwise: no scrollbar, no
+  // rubber band, no coasting (every frame of an animation is sent). It is made scrollable before its
+  // children are built, so that Ui::reach_screen_edges() stops at it and what scrolls stays inside it.
+  // A drag that scrolls ends the press as lost (no tap, no slider release); a tap is only a tap if the
+  // body did not move.
+  lv_obj_add_flag(_body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(_body, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(_body, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_remove_flag(_body, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM));
 
   if (!landscape) {
     // One column: lights, media, covers, climate, chips.
@@ -304,23 +304,23 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
     _build_chips(_body);
     return;
   }
-  // Two columns: the lights on the left; media, covers, climate (and the chips, in variant 0) on the right.
-  lv_obj_t *columns = Theme::group(_body, LV_FLEX_FLOW_ROW);
+  // Two columns, the lights on the left and media, covers and climate on the right, and the chips in one
+  // row across the bottom.
+  _columns = Theme::group(_body, LV_FLEX_FLOW_ROW);
+  lv_obj_t *columns = _columns;
   lv_obj_set_width(columns, lv_pct(100));
-  lv_obj_set_flex_grow(columns, 1);
   lv_obj_set_style_pad_gap(columns, Theme::SPACE_M, 0);
   for (int i = 0; i < 2; i++) {
     _column[i] = Theme::group(columns, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_grow(_column[i], i == 0 ? 4 : 5); // The right one holds the text
     lv_obj_set_width(_column[i], 0);
-    lv_obj_set_height(_column[i], lv_pct(100));
     lv_obj_set_style_pad_gap(_column[i], Theme::px(6), 0);
   }
   _build_lights(_column[0]);
   _build_media(_column[1]);
   _build_covers(_column[1]);
   _build_climate(_column[1]);
-  _build_chips(_variant >= 1 ? _body : _column[1]);
+  _build_chips(_body);
 }
 
 // The cover row's two lines: "All covers (3)" and the state.
@@ -382,70 +382,21 @@ void OverviewView::show(const OverviewState &state) {
   Ui::set_visible(_climate_mode, climate.mode_icon != NULL);
   Ui::set_text(_climate_mode, climate.mode_icon != NULL ? climate.mode_icon : "");
 
-  // Scene chips, in rows of as many as fit. Portrait variant 2 keeps to one row when every section is
-  // shown; otherwise two (the landscape bottom row, one). Chips past the last row are hidden, not cut:
-  // the section's overflow is visible, as Ui::reach_screen_edges() makes it for the touch areas.
-  // Only when the chips changed: showing them all to measure the rows would redraw them every time.
-  if (state.scene_chips != _chip_names) {
-    _chip_names = state.scene_chips;
-    const int chips = (int)_chip_names.size() < OVERVIEW_MAX_SCENE_CHIPS ? (int)_chip_names.size() : OVERVIEW_MAX_SCENE_CHIPS;
-    Ui::set_visible(_chips, chips > 0);
-    for (int i = 0; i < OVERVIEW_MAX_SCENE_CHIPS; i++) {
-      Ui::set_visible(_chip[i], i < chips);
-      if (i < chips) {
-        Ui::set_text(_chip_label[i], _chip_names[i]);
-      }
-    }
-    const bool all_shown = lights.shown && media.shown && state.covers.shown && climate.shown;
-    const int rows = _landscape ? 1 : (_variant >= 2 && all_shown ? 1 : 2);
-    _cut_chips = 0;
-    if (chips > 0) {
-      lv_obj_update_layout(_chips);
-      const int limit = rows * Theme::px(row_height()) + (rows - 1) * Theme::px(6);
-      for (int i = 0; i < chips; i++) {
-        const bool fits = lv_obj_get_y(_chip[i]) + lv_obj_get_height(_chip[i]) <= limit;
-        Ui::set_visible(_chip[i], fits);
-        _cut_chips += fits ? 0 : 1;
-      }
+  // Scene chips: all of them, in rows as wide as the page.
+  const int chips = (int)state.scene_chips.size() < OVERVIEW_MAX_SCENE_CHIPS ? (int)state.scene_chips.size() : OVERVIEW_MAX_SCENE_CHIPS;
+  Ui::set_visible(_chips, chips > 0);
+  for (int i = 0; i < OVERVIEW_MAX_SCENE_CHIPS; i++) {
+    Ui::set_visible(_chip[i], i < chips);
+    if (i < chips) {
+      Ui::set_text(_chip_label[i], state.scene_chips[i]);
     }
   }
-  const int chips = (int)state.scene_chips.size();
 
   // The landscape columns go when they hold nothing, and the other takes the width.
   if (_column[0] != NULL) {
+    const bool right = media.shown || state.covers.shown || climate.shown;
     Ui::set_visible(_column[0], lights.shown);
-    Ui::set_visible(_column[1], media.shown || state.covers.shown || climate.shown || (chips > 0 && _variant < 1));
+    Ui::set_visible(_column[1], right);
+    Ui::set_visible(_columns, lights.shown || right);
   }
 }
-
-// The pixels by which the children of `box` overrun it.
-static int overrun(lv_obj_t *box) {
-  lv_obj_update_layout(box);
-  int total = 0, shown = 0;
-  for (uint32_t i = 0; i < lv_obj_get_child_count(box); i++) {
-    lv_obj_t *child = lv_obj_get_child(box, i);
-    if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
-      total += lv_obj_get_height(child);
-      shown++;
-    }
-  }
-  total += shown > 1 ? (shown - 1) * lv_obj_get_style_pad_row(box, LV_PART_MAIN) : 0;
-  const int over = total - lv_obj_get_content_height(box);
-  return over > 0 ? over : 0;
-}
-
-int OverviewView::spike_overflow() {
-  lv_obj_update_layout(_body);
-  int worst = 0;
-  if (_column[0] == NULL) {
-    worst = overrun(_body);
-  } else {
-    for (lv_obj_t *column : _column) {
-      worst = LV_MAX(worst, overrun(column));
-    }
-    worst = LV_MAX(worst, overrun(_body));
-  }
-  return worst;
-}
-
-int OverviewView::spike_cut_chips() { return _cut_chips; }

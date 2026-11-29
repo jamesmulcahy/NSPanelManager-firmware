@@ -92,28 +92,12 @@ public:
   static void build(lv_obj_t *parent, bool landscape);
   static void show(const OverviewState &state);
 
-  /**
-   * SPIKE ONLY, to be removed once the layout is picked (ROOM_PAGES_PLAN.md, "Overview height"): the
-   * layout variant the next build() draws. Portrait: 0 is the specified stack (the two light-group
-   * sliders on a row each); 1 puts them side by side on one row; 2 is 1 and the scene chips capped at
-   * one row when every section is shown. Landscape: 0 is two columns (lights on the left; media, covers,
-   * climate and chips on the right); 1 is two columns with the chips in one row across the bottom.
-   */
-  static void set_variant(int variant) { _variant = variant; }
-  /**
-   * SPIKE ONLY: by how many pixels the sections shown now are too tall for the page (0 when they fit).
-   * Valid after show().
-   */
-  static int spike_overflow();
-  // SPIKE ONLY: how many scene chips the row cap cuts off. Valid after show().
-  static int spike_cut_chips();
-
 private:
-  static inline int _variant = 0;
   static inline bool _landscape = false;
   static inline RoomChrome _chrome;
   static inline lv_obj_t *_body = NULL;
-  static inline lv_obj_t *_column[2] = {}; // Landscape: the left and right columns
+  static inline lv_obj_t *_columns = NULL;   // Landscape: the row holding the two columns
+  static inline lv_obj_t *_column[2] = {};   // Landscape: the left and right columns
 
   static inline lv_obj_t *_lights = NULL;
   static inline lv_obj_t *_toggle = NULL;
@@ -152,8 +136,6 @@ private:
   static inline lv_obj_t *_chips = NULL;
   static inline lv_obj_t *_chip[OVERVIEW_MAX_SCENE_CHIPS] = {};
   static inline lv_obj_t *_chip_label[OVERVIEW_MAX_SCENE_CHIPS] = {};
-  static inline std::vector<std::string> _chip_names; // The chips as laid out
-  static inline int _cut_chips = 0; // Chips hidden by the row cap, as set by show()
 
   static void _build_lights(lv_obj_t *parent);
   static void _build_media(lv_obj_t *parent);
