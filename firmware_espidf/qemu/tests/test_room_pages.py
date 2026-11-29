@@ -290,3 +290,80 @@ def test_waking_from_the_screensaver_returns_to_the_first_page(awake):
     log = rig.panel.mark()
     rig.broker.publish("nspanel/%s/screen_cmd" % rig.mac, "1")
     rig.panel.wait_for_log(HOME, since=log, timeout=30)
+
+
+# ---- races between the touch task, the GUI task and the manager's events ----
+
+def test_two_quick_flicks_turn_two_pages(awake):
+    # The panel takes the commands one after the other, so the second finger goes down the moment the first is up,
+    # while the GUI task is still drawing the first swipe's page: each swipe keeps its own press.
+    rig = awake
+    settle(rig.nextion)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    swipe(rig, *LEFT, hold_ms=100)
+    swipe(rig, *LEFT, hold_ms=100)
+    rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=90)
+    settle(rig.nextion)
+    assert shown_pages(rig, log) == [0, 1]
+    assert rig.manager.tile_taps(since=mark) == []
+    assert not rig.nextion.terminal.faults
+
+
+def test_a_slider_drag_straight_after_a_tap_moves_the_slider_not_the_page(awake):
+    rig = awake
+    settle(rig.nextion)
+    log, mark = rig.panel.mark(), rig.manager.command_mark()
+    x0 = (US_MASTER_X0 + US_MASTER_X1) // 2 - 50
+    swipe(rig, *US_HOME_GAP, *US_HOME_GAP, hold_ms=20)  # A tap on nothing
+    swipe(rig, x0, US_MASTER_Y, x0 + 100, US_MASTER_Y)  # then the drag, before the GUI task has caught up
+    cmd = rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark, timeout=30)
+    assert cmd.first_page_turn_on.brightness_slider_value > 50
+    time.sleep(3)
+    assert shown_pages(rig, log) == []
+
+
+def test_a_tap_straight_after_a_swipe_acts_on_at_most_one_tile(awake):
+    # Slot 3 is the Office Sonos on the first tile page and the Doorbell on the second. The tap is on the slot
+    # while the swipe's page is still being drawn: it must not act on both pages' tiles (it may be dropped).
+    # Which page it lands on depends on the GUI task's lag, so this checks the outcome is one tile's, never a mix;
+    # which tile a tap resolves to is covered by test/host/tiles_logic.
+    rig = awake
+    go_to_tile_page(rig, 0)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    swipe(rig, 270, 115, 50, 115, hold_ms=100)
+    swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
+    rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)
+    time.sleep(5)
+    taps = rig.manager.tile_taps(since=mark)
+    assert len(taps) <= 1
+    assert all((t.kind, t.id) in ((TileKind.MEDIA_PLAYER, 101), (TileKind.BUTTON, 101)) for t in taps)
+    assert not rig.nextion.terminal.faults
+
+
+def test_tile_updates_racing_renders_end_on_the_latest_state(awake):
+    # Light state and room status in the same burst: each status makes a full render of the page, each tile state a
+    # single-tile redraw. Whatever order the GUI task gets them in, the tile ends on the last state sent.
+    rig = awake
+    go_to_tile_page(rig, 0)
+    box = tile_box(0)
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=True, brightness=70)
+    time.sleep(3)
+    settle(rig.nextion)
+    wanted = region(rig.nextion, box).copy()
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=False, brightness=0)
+    time.sleep(3)
+    settle(rig.nextion)
+    assert (region(rig.nextion, box) != wanted).any()
+
+    room = rig.manager.rooms[1]
+    for n in range(12):
+        room.num_ceiling_lights_on = n % 2  # Another status each time: a render
+        rig.manager.publish_room(1)
+        rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=(n % 2 == 0), brightness=(70 if n % 2 == 0 else 0))
+    room.num_ceiling_lights_on = 0
+    rig.manager.publish_room(1)
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=True, brightness=70)  # The last word
+    time.sleep(5)
+    settle(rig.nextion)
+    assert (region(rig.nextion, box) == wanted).all()
+    assert not rig.nextion.terminal.faults
