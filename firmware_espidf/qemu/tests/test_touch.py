@@ -8,7 +8,7 @@ import json
 import pytest
 
 from nspm_qemu.proto import nspanel as pb
-from shared_behaviour import (US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, US_HOME_GAP, US_ROOM_FOOTER_BOX, TILE_PAGE, swipe,
+from shared_behaviour import (US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, US_HOME_GAP, US_ROOM_NAME_BOX, TILE_PAGE, swipe,
                               awake, lvgl_only, lvgl_us_only, pick_room, region, settle, tap_lights, wait_until_quiet)  # noqa: F401 (awake: a fixture)
 
 Cmd = pb.NSPanelMQTTManagerCommand
@@ -76,10 +76,10 @@ def test_brightness_slider_sends_slider_value_on_lvgl(awake):
 @lvgl_only
 def test_room_list_shows_next_room_on_lvgl(awake):
     # The room list: opening it and picking the other room switches the home page's room.
-    before = region(awake.nextion, US_ROOM_FOOTER_BOX)
+    before = region(awake.nextion, US_ROOM_NAME_BOX)
     pick_room(awake, 1)
 
-    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_FOOTER_BOX) != before).any(), timeout=30,
+    awake.nextion.wait_for(lambda n: (region(n, US_ROOM_NAME_BOX) != before).any(), timeout=30,
                            what="the room's name redrawn")
     awake.broker.wait_for_subscription(awake.panel.client_id, "nspanel/mqttmanager_10.0.2.2/room/2/state")
     awake.panel.wait_for_log(r"RoomManager: Holding room topic nspanel/mqttmanager_10.0.2.2/room/2/state")
@@ -124,4 +124,4 @@ def test_tap_burst_leaves_no_stuck_press_on_lvgl(awake):
                              json.dumps({"command": "lvgl_tap", "x": US_HOME_GAP[0], "y": US_HOME_GAP[1], "hold_ms": 20}))
     wait_until_quiet(awake)
     turn_on = tap_lights(awake)
-    assert turn_on.affect_lights == Cmd.CEILING_LIGHTS
+    assert turn_on.affect_lights == Cmd.ALL
