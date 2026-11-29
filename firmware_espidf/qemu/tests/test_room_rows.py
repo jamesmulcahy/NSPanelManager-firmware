@@ -18,11 +18,11 @@ MEDIA_ROW, MEDIA_PLAY, MEDIA_NEXT = (80, 257), (232, 257), (284, 257)
 COVERS_OPEN, COVERS_STOP, COVERS_CLOSE = (180, 317), (232, 317), (284, 317)
 CLIMATE_ROW, CLIMATE_DOWN, CLIMATE_UP = (80, 375), (198, 375), (250, 375)
 
-ROWS = r"OverviewPage: Rows: "
+ROWS = r"OverviewPage: Rows: .*"
 
 
 def wait_for_rows(rig, pattern, since=0, timeout=30):
-    """Waits for the overview to draw rows matching `pattern` (a regex over the rest of the log line)."""
+    """Waits for the overview to draw rows matching `pattern` (a regex searched in the rest of the log line)."""
     return rig.panel.wait_for_log(ROWS + pattern, since=since, timeout=timeout)
 
 

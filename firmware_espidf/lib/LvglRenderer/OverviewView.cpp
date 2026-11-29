@@ -99,6 +99,7 @@ static lv_obj_t *line(lv_obj_t *parent, const lv_font_t *font, lv_color_t color)
 // Icons and text one above the other, taking what the row leaves.
 static lv_obj_t *text_column(lv_obj_t *parent) {
   lv_obj_t *column = Theme::group(parent, LV_FLEX_FLOW_COLUMN);
+  lv_obj_remove_flag(column, LV_OBJ_FLAG_CLICKABLE); // A tap on the text is the card's (the media and climate rows open their page)
   lv_obj_set_flex_grow(column, 1);
   lv_obj_set_width(column, 0);
   lv_obj_set_style_pad_gap(column, 0, 0);
@@ -225,6 +226,7 @@ void OverviewView::_build_climate(lv_obj_t *parent) {
   _climate_name = line(text, Theme::body_font(), Theme::muted());
   // 71° > 68°: the room's temperature, then where it is set to.
   lv_obj_t *values = Theme::group(text, LV_FLEX_FLOW_ROW);
+  lv_obj_remove_flag(values, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_width(values, lv_pct(100));
   lv_obj_set_flex_align(values, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_gap(values, Theme::SPACE_XS, 0);
