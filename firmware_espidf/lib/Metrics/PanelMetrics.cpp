@@ -31,6 +31,8 @@ LatencyHistogram config_write_duration;
 Counter config_written_bytes;
 Gauge config_file_bytes;
 Gauge config_load_state;
+Gauge clock_source;
+Counter clock_sets[CLOCK_SOURCE_COUNT];
 #if defined(BOARD_CUSTOM)
 Counter voice_recordings[VOICE_OUTCOME_COUNT];
 Counter voice_limit;
@@ -305,6 +307,10 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_config_written_bytes_total", config_written_bytes),
     metric("nspanel_config_file_bytes", config_file_bytes),
     metric("nspanel_config_load_state", config_load_state),
+    // What set the wall clock last (0 not set, 1 SNTP, 2 the manager), and how often each one has.
+    metric("nspanel_clock_source", clock_source),
+    metric("nspanel_clock_sets_total", clock_sets[CLOCK_SOURCE_SNTP], {"source", "sntp"}),
+    metric("nspanel_clock_sets_total", clock_sets[CLOCK_SOURCE_MANAGER], {"source", "manager"}),
     metric("nspanel_log_queue_high_water", log_queue_high_water),
     // Time spent in each of our esp_timer callbacks. They share one task with every other timer,
     // Wi-Fi's included, so a slow one delays them all.

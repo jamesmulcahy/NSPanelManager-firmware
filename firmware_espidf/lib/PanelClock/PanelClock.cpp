@@ -8,9 +8,94 @@
 #include <cstdlib>
 #include <ctime>
 #include <esp_log.h>
+#include <esp_netif.h>
+#include <esp_netif_sntp.h>
+#include <esp_sntp.h>
+#include <esp_timer.h>
 #include <sys/time.h>
 
 ESP_EVENT_DEFINE_BASE(PANEL_CLOCK_EVENT);
+
+void PanelClock::start_sntp() {
+  esp_log_level_set("PanelClock", ConfigManager::log_level);
+
+  // No servers of its own: the panel only asks the NTP server the network names, never one on the internet.
+  // Without one, the manager's time is all there is.
+  esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(0, {});
+  config.server_from_dhcp = true;
+  config.wait_for_sync = false;
+  config.sync_cb = &PanelClock::_sntp_sync_handler;
+  esp_err_t res = esp_netif_sntp_init(&config);
+  if (res != ESP_OK) {
+    ESP_LOGE("PanelClock", "Failed to start SNTP: %s. The clock will only be set from the manager.", esp_err_to_name(res));
+    return;
+  }
+
+  // QEMU's network is Ethernet.
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &PanelClock::_ip_event_handler, NULL);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &PanelClock::_ip_event_handler, NULL);
+}
+
+void PanelClock::_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+  // lwIP's SNTP state belongs to the tcpip task, which wrote the server from the lease before this event was posted.
+  ip_addr_t server = {};
+  esp_netif_tcpip_exec(
+      [](void *ctx) -> esp_err_t {
+        const ip_addr_t *current = esp_sntp_getserver(0);
+        if (current != NULL) {
+          ip_addr_copy(*static_cast<ip_addr_t *>(ctx), *current);
+        }
+        return ESP_OK;
+      },
+      &server);
+  if (ip_addr_isany(&server)) {
+    ESP_LOGW("PanelClock", "The DHCP server names no NTP server. The clock will only be set from the manager.");
+    return;
+  }
+
+  char address[IPADDR_STRLEN_MAX];
+  ipaddr_ntoa_r(&server, address, sizeof(address));
+  ESP_LOGI("PanelClock", "Syncing the clock with %s, the NTP server from DHCP.", address);
+  if (esp_netif_sntp_start() != ESP_OK) {
+    ESP_LOGW("PanelClock", "Failed to restart SNTP; it will sync at its next retry.");
+  }
+}
+
+void PanelClock::_sntp_sync_handler(struct timeval *tv) {
+  PanelClock::_last_sntp_sync_us = esp_timer_get_time();
+  struct timeval now;
+  if (tv == NULL) {
+    gettimeofday(&now, NULL);
+    tv = &now;
+  }
+  int64_t epoch_ms = static_cast<int64_t>(tv->tv_sec) * 1000 + tv->tv_usec / 1000;
+  ESP_LOGD("PanelClock", "Clock synced by SNTP.");
+  PanelClock::_clock_was_set(PanelMetrics::CLOCK_SOURCE_SNTP, epoch_ms);
+}
+
+bool PanelClock::_sntp_is_fresh() {
+  int64_t last_us = PanelClock::_last_sntp_sync_us.load();
+  if (last_us < 0) {
+    return false;
+  }
+  int64_t fresh_for_us = static_cast<int64_t>(esp_sntp_get_sync_interval()) * 1000 * PanelClock::_SNTP_FRESH_FOR_SYNC_INTERVALS;
+  return esp_timer_get_time() - last_us < fresh_for_us;
+}
+
+void PanelClock::_clock_was_set(PanelMetrics::ClockSource source, int64_t epoch_ms) {
+  PanelMetrics::clock_sets[source].add();
+  PanelMetrics::clock_source.set(static_cast<int32_t>(source) + 1); // 0 is "not set".
+
+  if (!PanelClock::_clock_set.exchange(true)) {
+    ESP_LOGI("PanelClock", "Clock set by %s to %lld ms since the Unix epoch.", source == PanelMetrics::CLOCK_SOURCE_SNTP ? "SNTP" : "the manager", epoch_ms);
+    PanelClock::_log_local_time();
+    // Timeout 0: this runs on the mqtt_dispatch or tcpip task, neither of which may wait on the default loop's
+    // queue (see CLAUDE.md).
+    if (esp_event_post(PANEL_CLOCK_EVENT, panel_clock_event::CLOCK_SET, NULL, 0, 0) != ESP_OK) {
+      ESP_LOGW("PanelClock", "Failed to post CLOCK_SET; things waiting for the clock will not be told.");
+    }
+  }
+}
 
 void PanelClock::init() {
   esp_log_level_set("PanelClock", ConfigManager::log_level);
@@ -74,6 +159,13 @@ void PanelClock::_mqtt_message_handler(const mqtt::Message &message, void *conte
   gettimeofday(&now, NULL);
   int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_usec / 1000;
 
+  // SNTP is the more accurate of the two, so the manager's time (which includes however long the message took to
+  // arrive) would only move a good clock away from the right time.
+  if (PanelClock::_sntp_is_fresh()) {
+    ESP_LOGD("PanelClock", "Ignoring the manager's time, SNTP is in sync. The manager is %lld ms off the panel.", epoch_ms.value() - now_ms);
+    return;
+  }
+
   struct timeval new_time;
   new_time.tv_sec = static_cast<time_t>(epoch_ms.value() / 1000);
   new_time.tv_usec = static_cast<suseconds_t>((epoch_ms.value() % 1000) * 1000);
@@ -84,17 +176,9 @@ void PanelClock::_mqtt_message_handler(const mqtt::Message &message, void *conte
     return;
   }
 
-  if (!PanelClock::_clock_set.exchange(true)) {
-    ESP_LOGI("PanelClock", "Clock set from manager to %lld ms since the Unix epoch.", epoch_ms.value());
-    PanelClock::_log_local_time();
-    // Timeout 0: this runs on the mqtt_dispatch task, which must not wait on the default loop's queue (see CLAUDE.md).
-    if (esp_event_post(PANEL_CLOCK_EVENT, panel_clock_event::CLOCK_SET, NULL, 0, 0) != ESP_OK) {
-      ESP_LOGW("PanelClock", "Failed to post CLOCK_SET; things waiting for the clock will not be told.");
-    }
-  } else {
-    // How far the clock had drifted since the last time, plus however long this message took to arrive.
-    ESP_LOGD("PanelClock", "Clock set from manager, moved by %lld ms.", epoch_ms.value() - now_ms);
-  }
+  // How far the clock had drifted since the last time, plus however long this message took to arrive.
+  ESP_LOGD("PanelClock", "Clock set from manager, moved by %lld ms.", epoch_ms.value() - now_ms);
+  PanelClock::_clock_was_set(PanelMetrics::CLOCK_SOURCE_MANAGER, epoch_ms.value());
 }
 
 void PanelClock::_apply_timezone(const char *tz_posix) {
