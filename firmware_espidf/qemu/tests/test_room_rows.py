@@ -187,3 +187,14 @@ def test_a_room_without_these_tiles_has_no_rows(rig):
     mark = rig.panel.mark()
     rig.nextion.wake()
     wait_for_rows(rig, r"media -.*, covers 0 -, climate -", since=mark, timeout=60)
+
+
+def test_a_room_with_only_media_covers_and_climate_opens_on_the_overview(rig):
+    from nspm_qemu.fake_manager import cover_tile, thermostat_tile
+    room = rig.manager.rooms[1]
+    room.num_ceiling_lights = room.num_table_lights = 0
+    room.tiles = [media_tile(201, "Office Sonos"), cover_tile(301, "Blind"), thermostat_tile(401, "Office Heat")]
+    rig.boot()
+    mark = rig.panel.mark()
+    rig.nextion.wake()
+    wait_for_rows(rig, r"media Office Sonos .*, covers 1 .*, climate Office Heat", since=mark, timeout=60)
