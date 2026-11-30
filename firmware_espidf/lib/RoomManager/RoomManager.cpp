@@ -934,7 +934,9 @@ void RoomManager::_hold_tiles(const std::shared_ptr<const RoomLayout> &layout) {
     if (holds.back().active()) {
       held.push_back(topic);
     } else {
-      // Not recorded as held, so the next layout (or RoomManager::retry_holds()) tries it again.
+      // Not recorded as held, so the next layout (or RoomManager::retry_holds()) tries it again; the flag makes
+      // RoomPages' minute tick call that.
+      RoomManager::_events_dropped = true;
       ESP_LOGE("RoomManager", "Failed to subscribe to tile state topic %s.", topic.c_str());
     }
   }
@@ -1215,6 +1217,8 @@ void RoomManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
     return;
   }
 
+  // The room id and the holds that follow are one step: a go_to_room_id(Y) in between would leave Y's id holding X's topics.
+  std::lock_guard<std::mutex> navigation(RoomManager::_navigation_mutex);
   uint32_t room_id = RoomManager::_current_room_id;
   RoomManager::_hold(&RoomManager::_current_home_page_status_topic, &RoomManager::_home_page_subscription, topic_prefix + "/room/" + std::to_string(room_id) + "/state",
                      &RoomManager::_handle_room_state, room_id, true);
