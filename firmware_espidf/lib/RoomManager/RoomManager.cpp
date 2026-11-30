@@ -887,6 +887,12 @@ void RoomManager::_handle_room_layout(const mqtt::Message &message, void *contex
 
 void RoomManager::_hold_tiles(const std::shared_ptr<const RoomLayout> &layout) {
   // The visible tiles first, then the rest in order; a tile with no topic (a button, a scene) has none to hold.
+  {
+    std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+    if (layout != RoomManager::_layout) {
+      return; // Superseded (a newer layout, or another room): its own _hold_tiles() holds what is current
+    }
+  }
   const int count = (int)layout->tiles.size();
   const int first = std::clamp(RoomManager::_visible_first.load(), 0, count);
   const int last = std::clamp(first + std::max(RoomManager::_visible_count.load(), 0), first, count);
