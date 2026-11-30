@@ -840,7 +840,8 @@ void RoomManager::_handle_room_layout(const mqtt::Message &message, void *contex
     if (tile == NULL) {
       continue;
     }
-    layout->tiles.push_back({(RoomTileKind)tile->kind, tile->id, tile->name != NULL ? tile->name : "", tile->mqtt_state_topic != NULL ? tile->mqtt_state_topic : ""});
+    layout->tiles.push_back({(RoomTileKind)tile->kind, tile->id, tile->name != NULL ? tile->name : "", tile->mqtt_state_topic != NULL ? tile->mqtt_state_topic : "",
+                              (bool)tile->can_save});
   }
   nspanel_room_layout__free_unpacked(decoded, psram_protobuf_allocator());
   if (layout->room_id != (int32_t)room_id) {

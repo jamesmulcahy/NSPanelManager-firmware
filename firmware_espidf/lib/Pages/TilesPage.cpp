@@ -1,10 +1,13 @@
 #include <BuzzerManager.hpp>
 #include <ConfigManager.hpp>
+#include <EntitiesPage.hpp>
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglRenderer.hpp>
 #include <LvglText.hpp>
 #include <LvglUi.hpp>
+#include <MqttManager.hpp>
+#include <NSPM_ConfigManager.hpp>
 #include <NSPM_ConfigManager_event.hpp>
 #include <RoomManager.hpp>
 #include <RoomManager_event.hpp>
@@ -15,6 +18,8 @@
 #include <esp_log.h>
 #include <memory>
 #include <vector>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 static const char *TAG = "TilesPage";
 
@@ -58,6 +63,17 @@ static TileState tile_state(const RoomTile &tile, const RoomTileState &state) {
   return out;
 }
 
+static SlotRef slot_ref(const RoomTile &tile) {
+  return {tile.kind, tile.id, tile.state_topic, tile.can_save};
+}
+
+// What a save hold was started on (see _action).
+struct SaveRequest {
+  int32_t scene_id;
+  int slot;
+  uint32_t generation;
+};
+
 void TilesPage::show(int tile_page) {
   esp_log_level_set(TAG, ConfigManager::log_level);
   esp_log_level_set("RoomPages", ConfigManager::log_level);
@@ -66,6 +82,16 @@ void TilesPage::show(int tile_page) {
   if (LvglUi::active()) {
     TilesView::on_action = [](TilesView::Action action, int32_t value) {
       // GUI task: what the slot shows now is what the user tapped, whatever the page is by the time LvglUi's task gets to it.
+      if (action == TilesView::Action::TILE_RELEASED) {
+        // Let go or swiped away (every press ends here, held or not): a save in progress stops now, whatever the
+        // task queue holds, and a hold still waiting in it must not start one.
+        TilesPage::_held = false;
+        TilesPage::_saving = false;
+        return;
+      }
+      if (action == TilesView::Action::TILE_LONG) {
+        TilesPage::_held = true;
+      }
       const bool tile = action == TilesView::Action::TILE || action == TilesView::Action::TILE_LONG;
       const TileSlots::Snapshot snapshot = tile ? TilesPage::_slots.snapshot(value) : TileSlots::Snapshot();
       LvglUi::defer([action, value, snapshot]() { TilesPage::_action((int)action, value, snapshot); });
@@ -87,6 +113,7 @@ void TilesPage::show(int tile_page) {
 }
 
 void TilesPage::unshow() {
+  TilesPage::_saving = false; // A save in progress stops: leaving the page cancels it
   // Event handlers stop with the page: InterfaceManager only dispatches to the current page.
 }
 
@@ -135,7 +162,7 @@ void TilesPage::render() {
     for (int i = 0; i < state.count; i++) {
       const RoomTile &tile = layout->tiles[first + i];
       state.tiles[i] = tile_state(tile, states[i]);
-      refs.push_back({tile.kind, tile.id, tile.state_topic});
+      refs.push_back(slot_ref(tile));
     }
   }
   // Everything on the page is in `state`: a flush queued before this read is stale, and the next update queues its own.
@@ -144,6 +171,13 @@ void TilesPage::render() {
   LvglUi::show(LvglUi::View::TILES, TilesView::build, [state, refs, room, page]() {
     TilesView::show(state);
     TilesPage::_slots.set(room, page, refs);
+    // A save in progress is drawn only on the page it was started on: the bar is not part of `state`, which was read
+    // before this draw, so a render cannot bring back a bar for a page that is gone or wipe one that still belongs.
+    const int slot = TilesPage::_save_slot;
+    const int progress = TilesPage::_save_progress;
+    if (slot >= 0 && progress >= 0 && TilesPage::_slots.current((uint32_t)TilesPage::_save_generation)) {
+      TilesView::show_save(slot, progress);
+    }
   });
 }
 
@@ -193,7 +227,7 @@ void TilesPage::_flush_tiles(uint32_t generation) {
       continue;
     }
     const RoomTile &tile = layout->tiles[index];
-    if (!TilesPage::_slots.matches(slot, {tile.kind, tile.id, tile.state_topic})) {
+    if (!TilesPage::_slots.matches(slot, slot_ref(tile))) {
       continue; // The layout moved on: its render is on its way and draws this slot whole
     }
     TilesView::show_tile(slot, tile_state(tile, state));
@@ -232,7 +266,24 @@ void TilesPage::_action(int action, int32_t value, const TileSlots::Snapshot &sn
   }
   const SlotRef &tile = snapshot.ref;
   if ((TilesView::Action)action == TilesView::Action::TILE_LONG) {
-    // A hold: the detail page, for what has one. A switch has none; buttons and scenes have no state.
+    // A hold: save an NSPM scene (until let go, or the hold time), else the detail page, for what has one.
+    // A switch has none; buttons and other scenes have no state.
+    if (tile.kind == RoomTileKind::SCENE && tile.can_save) {
+      if (!TilesPage::_held) {
+        return; // Let go (or swiped away) before the hold got here
+      }
+      if (!TilesPage::_save_running.exchange(true)) {
+        // The scene and the page generation are the ones the user held, not whatever the slot is by the time the task runs.
+        SaveRequest *request = new SaveRequest{tile.id, (int)value, snapshot.generation};
+        TilesPage::_saving = true;
+        if (xTaskCreatePinnedToCore(TilesPage::_task_save_scene, "save_scene", 4096, request, 1, NULL, 1) != pdPASS) {
+          delete request;
+          TilesPage::_save_running = false;
+          TilesPage::_saving = false;
+        }
+      }
+      return;
+    }
     if (!tile.state_topic.empty() && tile.kind != RoomTileKind::SWITCH) {
       EntityPage::show(tile.state_topic);
     }
@@ -252,4 +303,63 @@ void TilesPage::_action(int action, int32_t value, const TileSlots::Snapshot &sn
     }
   }
   RoomPages::send_tile_tap((int)tile.kind, tile.id);
+}
+
+void TilesPage::_show_save(int slot, int progress, uint32_t generation) {
+  std::lock_guard<std::mutex> lock(TilesPage::_post_mutex);
+  TilesPage::_save_slot = slot;
+  TilesPage::_save_progress = progress;
+  TilesPage::_save_generation = generation;
+  // Drawn by the GUI task in order with the renders, and only if the page is still the one the save belongs to.
+  LvglRenderer::post([slot, progress, generation]() {
+    if (LvglUi::built(LvglUi::View::TILES) && (slot < 0 || TilesPage::_slots.current(generation))) {
+      TilesView::show_save(slot, progress);
+    }
+  });
+}
+
+void TilesPage::_send_save_scene(int32_t scene_id) {
+  NSPanelMQTTManagerCommand__SaveScene save = NSPANEL_MQTTMANAGER_COMMAND__SAVE_SCENE__INIT;
+  save.scene_id = scene_id;
+  NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
+  cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE;
+  cmd.save_scene = &save;
+  cmd.nspanel_id = NSPM_ConfigManager::get_nspanel_id();
+  ESP_LOGD(TAG, "Saving scene %ld.", (long)scene_id);
+
+  const size_t packed_length = nspanel_mqttmanager_command__get_packed_size(&cmd);
+  std::vector<uint8_t> buffer(packed_length);
+  if (nspanel_mqttmanager_command__pack(&cmd, buffer.data()) != packed_length) {
+    ESP_LOGE(TAG, "Failed to pack the save scene command.");
+    return;
+  }
+  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to send the save scene command.");
+    return;
+  }
+  BuzzerManager::raise_event(buzzer_event_t::SCENE_SAVED);
+}
+
+void TilesPage::_task_save_scene(void *arg) {
+  const SaveRequest request = *static_cast<SaveRequest *>(arg);
+  delete static_cast<SaveRequest *>(arg);
+  ESP_LOGD(TAG, "Holding scene %ld to save it.", (long)request.scene_id);
+  // The save goes on while the finger is down, the page is this one and the slots still show what was held.
+  auto holding = [&request]() {
+    return TilesPage::_saving && TilesPage::_slots.current(request.generation) && InterfaceManager::is_current_page(TilesPage::unshow);
+  };
+  int progress = 0;
+  for (; progress < 100 && holding(); progress += EntitiesPage::SAVE_STEP) {
+    TilesPage::_show_save(request.slot, progress, request.generation);
+    vTaskDelay(pdMS_TO_TICKS(EntitiesPage::SAVE_HOLD_MS / (100 / EntitiesPage::SAVE_STEP)));
+  }
+  TilesPage::_show_save(-1, -1, 0);
+  if (progress >= 100 && holding()) {
+    TilesPage::_send_save_scene(request.scene_id);
+  } else {
+    ESP_LOGD(TAG, "Scene %ld not saved: let go, left the page or the page changed.", (long)request.scene_id);
+  }
+  TilesPage::_saving = false;
+  TilesPage::_save_running = false;
+  vTaskDelete(NULL);
 }

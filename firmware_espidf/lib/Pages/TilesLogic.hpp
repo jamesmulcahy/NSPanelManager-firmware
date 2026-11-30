@@ -59,6 +59,7 @@ struct SlotRef {
   RoomTileKind kind = RoomTileKind::UNSPECIFIED;
   int32_t id = 0;
   std::string state_topic;
+  bool can_save = false; // A scene tile a hold saves (an NSPM scene)
   bool operator==(const SlotRef &) const = default;
 };
 
@@ -98,6 +99,8 @@ public:
   bool matches(int slot, const SlotRef &ref) const { return slot >= 0 && slot < (int)_refs.size() && _refs[slot] == ref; }
   // Any task: is the page still the one a snapshot was taken of?
   bool current(const Snapshot &snapshot) const { return snapshot.valid && snapshot.generation == _generation; }
+  // Any task: is the page still the one of generation `generation` (a Snapshot's, kept by something running longer)?
+  bool current(uint32_t generation) const { return generation == _generation; }
 
 private:
   uint32_t _room = 0;

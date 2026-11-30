@@ -1011,6 +1011,14 @@ static void build_room_tiles_long_names_6(lv_obj_t *root, bool landscape) {
   build_tiles(root, landscape, "Master Bedroom Ensuite", long_name_tiles(), 0, 6, 1, 2);
 }
 
+// Scenes held to be saved: the third is at 40%, then 80% (show_save: that tile's bar only).
+static void build_room_tiles_save_6(lv_obj_t *root, bool landscape) {
+  tiles = TilesState();
+  build_tiles(root, landscape, "Barn", big_tiles(), 30, 6, 6, 8);
+  TilesView::show_save(2, 40);
+}
+static void update_save() { TilesView::show_save(2, 80); }
+
 // A light turning on: tile 0 only, as one per-tile topic message would redraw it.
 static void update_tile() {
   TileState t = tiles.tiles[0];
@@ -1093,6 +1101,7 @@ const std::vector<PageCase> &page_cases() {
       {"room-tiles-full-6", build_room_tiles_full_6, "light turns on (show_tile)", update_tile},
       {"room-tiles-full-8", build_room_tiles_full_8, "light turns on (show_tile)", update_tile},
       {"room-tiles-big-6-first", build_room_tiles_big_6_first, "light turns on (show_tile)", update_tile},
+      {"room-tiles-save-6", build_room_tiles_save_6, "save bar 40% -> 80%", update_save},
       {"room-tiles-big-6-last", build_room_tiles_big_6_last, nullptr, nullptr},
       {"room-tiles-long_names-6", build_room_tiles_long_names_6, "light turns on (show_tile)", update_tile},
   };

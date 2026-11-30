@@ -112,7 +112,20 @@ static void a_slot_with_no_tile_has_no_snapshot() {
   CHECK(!slots.matches(2, {RoomTileKind::LIGHT, 113, "topic/113"}));
 }
 
+// A save hold keeps the generation of the page it started on: a swipe or another room ends it, a redraw of the same tiles does not.
+static void a_save_hold_ends_when_the_page_it_started_on_is_redrawn_with_other_tiles() {
+  TileSlots slots;
+  slots.set(1, 0, page(110, 3));
+  const uint32_t held = slots.snapshot(1).generation;
+  CHECK(slots.current(held));
+  slots.set(1, 0, page(110, 3)); // Redrawn the same
+  CHECK(slots.current(held));
+  slots.set(1, 1, page(113, 3)); // A swipe
+  CHECK(!slots.current(held));
+}
+
 int main() {
+  a_save_hold_ends_when_the_page_it_started_on_is_redrawn_with_other_tiles();
   a_flush_queued_before_a_render_does_nothing_and_the_update_after_it_queues_its_own();
   updates_between_flushes_coalesce();
   a_dropped_flush_is_asked_for_again();

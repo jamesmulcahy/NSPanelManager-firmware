@@ -8,6 +8,10 @@
 
 class EntitiesPage {
 public:
+  // Holding a scene to save it: the bar fills in steps of SAVE_STEP percent over SAVE_HOLD_MS (TilesPage's too).
+  static constexpr int SAVE_STEP = 2;
+  static constexpr int SAVE_HOLD_MS = 3000;
+
   enum display_type_t {
     ENTITIES,
     SCENES,
