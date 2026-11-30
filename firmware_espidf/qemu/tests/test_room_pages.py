@@ -227,7 +227,7 @@ def test_a_save_hold_that_turns_into_a_swipe_saves_nothing(awake):
     go_to_tile_page(rig, 2)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
     x, y = tile_xy(2)
-    swipe(rig, x, y, 0, y, hold_ms=5000)  # Down 400 ms to hold, then moving to the edge (82 px: a sideways swipe is 80 or more)
+    swipe(rig, x, y, 319, y, hold_ms=1500)  # Down 400 ms to hold; 80 px sideways at 600 ms, inside the 1 s a swipe may take
     rig.panel.wait_for_log(r"TilesPage: Holding scene 105", since=log, timeout=30)
     rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
     time.sleep(6)
