@@ -20,8 +20,13 @@ void TilesView::_tile_held(lv_event_t *event) {
   }
 }
 
+void TilesView::_tile_released(lv_event_t *event) {
+  emit(Action::TILE_RELEASED, (int32_t)(intptr_t)lv_event_get_user_data(event));
+}
+
 void TilesView::build(lv_obj_t *parent, bool landscape) {
   _landscape = landscape;
+  _save_shown = -1;
   _density = 0;
   _chrome.on_action = [](RoomChrome::Action action) {
     emit(action == RoomChrome::Action::PREV_ROOM   ? Action::PREV_ROOM
@@ -53,6 +58,23 @@ void TilesView::build(lv_obj_t *parent, bool landscape) {
     lv_obj_set_height(_detail[i], lv_font_get_line_height(Theme::body_font()));
     lv_obj_add_event_cb(tile, _tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
     lv_obj_add_event_cb(tile, _tile_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+    lv_obj_add_event_cb(tile, _tile_released, LV_EVENT_RELEASED, (void *)(intptr_t)i);
+    lv_obj_add_event_cb(tile, _tile_released, LV_EVENT_PRESS_LOST, (void *)(intptr_t)i); // A hold that became a swipe ends too
+    // The save bar, as EntitiesView's: across the tile's foot, over its content, taking no part in its layout.
+    lv_obj_t *bar = lv_bar_create(tile);
+    _save[i] = bar;
+    lv_obj_remove_style_all(bar);
+    lv_obj_add_flag(bar, (lv_obj_flag_t)(LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_HIDDEN));
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(bar, lv_pct(100), Theme::px(6));
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_radius(bar, Theme::RADIUS_BAR, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, Theme::track(), LV_PART_MAIN);
+    lv_obj_set_style_radius(bar, Theme::RADIUS_BAR, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bar, Theme::on(), LV_PART_INDICATOR);
+    lv_bar_set_value(bar, 0, LV_ANIM_OFF);
     lv_obj_add_flag(tile, LV_OBJ_FLAG_HIDDEN);
   }
 }
@@ -134,6 +156,20 @@ void TilesView::show_tile(int index, const TileState &tile) {
   Ui::set_visible(_detail[index], known && !tile.detail.empty());
 }
 
+void TilesView::show_save(int index, int progress) {
+  if (index < 0 || index >= TilesState::MAX_TILES || progress < 0) {
+    index = -1;
+  }
+  if (_save_shown >= 0 && _save_shown != index && _save[_save_shown] != NULL) {
+    Ui::set_visible(_save[_save_shown], false);
+  }
+  _save_shown = index;
+  if (index >= 0 && _save[index] != NULL) {
+    Ui::set_bar(_save[index], progress > 100 ? 100 : progress);
+    Ui::set_visible(_save[index], true);
+  }
+}
+
 void TilesView::show(const TilesState &state) {
   _chrome.show(state.chrome);
   _layout(state.density == 4 || state.density == 8 ? state.density : 6);
@@ -145,4 +181,5 @@ void TilesView::show(const TilesState &state) {
       show_tile(i, state.tiles[i]);
     }
   }
+  show_save(state.save_index < count ? state.save_index : -1, state.save_progress);
 }

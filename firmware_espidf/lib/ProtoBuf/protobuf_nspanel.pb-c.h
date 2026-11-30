@@ -44,6 +44,7 @@ typedef struct NSPanelMQTTManagerCommand__ThermostatCommand NSPanelMQTTManagerCo
 typedef struct NSPanelMQTTManagerCommand__MediaPlayerCommand NSPanelMQTTManagerCommand__MediaPlayerCommand;
 typedef struct NSPanelMQTTManagerCommand__CoverCommand NSPanelMQTTManagerCommand__CoverCommand;
 typedef struct NSPanelMQTTManagerCommand__TileTap NSPanelMQTTManagerCommand__TileTap;
+typedef struct NSPanelMQTTManagerCommand__SaveScene NSPanelMQTTManagerCommand__SaveScene;
 typedef struct NSPanelMQTTManagerCommand__RoomCoversCommand NSPanelMQTTManagerCommand__RoomCoversCommand;
 typedef struct NSPanelMQTTManagerCommand__LvglLook NSPanelMQTTManagerCommand__LvglLook;
 
@@ -548,10 +549,14 @@ struct  NSPanelRoomLayout__Tile
    * Its NSPanelEntityState topic; empty for BUTTON and SCENE
    */
   char *mqtt_state_topic;
+  /*
+   * SCENE only: an NSPM scene, which a hold on the panel saves (SaveScene)
+   */
+  protobuf_c_boolean can_save;
 };
 #define NSPANEL_ROOM_LAYOUT__TILE__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_layout__tile__descriptor) \
-    , NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string }
+    , NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0 }
 
 
 /*
@@ -956,6 +961,19 @@ struct  NSPanelMQTTManagerCommand__TileTap
 
 
 /*
+ * A hold on a scene tile with can_save: store the room's current light levels in that NSPM scene.
+ */
+struct  NSPanelMQTTManagerCommand__SaveScene
+{
+  ProtobufCMessage base;
+  int32_t scene_id;
+};
+#define NSPANEL_MQTTMANAGER_COMMAND__SAVE_SCENE__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__save_scene__descriptor) \
+    , 0 }
+
+
+/*
  * M4. Every cover in the room.
  */
 struct  NSPanelMQTTManagerCommand__RoomCoversCommand
@@ -1007,7 +1025,8 @@ typedef enum {
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_COVER_COMMAND = 10,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_LVGL_LOOK = 11,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TILE_TAP = 12,
-  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_ROOM_COVERS_COMMAND = 13
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_ROOM_COVERS_COMMAND = 13,
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE = 14
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA__CASE)
 } NSPanelMQTTManagerCommand__CommandDataCase;
 
@@ -1033,6 +1052,7 @@ struct  NSPanelMQTTManagerCommand
     NSPanelMQTTManagerCommand__LvglLook *lvgl_look;
     NSPanelMQTTManagerCommand__TileTap *tile_tap;
     NSPanelMQTTManagerCommand__RoomCoversCommand *room_covers_command;
+    NSPanelMQTTManagerCommand__SaveScene *save_scene;
   };
 };
 #define NSPANEL_MQTTMANAGER_COMMAND__INIT \
@@ -1284,6 +1304,9 @@ void   nspanel_mqttmanager_command__cover_command__init
 /* NSPanelMQTTManagerCommand__TileTap methods */
 void   nspanel_mqttmanager_command__tile_tap__init
                      (NSPanelMQTTManagerCommand__TileTap         *message);
+/* NSPanelMQTTManagerCommand__SaveScene methods */
+void   nspanel_mqttmanager_command__save_scene__init
+                     (NSPanelMQTTManagerCommand__SaveScene         *message);
 /* NSPanelMQTTManagerCommand__RoomCoversCommand methods */
 void   nspanel_mqttmanager_command__room_covers_command__init
                      (NSPanelMQTTManagerCommand__RoomCoversCommand         *message);
@@ -1395,6 +1418,9 @@ typedef void (*NSPanelMQTTManagerCommand__CoverCommand_Closure)
 typedef void (*NSPanelMQTTManagerCommand__TileTap_Closure)
                  (const NSPanelMQTTManagerCommand__TileTap *message,
                   void *closure_data);
+typedef void (*NSPanelMQTTManagerCommand__SaveScene_Closure)
+                 (const NSPanelMQTTManagerCommand__SaveScene *message,
+                  void *closure_data);
 typedef void (*NSPanelMQTTManagerCommand__RoomCoversCommand_Closure)
                  (const NSPanelMQTTManagerCommand__RoomCoversCommand *message,
                   void *closure_data);
@@ -1453,6 +1479,7 @@ extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__media_playe
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__cover_command__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__cover_command__action__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__tile_tap__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__save_scene__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__room_covers_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__lvgl_look__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__affect_lights_options__descriptor;

@@ -1,4 +1,5 @@
 #pragma once
+#include <CancelRing.hpp>
 #include <atomic>
 #include <cstdint>
 #include <esp_err.h>
@@ -91,11 +92,21 @@ public:
   static inline void (*on_press)(lv_obj_t *target) = nullptr;
 
   /**
-   * Any task: the press going on is the host's (a swipe-down), not the widget's under the finger.
-   * The GUI task then sends that widget PRESS_LOST and ignores the touch until the release, so a
-   * header button the swipe started on is not clicked and a slider is not set.
+   * The host's number for the touches going through touch_filter: set it (touch_tag) in the filter, before it
+   * lets a press through, and every touch queued afterwards carries it. The GUI task publishes the number of the
+   * touch LVGL last read (reading_tag), so what LVGL does with a press (on_press, a click, cancel_press_tag) can be
+   * tied to the press the host numbered, however far behind the host's task the GUI task is. 0 is none.
    */
-  static inline std::atomic<bool> cancel_press = false;
+  static inline std::atomic<uint32_t> touch_tag = 0;
+  static inline std::atomic<uint32_t> reading_tag = 0;
+
+  /**
+   * Any task: cancel_presses.add(tag): the press numbered this (touch_tag) is the host's (a swipe), not the widget's under the finger.
+   * The GUI task then sends that widget PRESS_LOST and ignores the touch until the release, so a header button the
+   * swipe started on is not clicked and a slider is not set. It waits for LVGL to reach that press, and lapses if
+   * LVGL has gone past it. Several may wait at once (CancelRing), so a second swipe's request keeps the first's.
+   */
+  static inline CancelRing cancel_presses;
 
   /**
    * From any task: a touch edge or move in screen coordinates, as if the terminal reported it (it
@@ -197,6 +208,7 @@ private:
   struct Touch {
     uint16_t x, y;
     bool pressed;
+    uint32_t tag; // touch_tag when the touch was queued
   };
 
   static inline TaskHandle_t _task_handle = NULL;

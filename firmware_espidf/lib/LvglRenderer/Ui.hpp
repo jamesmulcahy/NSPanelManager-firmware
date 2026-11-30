@@ -97,11 +97,8 @@ bool has_own_sound(lv_obj_t *obj);
  * Sideways swipes turn the room pages (LvglUi), except a press that starts on something a sideways drag
  * belongs to. blocks_swipe() says whether the widget a press landed on (or one of its parents) is such a
  * thing: any slider, and what was marked with block_swipes(). GUI task.
- *
- * `only_while_scrolling`: the widget only blocks while it has content to scroll to (a page body that scrolls
- * when it is taller than the screen, and not when it fits).
  */
-void block_swipes(lv_obj_t *obj, bool only_while_scrolling = false);
+void block_swipes(lv_obj_t *obj);
 bool blocks_swipe(lv_obj_t *target);
 
 /**

@@ -173,12 +173,12 @@ void EntitiesPage::_task_save_scene_progress(void *scene_slot) {
 
   ESP_LOGD("EntitiesPage", "Starting save of scene in slot %ld", scene_slot_int);
 
-  for (int i = 0; i < 100 && EntitiesPage::_save_scene; i += 2) {
+  for (int i = 0; i < 100 && EntitiesPage::_save_scene; i += SAVE_STEP) {
     if (LvglUi::active()) {
       EntitiesPage::_lvgl_save_progress = i;
       EntitiesPage::_lvgl_refresh();
     }
-    vTaskDelay(pdMS_TO_TICKS(3000 / (100 / 2))); // Update in steps of 2 and take 3 seconds (3000ms) to save a scene
+    vTaskDelay(pdMS_TO_TICKS(SAVE_HOLD_MS / (100 / SAVE_STEP))); // Steps of SAVE_STEP over SAVE_HOLD_MS to save a scene
   }
   if (LvglUi::active()) {
     EntitiesPage::_lvgl_save_progress = -1;

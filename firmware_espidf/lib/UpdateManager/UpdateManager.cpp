@@ -640,6 +640,15 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       } else {
         ESP_LOGW("UpdateManager", "lvgl_tap needs x and y on the screen.");
       }
+#if defined(NSPM_QEMU)
+    } else if (command_string.compare("lvgl_stall") == 0) {
+      // {"command": "lvgl_stall", "ms": 1500}: the GUI task sleeps that long, as if it were busy drawing (QEMU builds
+      // only: the race tests stall it to get touches and page changes in front of it in a known order). Returns at once.
+      const int ms = json.contains("ms") && json["ms"].is_number_integer() ? std::clamp(json["ms"].get<int>(), 0, 10000) : 0;
+      if (LvglRenderer::is_active() && !LvglRenderer::post([ms]() { vTaskDelay(pdMS_TO_TICKS(ms)); })) {
+        ESP_LOGW("UpdateManager", "lvgl_stall dropped: the GUI task's queue is full.");
+      }
+#endif
 #if defined(BOARD_CUSTOM)
     } else if (command_string.compare("voice_record") == 0) {
       // {"command": "voice_record", "action": "start"|"stop"|"cancel", "seconds": 5}: the voice recorder's test
