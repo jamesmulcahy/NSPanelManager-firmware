@@ -673,6 +673,16 @@ bool RoomManager::get_tile_state(size_t index, RoomTileState *state) {
   return true;
 }
 
+bool RoomManager::get_tile_state(const std::shared_ptr<const RoomLayout> &layout, size_t index, RoomTileKind kind, RoomTileState *state) {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  if (layout == nullptr || RoomManager::_layout != layout || index >= layout->tiles.size() || layout->tiles[index].kind != kind ||
+      index >= RoomManager::_tile_states.size()) {
+    return false;
+  }
+  *state = RoomManager::_tile_states[index];
+  return true;
+}
+
 void RoomManager::set_visible_tiles(int first, int count) {
   RoomManager::_visible_first = first;
   RoomManager::_visible_count = count;

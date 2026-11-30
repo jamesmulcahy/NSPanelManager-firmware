@@ -293,7 +293,7 @@ void OverviewPage::_climate_action(int action, const Snapshot &snapshot) {
     return;
   }
   RoomTileState tile_state;
-  if (!RoomManager::get_tile_state(snapshot.climate_index, &tile_state) || !tile_state.known) {
+  if (!RoomManager::get_tile_state(snapshot.layout, snapshot.climate_index, RoomTileKind::THERMOSTAT, &tile_state) || !tile_state.known) {
     return;
   }
   static esp_timer_handle_t pending_timer = NULL;

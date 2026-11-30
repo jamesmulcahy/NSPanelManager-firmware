@@ -112,6 +112,12 @@ public:
   static bool get_tile_state(size_t index, RoomTileState *state);
 
   /**
+   * @brief As get_tile_state(), but only if `layout` is still the room's layout and tile `index` is of `kind`, checked
+   * under the same lock as the read; false otherwise. Any task.
+   */
+  static bool get_tile_state(const std::shared_ptr<const RoomLayout> &layout, size_t index, RoomTileKind kind, RoomTileState *state);
+
+  /**
    * @brief Which tiles are on screen: the room's tile topics are held in this range first, then the rest
    * in order (Q1: the visible page's state fills in first). Applies to the next hold, so call it before the
    * room's layout arrives; count 0 when no tiles are shown. Any task.
