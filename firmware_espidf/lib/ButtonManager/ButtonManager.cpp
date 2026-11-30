@@ -220,7 +220,7 @@ void ButtonManager::_open_entity_page(uint8_t button) {
     ESP_LOGE("ButtonManager", "Button %d opens an entity page, but the config gives no entity for it.", button);
     return;
   }
-  ESP_LOGD("ButtonManager", "Button %d opens the entity page for %s.", button, topic);
+  ESP_LOGI("ButtonManager", "Button %d opens the entity page for %s", button, topic);
   InterfaceManager::request_show_entity_page(topic);
 }
 
