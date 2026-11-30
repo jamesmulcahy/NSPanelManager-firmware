@@ -290,9 +290,9 @@ void TilesPage::_action(int action, int32_t value, const TileSlots::Snapshot &sn
     return;
   }
   // A tap.
-  if (tile.kind == RoomTileKind::THERMOSTAT) {
+  if (tile.kind == RoomTileKind::THERMOSTAT || tile.kind == RoomTileKind::MEDIA_PLAYER || tile.kind == RoomTileKind::COVER) {
     if (!tile.state_topic.empty()) {
-      EntityPage::show(tile.state_topic); // The manager's thermostat toggle does nothing: the page is the action
+      EntityPage::show(tile.state_topic); // As on the entities page: these open their page on a tap
     }
     return;
   }
