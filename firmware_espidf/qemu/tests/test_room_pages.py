@@ -227,7 +227,7 @@ def test_a_save_hold_that_turns_into_a_swipe_saves_nothing(awake):
     go_to_tile_page(rig, 2)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
     x, y = tile_xy(2)
-    swipe(rig, x, y, 40, y, hold_ms=5000)  # Down 400 ms to hold, then moving for the rest of the 5 s
+    swipe(rig, x, y, x, y + 100, hold_ms=5000)  # Down 400 ms to hold, then dragging 100 px (a swipe is 80 px or more)
     rig.panel.wait_for_log(r"TilesPage: Holding scene 105", since=log, timeout=30)
     rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
     time.sleep(6)
@@ -415,7 +415,7 @@ def test_a_tap_straight_after_a_swipe_goes_to_the_tile_that_was_drawn_or_nowhere
     rig = awake
     go_to_tile_page(rig, 0)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
-    stall_gui(rig, 3000)
+    stall_gui(rig, 400)  # Shorter than a swipe's wait for the GUI task to see the press (500 ms)
     swipe(rig, 270, 115, 50, 115, hold_ms=100)
     swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
     rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)

@@ -16,7 +16,7 @@ pytestmark = [lvgl_only, lvgl_us_only]
 
 MEDIA_ROW, MEDIA_PLAY, MEDIA_NEXT = (80, 257), (232, 257), (284, 257)
 COVERS_OPEN, COVERS_STOP, COVERS_CLOSE = (180, 317), (232, 317), (284, 317)
-CLIMATE_ROW, CLIMATE_DOWN, CLIMATE_UP = (80, 375), (198, 375), (250, 375)
+CLIMATE_ROW, CLIMATE_DOWN, CLIMATE_UP = (80, 375), (232, 375), (284, 375)  # No mode icon beside them when the thermostat has none
 
 ROWS = r"OverviewPage: Rows: .*"
 
