@@ -90,6 +90,14 @@ public:
   static bool take_resync();
 
   /**
+   * The lock every navigation runs under. A page shown by another task (the screensaver, an entity page, from the
+   * page-transition task or the display's sleep and wake events) takes it around its begin_page(): a swipe or reconcile
+   * that decided "a room page is showing" a moment ago then cannot replace it. Nothing under the lock waits for
+   * those tasks (begin_page() never blocks), so they may wait for it.
+   */
+  static std::unique_lock<std::recursive_mutex> navigation_lock() { return std::unique_lock<std::recursive_mutex>(RoomPages::_navigation_mutex); }
+
+  /**
    * LvglUi's task: make the page that is up match the sequence (the layout arrived, the lights went, the room
    * changed under the page), then draw it.
    */
