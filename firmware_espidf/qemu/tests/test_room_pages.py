@@ -4,6 +4,7 @@ The fake manager's Office has 15 tiles (three pages at density 6, see fake_manag
 scenes, which are also the overview's chips. Touch coordinates are for the US layout (shared_behaviour.py).
 """
 
+import json
 import re
 import time
 
@@ -38,6 +39,14 @@ def turn(rig, direction):
     swipe(rig, *(LEFT if direction > 0 else RIGHT))
     time.sleep(2)
     settle(rig.nextion)
+
+
+def stall_gui(rig, ms):
+    """Parks the GUI task for `ms` (the firmware's QEMU-only lvgl_stall command, queued on it like a draw), so what
+    the next commands do happens in front of a GUI task that has drawn nothing yet. The command returns at once;
+    the touch commands that follow are injected while it sleeps, and everything is then handled in order."""
+    rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps({"command": "lvgl_stall", "ms": ms}))
+    time.sleep(0.3)  # The command has reached the GUI task before the first touch does
 
 
 def go_to_tile_page(rig, page):
@@ -383,29 +392,31 @@ def test_a_slider_drag_straight_after_a_tap_moves_the_slider_not_the_page(awake)
     settle(rig.nextion)
     log, mark = rig.panel.mark(), rig.manager.command_mark()
     x0 = (US_MASTER_X0 + US_MASTER_X1) // 2 - 50
+    stall_gui(rig, 2500)  # The tap and the drag are both over before the GUI task has seen either
     swipe(rig, *US_HOME_GAP, *US_HOME_GAP, hold_ms=20)  # A tap on nothing
-    swipe(rig, x0, US_MASTER_Y, x0 + 100, US_MASTER_Y)  # then the drag, before the GUI task has caught up
+    swipe(rig, x0, US_MASTER_Y, x0 + 100, US_MASTER_Y)  # then the drag
     cmd = rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark, timeout=30)
     assert cmd.first_page_turn_on.brightness_slider_value > 50
     time.sleep(3)
     assert shown_pages(rig, log) == []
 
 
-def test_a_tap_straight_after_a_swipe_acts_on_at_most_one_tile(awake):
-    # Slot 3 is the Office Sonos on the first tile page and the Doorbell on the second. The tap is on the slot
-    # while the swipe's page is still being drawn: it must not act on both pages' tiles (it may be dropped).
-    # Which page it lands on depends on the GUI task's lag, so this checks the outcome is one tile's, never a mix;
-    # which tile a tap resolves to is covered by test/host/tiles_logic.
+def test_a_tap_straight_after_a_swipe_goes_to_the_tile_that_was_drawn_or_nowhere(awake):
+    # Slot 3 is the Office Sonos (media 101) on the first tile page and the Doorbell (button 101) on the second. The GUI
+    # task is parked, so the swipe's page is not drawn when the finger taps the slot: the finger was on the first
+    # page's tile. The tap may be dropped (the page changed under it); it must never act on the second page's tile.
     rig = awake
     go_to_tile_page(rig, 0)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
+    stall_gui(rig, 3000)
     swipe(rig, 270, 115, 50, 115, hold_ms=100)
     swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
     rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)
     time.sleep(5)
     taps = rig.manager.tile_taps(since=mark)
+    assert [(t.kind, t.id) for t in taps if (t.kind, t.id) == (TileKind.BUTTON, 101)] == []
     assert len(taps) <= 1
-    assert all((t.kind, t.id) in ((TileKind.MEDIA_PLAYER, 101), (TileKind.BUTTON, 101)) for t in taps)
+    assert all((t.kind, t.id) == (TileKind.MEDIA_PLAYER, 101) for t in taps)
     assert not rig.nextion.terminal.faults
 
 
