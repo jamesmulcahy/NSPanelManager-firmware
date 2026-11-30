@@ -50,7 +50,7 @@ def test_swipe_down_from_the_top_edge_opens_the_menu_from_a_tile_page(awake):
     rig = awake
     settle(rig.nextion)
     mark = rig.panel.mark()
-    swipe(rig, 270, 390, 50, 390)  # to the first tile page
+    swipe(rig, 270, 415, 50, 415)  # to the first tile page
     rig.panel.wait_for_log(r"TilesPage: Showing tile page 0", since=mark, timeout=30)
     settle(rig.nextion)
 

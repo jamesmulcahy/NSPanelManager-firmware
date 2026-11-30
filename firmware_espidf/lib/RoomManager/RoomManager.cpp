@@ -640,9 +640,43 @@ void RoomManager::get_tile_page(int page, std::shared_ptr<const RoomLayout> *lay
   states->assign(RoomManager::_tile_states.begin() + first, RoomManager::_tile_states.begin() + last);
 }
 
+void RoomManager::get_row_states(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states) {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  *layout = RoomManager::_layout;
+  states->clear();
+  if (RoomManager::_layout == nullptr) {
+    return;
+  }
+  const std::vector<RoomTile> &tiles = RoomManager::_layout->tiles;
+  states->resize(tiles.size());
+  bool have_thermostat = false;
+  for (size_t i = 0; i < tiles.size() && i < RoomManager::_tile_states.size(); i++) {
+    const RoomTileKind kind = tiles[i].kind;
+    if (kind == RoomTileKind::THERMOSTAT) {
+      if (have_thermostat) {
+        continue;
+      }
+      have_thermostat = true;
+    } else if (kind != RoomTileKind::MEDIA_PLAYER && kind != RoomTileKind::COVER) {
+      continue;
+    }
+    (*states)[i] = RoomManager::_tile_states[i];
+  }
+}
+
 bool RoomManager::get_tile_state(size_t index, RoomTileState *state) {
   std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
   if (index >= RoomManager::_tile_states.size()) {
+    return false;
+  }
+  *state = RoomManager::_tile_states[index];
+  return true;
+}
+
+bool RoomManager::get_tile_state(const std::shared_ptr<const RoomLayout> &layout, size_t index, RoomTileKind kind, RoomTileState *state) {
+  std::lock_guard<std::mutex> lock(RoomManager::_tiles_mutex);
+  if (layout == nullptr || RoomManager::_layout != layout || index >= layout->tiles.size() || layout->tiles[index].kind != kind ||
+      index >= RoomManager::_tile_states.size()) {
     return false;
   }
   *state = RoomManager::_tile_states[index];
@@ -794,6 +828,7 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
     decoded.has_current_temperature = thermostat->has_current_temperature;
     decoded.current_temperature = thermostat->current_temperature;
     decoded.set_temperature = thermostat->set_temperature;
+    decoded.step_size = thermostat->step_size;
     if (thermostat->set_temperature != 0) {
       decoded.detail = std::to_string((int)lroundf(thermostat->set_temperature)) + "\xC2\xB0";
     }
@@ -805,6 +840,7 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
       const bool named_mode = option->name != NULL && strcasecmp(option->name, "mode") == 0;
       if (named_mode || decoded.thermostat_mode.empty()) {
         decoded.thermostat_mode = option->current_value;
+        decoded.thermostat_mode_icon = option->current_icon != NULL ? option->current_icon[0] : 0;
       }
       if (named_mode) {
         break;

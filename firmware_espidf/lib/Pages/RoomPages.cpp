@@ -49,11 +49,12 @@ RoomPages::Sequence RoomPages::sequence() {
   const int tile_pages = layout->tile_pages();
   // Does the overview have anything to show? Until the room's status has arrived the lights are not known:
   // keep the overview, rather than open on the tiles and move the user when it does.
-  // F4 adds the rows it shows (media, covers, climate) here.
+  // The rows it shows (media, covers, climate) count too.
   std::shared_ptr<NSPanelRoomStatus> room = RoomPages::status();
   bool content = room == nullptr || RoomPages::light_count(*room) > 0;
   for (const RoomTile &tile : layout->tiles) {
-    content = content || tile.kind == RoomTileKind::SCENE;
+    content = content || tile.kind == RoomTileKind::SCENE || tile.kind == RoomTileKind::MEDIA_PLAYER || tile.kind == RoomTileKind::COVER ||
+              tile.kind == RoomTileKind::THERMOSTAT;
   }
   return {content || tile_pages == 0, tile_pages};
 }

@@ -19,8 +19,8 @@ Cmd = pb.NSPanelMQTTManagerCommand
 pytestmark = [lvgl_only, lvgl_us_only]
 
 # A sideways swipe, across the empty strip below the overview's sections (and over tiles on a tile page).
-LEFT = (270, 390, 50, 390)
-RIGHT = (50, 390, 270, 390)
+LEFT = (270, 415, 50, 415)
+RIGHT = (50, 415, 270, 415)
 # The first scene chip on the overview (Dinner).
 US_FIRST_CHIP = (45, 247)
 
@@ -227,7 +227,7 @@ def test_a_save_hold_that_turns_into_a_swipe_saves_nothing(awake):
     go_to_tile_page(rig, 2)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
     x, y = tile_xy(2)
-    swipe(rig, x, y, 40, y, hold_ms=5000)  # Down 400 ms to hold, then moving for the rest of the 5 s
+    swipe(rig, x, y, 319, y, hold_ms=1500)  # Down 400 ms to hold; 80 px sideways at 600 ms, inside the 1 s a swipe may take
     rig.panel.wait_for_log(r"TilesPage: Holding scene 105", since=log, timeout=30)
     rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
     time.sleep(6)
@@ -268,12 +268,19 @@ def test_holding_a_scene_that_cannot_be_saved_does_nothing(awake):
     assert not rig.panel.log_lines(r"TilesPage: (Saving|Holding) scene", since=log)
 
 
-def test_a_scene_chip_sends_the_scene_tap(awake):
-    settle(awake.nextion)
-    awake.nextion.screenshot("chips")
-    mark = awake.manager.command_mark()
-    awake.nextion.tap_screen(*US_FIRST_CHIP)
-    tap = awake.manager.wait_for_tile_tap(since=mark)
+def test_a_scene_chip_sends_the_scene_tap(rig):
+    # A room of lights and scenes: with media, covers and a thermostat the rows leave no room for the chips.
+    room = rig.manager.rooms[1]
+    room.tiles = [t for t in room.tiles if t.kind in (TileKind.LIGHT, TileKind.SCENE)]
+    rig.boot()
+    mark = rig.panel.mark()
+    rig.nextion.wake()
+    rig.panel.wait_for_log(HOME, since=mark, timeout=60)
+    settle(rig.nextion)
+    rig.nextion.screenshot("chips")
+    cmd_mark = rig.manager.command_mark()
+    rig.nextion.tap_screen(*US_FIRST_CHIP)
+    tap = rig.manager.wait_for_tile_tap(since=cmd_mark)
     assert (tap.kind, tap.id) == (TileKind.SCENE, 101)
 
 
@@ -408,7 +415,7 @@ def test_a_tap_straight_after_a_swipe_goes_to_the_tile_that_was_drawn_or_nowhere
     rig = awake
     go_to_tile_page(rig, 0)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
-    stall_gui(rig, 3000)
+    stall_gui(rig, 400)  # Shorter than a swipe's wait for the GUI task to see the press (500 ms)
     swipe(rig, 270, 115, 50, 115, hold_ms=100)
     swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
     rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)

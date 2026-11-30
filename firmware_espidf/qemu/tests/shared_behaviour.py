@@ -9,6 +9,9 @@ the fake manager's Office (lights in groups A and B, colour temperature, five sc
     header      room arrows (30,31) and (221,31) (with no clock yet), the menu "..." (291,31)
     lights      the master toggle (46,86); sliders: brightness y 86, colour temperature y 129,
                 group A y 166, group B y 203 (all x 114..260)
+    rows        media (y 257: play/pause x 232, next x 284; the row opens the player), all covers (y 317: open x 180,
+                stop x 232, close x 284), climate (y 375: minus x 198, plus x 250; the row opens the thermostat);
+                shown when the room has the tiles, and then the scene chips have no room left
     footer      the room list (280,449; it opens upwards)
     tile pages  a 2 x 3 grid at density 6: columns x 82 and 238, rows y 115, 238 and 361
 """
@@ -38,8 +41,9 @@ US_ROOM_NAME_BOX = (60, 12, 200, 50)  # x0, y0, x1, y1: the room's name in the h
 US_ROW_HEIGHT = 42  # of the room list that opened upwards
 US_LIST_LAST_ROW_Y = 401
 US_TOGGLE_BOX = (8, 62, 90, 110)
-# An empty strip below the overview's sections: a tap there touches nothing.
-US_HOME_GAP = (160, 400)
+# An empty strip between the overview's last section and the page dots (media, covers and climate rows included).
+# A tap there touches nothing.
+US_HOME_GAP = (160, 415)
 US_TILE_COLUMNS, US_TILE_ROWS = (82, 238), (115, 238, 361)
 
 

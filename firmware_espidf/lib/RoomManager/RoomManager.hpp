@@ -100,9 +100,22 @@ public:
   static void get_tile_page(int page, std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
 
   /**
+   * @brief The layout and, for the overview's rows, the states of its media player tiles, its first thermostat and its
+   * cover tiles as of one moment: states[i] belongs to layout->tiles[i], and every other tile's state is left
+   * default (not copied). layout is nullptr (and states empty) when there is none. Any task.
+   */
+  static void get_row_states(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
+
+  /**
    * @brief The state of layout tile `index`; false if the room has no such tile (any more). Any task.
    */
   static bool get_tile_state(size_t index, RoomTileState *state);
+
+  /**
+   * @brief As get_tile_state(), but only if `layout` is still the room's layout and tile `index` is of `kind`, checked
+   * under the same lock as the read; false otherwise. Any task.
+   */
+  static bool get_tile_state(const std::shared_ptr<const RoomLayout> &layout, size_t index, RoomTileKind kind, RoomTileState *state);
 
   /**
    * @brief Which tiles are on screen: the room's tile topics are held in this range first, then the rest

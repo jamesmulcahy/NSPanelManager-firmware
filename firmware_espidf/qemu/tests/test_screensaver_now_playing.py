@@ -241,7 +241,7 @@ def test_media_page_for_the_same_player_opens_from_the_cache_and_the_card_follow
     wake_to_home(rig)
     mark = rig.panel.mark()
     events = rig.broker.event_mark()
-    swipe(rig, 270, 390, 50, 390)  # to the tile page
+    swipe(rig, 270, 415, 50, 415)  # to the tile page
     rig.panel.wait_for_log(TILE_PAGE % 0, timeout=60, since=mark)
     # The room holds every tile's topic (the card's too), so the player's state is cached when the page opens.
     assert topic in rig.broker.subscriptions(rig.panel.client_id)
