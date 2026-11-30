@@ -4,6 +4,7 @@ The fake manager's Office has 15 tiles (three pages at density 6, see fake_manag
 scenes, which are also the overview's chips. Touch coordinates are for the US layout (shared_behaviour.py).
 """
 
+import json
 import re
 import time
 
@@ -38,6 +39,14 @@ def turn(rig, direction):
     swipe(rig, *(LEFT if direction > 0 else RIGHT))
     time.sleep(2)
     settle(rig.nextion)
+
+
+def stall_gui(rig, ms):
+    """Parks the GUI task for `ms` (the firmware's QEMU-only lvgl_stall command, queued on it like a draw), so what
+    the next commands do happens in front of a GUI task that has drawn nothing yet. The command returns at once;
+    the touch commands that follow are injected while it sleeps, and everything is then handled in order."""
+    rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps({"command": "lvgl_stall", "ms": ms}))
+    time.sleep(0.3)  # The command has reached the GUI task before the first touch does
 
 
 def go_to_tile_page(rig, page):
@@ -212,6 +221,42 @@ def test_letting_go_of_a_saveable_scene_early_saves_nothing(awake):
     assert not rig.panel.log_lines(r"TilesPage: Saving scene", since=log)
 
 
+def test_a_save_hold_that_turns_into_a_swipe_saves_nothing(awake):
+    """The press is lost to the swipe and never released: the save must still stop (PRESS_LOST)."""
+    rig = awake
+    go_to_tile_page(rig, 2)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    x, y = tile_xy(2)
+    swipe(rig, x, y, 40, y, hold_ms=5000)  # Down 400 ms to hold, then moving for the rest of the 5 s
+    rig.panel.wait_for_log(r"TilesPage: Holding scene 105", since=log, timeout=30)
+    rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
+    time.sleep(6)
+    assert rig.manager.save_scenes(since=mark) == []
+    assert not rig.nextion.terminal.faults
+
+
+def test_a_layout_that_moves_the_tiles_during_a_save_hold_cancels_the_save(awake):
+    """The hold is on the tile the user touched: if the slots are redrawn with other tiles under the finger, the
+    save is cancelled and nothing is sent (not even for the scene that is now in the slot)."""
+    import threading
+    rig = awake
+    go_to_tile_page(rig, 2)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    holder = threading.Thread(target=lambda: rig.nextion.tap_screen(*tile_xy(2), hold=7))
+    holder.start()
+    try:
+        rig.panel.wait_for_log(r"TilesPage: Holding scene 105", since=log, timeout=30)
+        tiles = rig.manager.rooms[1].tiles
+        tiles[12], tiles[14] = tiles[14], tiles[12]  # Night leaves its slot
+        rig.manager.publish_layout(1)
+        rig.panel.wait_for_log(r"TilesPage: Scene 105 not saved", since=log, timeout=30)
+    finally:
+        holder.join()
+    time.sleep(2)
+    assert rig.manager.save_scenes(since=mark) == []
+    assert not rig.nextion.terminal.faults
+
+
 def test_holding_a_scene_that_cannot_be_saved_does_nothing(awake):
     rig = awake
     go_to_tile_page(rig, 2)
@@ -323,3 +368,82 @@ def test_waking_from_the_screensaver_returns_to_the_first_page(awake):
     log = rig.panel.mark()
     rig.broker.publish("nspanel/%s/screen_cmd" % rig.mac, "1")
     rig.panel.wait_for_log(HOME, since=log, timeout=30)
+
+
+# ---- races between the touch task, the GUI task and the manager's events ----
+
+def test_two_quick_flicks_turn_two_pages(awake):
+    # The panel takes the commands one after the other, so the second finger goes down the moment the first is up,
+    # while the GUI task is still drawing the first swipe's page: each swipe keeps its own press.
+    rig = awake
+    settle(rig.nextion)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    swipe(rig, *LEFT, hold_ms=100)
+    swipe(rig, *LEFT, hold_ms=100)
+    rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=90)
+    settle(rig.nextion)
+    assert shown_pages(rig, log) == [0, 1]
+    assert rig.manager.tile_taps(since=mark) == []
+    assert not rig.nextion.terminal.faults
+
+
+def test_a_slider_drag_straight_after_a_tap_moves_the_slider_not_the_page(awake):
+    rig = awake
+    settle(rig.nextion)
+    log, mark = rig.panel.mark(), rig.manager.command_mark()
+    x0 = (US_MASTER_X0 + US_MASTER_X1) // 2 - 50
+    stall_gui(rig, 2500)  # The tap and the drag are both over before the GUI task has seen either
+    swipe(rig, *US_HOME_GAP, *US_HOME_GAP, hold_ms=20)  # A tap on nothing
+    swipe(rig, x0, US_MASTER_Y, x0 + 100, US_MASTER_Y)  # then the drag
+    cmd = rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark, timeout=30)
+    assert cmd.first_page_turn_on.brightness_slider_value > 50
+    time.sleep(3)
+    assert shown_pages(rig, log) == []
+
+
+def test_a_tap_straight_after_a_swipe_goes_to_the_tile_that_was_drawn_or_nowhere(awake):
+    # Slot 3 is the Office Sonos (media 101) on the first tile page and the Doorbell (button 101) on the second. The GUI
+    # task is parked, so the swipe's page is not drawn when the finger taps the slot: the finger was on the first
+    # page's tile. The tap may be dropped (the page changed under it); it must never act on the second page's tile.
+    rig = awake
+    go_to_tile_page(rig, 0)
+    mark, log = rig.manager.command_mark(), rig.panel.mark()
+    stall_gui(rig, 3000)
+    swipe(rig, 270, 115, 50, 115, hold_ms=100)
+    swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
+    rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)
+    time.sleep(5)
+    taps = rig.manager.tile_taps(since=mark)
+    assert [(t.kind, t.id) for t in taps if (t.kind, t.id) == (TileKind.BUTTON, 101)] == []
+    assert len(taps) <= 1
+    assert all((t.kind, t.id) == (TileKind.MEDIA_PLAYER, 101) for t in taps)
+    assert not rig.nextion.terminal.faults
+
+
+def test_tile_updates_racing_renders_end_on_the_latest_state(awake):
+    # Light state and room status in the same burst: each status makes a full render of the page, each tile state a
+    # single-tile redraw. Whatever order the GUI task gets them in, the tile ends on the last state sent.
+    rig = awake
+    go_to_tile_page(rig, 0)
+    box = tile_box(0)
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=True, brightness=70)
+    time.sleep(3)
+    settle(rig.nextion)
+    wanted = region(rig.nextion, box).copy()
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=False, brightness=0)
+    time.sleep(3)
+    settle(rig.nextion)
+    assert (region(rig.nextion, box) != wanted).any()
+
+    room = rig.manager.rooms[1]
+    for n in range(12):
+        room.num_ceiling_lights_on = n % 2  # Another status each time: a render
+        rig.manager.publish_room(1)
+        rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=(n % 2 == 0), brightness=(70 if n % 2 == 0 else 0))
+    room.num_ceiling_lights_on = 0
+    rig.manager.publish_room(1)
+    rig.manager.set_tile_state(1, TileKind.LIGHT, 101, state=True, brightness=70)  # The last word
+    time.sleep(5)
+    settle(rig.nextion)
+    assert (region(rig.nextion, box) == wanted).all()
+    assert not rig.nextion.terminal.faults

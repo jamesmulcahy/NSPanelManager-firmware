@@ -93,10 +93,11 @@ public:
   static std::shared_ptr<const RoomLayout> get_layout();
 
   /**
-   * @brief The layout and every tile's state as of one moment: states[i] belongs to layout->tiles[i].
-   * layout is nullptr (and states empty) when there is none. Any task.
+   * @brief The layout and the states of tile page `page`'s tiles as of one moment: states[i] belongs to
+   * layout->tiles[page * layout->tiles_per_page() + i]. Only that page's states are copied. layout is nullptr
+   * (and states empty) when there is none; states is empty when the page is past the layout's end. Any task.
    */
-  static void get_tiles(std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
+  static void get_tile_page(int page, std::shared_ptr<const RoomLayout> *layout, std::vector<RoomTileState> *states);
 
   /**
    * @brief The state of layout tile `index`; false if the room has no such tile (any more). Any task.
@@ -109,6 +110,17 @@ public:
    * room's layout arrives; count 0 when no tiles are shown. Any task.
    */
   static void set_visible_tiles(int first, int count);
+
+  /**
+   * @brief Hold again any tile topic whose subscription failed (the layout's, or a reconcile's, next chance). Any task.
+   */
+  static void retry_holds();
+
+  /**
+   * @brief Whether an event could not be posted (the queue stayed full) since the last call, and clears it: a page
+   * that missed it may be stale and should look at everything again. Any task.
+   */
+  static bool take_dropped_events() { return RoomManager::_events_dropped.exchange(false); }
 
   /**
    * @brief Navigate to the default room
@@ -247,7 +259,7 @@ private:
 
   // A new room is shown: forget the last room's layout and tile states, release its tile holds (they linger,
   // so coming back is quick) and start timing the new room's state. Any task.
-  static void _enter_room(uint32_t room_id);
+  static void _enter_room(uint32_t room_id); // Does not post ROOM_LAYOUT_UPDATED: go_to_room_id() does, once it has let go of _navigation_mutex
   // Hold the topics of `layout`'s tiles (the visible page's first), unless they are the ones already held.
   static void _hold_tiles(const std::shared_ptr<const RoomLayout> &layout);
   // The room's time from hold to last tile state, once, when the last one arrives: the line to log (after
@@ -284,7 +296,10 @@ private:
 
   // Vars:
   // The holds on the topics below. _subscriptions_mutex serialises replacing them, from any task.
+  static inline std::atomic<bool> _events_dropped = false;
   static inline std::mutex _subscriptions_mutex;
+  // Serialises go_to_room_id(), which changes the room id and the room's holds together. Taken before the others.
+  static inline std::mutex _navigation_mutex;
   static inline mqtt::Subscription _home_page_subscription;
   static inline mqtt::Subscription _all_rooms_subscription;
   static inline mqtt::Subscription _entities_page_subscription;

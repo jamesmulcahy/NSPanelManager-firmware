@@ -1,0 +1,43 @@
+name: Host tests
+
+# The firmware's plain C++ unit tests (firmware_espidf/test/host/*/build.sh): no ESP-IDF, no QEMU, a few
+# seconds each. lvgl_sim is left out: it draws every page and needs LVGL's sources, which only a pio build fetches.
+
+on:
+  push:
+    branches:
+      - "fork"
+    paths:
+      - "firmware_espidf/**"
+      - ".github/workflows/host-tests.yml"
+  pull_request:
+    paths:
+      - "firmware_espidf/**"
+      - ".github/workflows/host-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    name: host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run every host test
+        working-directory: firmware_espidf/test/host
+        run: |
+          failed=""
+          for script in */build.sh; do
+            name=$(dirname "$script")
+            [ "$name" = "lvgl_sim" ] && continue
+            echo "::group::$name"
+            if ! sh "$script"; then
+              failed="$failed $name"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi

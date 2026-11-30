@@ -32,6 +32,8 @@ static constexpr int64_t RESTART_INTERVAL_US = 10 * 1000 * 1000;
 // A swipe: at least this far, within this long.
 static constexpr Theme::Px SWIPE_PX{80}; // NSPanel pixels, as every length here (Theme::px())
 static constexpr int64_t SWIPE_MAX_US = 1000 * 1000;
+// How long a sideways swipe waits for the GUI task to have seen its press (it lags while it draws).
+static constexpr int64_t SWIPE_SEEN_WAIT_US = 500 * 1000;
 // A swipe-down that starts this near the top (the header bar is 8..52) opens the menu, from any page,
 // after EDGE_SWIPE_PX. Only from there: elsewhere a drag may be meant for what is under the finger
 // (a vertical slider on a landscape panel, a list).
@@ -135,7 +137,7 @@ void LvglUi::_start_terminal() {
 }
 
 void LvglUi::show(View view, void (*build)(lv_obj_t *parent, bool landscape), std::function<void()> apply) {
-  LvglRenderer::post([view, build, apply]() {
+  const bool posted = LvglRenderer::post([view, build, apply]() {
     if (LvglUi::_view != view) {
       bool landscape = LvglRenderer::landscape();
       build(Theme::page_root(LvglRenderer::pages_screen(), landscape), landscape);
@@ -146,6 +148,9 @@ void LvglUi::show(View view, void (*build)(lv_obj_t *parent, bool landscape), st
     LvglUi::_apply = apply;
     apply();
   });
+  if (!posted) {
+    RoomPages::note_dropped("a page draw"); // The page will be drawn again on the next event or minute
+  }
   LvglRenderer::activate(LvglRenderer::Screen::PAGES);
 }
 
@@ -206,9 +211,9 @@ bool LvglUi::suspend(uint32_t timeout_ms) {
 }
 
 void LvglUi::_pressed(lv_obj_t *target) {
-  // GUI task. First what the sideways swipe needs to know of the press.
-  LvglUi::_press_blocks_swipe = Ui::blocks_swipe(target);
-  LvglUi::_press_seen = true;
+  // GUI task. First what the sideways swipe needs to know of the press: this press's, by the number the terminal task
+  // gave it (the GUI task may be several presses behind it).
+  LvglUi::_press.seen(LvglRenderer::reading_tag, Ui::blocks_swipe(target));
   // The touch sound, unless the widget pressed raises its own sound when tapped (a scene), so
   // one tap never plays two. A press LVGL never sees (swallowed, screensaver) plays none, as before.
   if (LvglUi::touch_sound && !Ui::has_own_sound(target)) {
@@ -232,6 +237,8 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
     return LvglUi::_screensaver_touch(down, x, y);
   }
   static bool was_down = false;
+  // The press being tracked here, by the number it was given at its start.
+  static uint32_t seq = 0;
   // The press began over an open pop-up (the room list): a drag scrolls it, it is not a swipe.
   static bool in_popup = false;
   // The press has become a swipe-down: LVGL was told to drop it, the menu opens on the release.
@@ -244,18 +251,16 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
     in_popup = Ui::popup_open;
     swipe_down = false;
     side_swipe = 0;
-    LvglUi::_press_blocks_swipe = false;
-    LvglUi::_press_seen = false;
-    LvglUi::_press_seq++;
+    seq = LvglUi::_press.begin();
+    LvglRenderer::touch_tag = seq; // Every touch queued from here to its release carries it to the GUI task
     LvglUi::_press_x = x;
     LvglUi::_press_y = y;
     LvglUi::_press_us = now;
-    LvglUi::_swiping = false;
   }
   // A swipe: mostly one way, 80 px or more (LVGL's own gesture detection missed them on Office).
   const int dx = (int)x - LvglUi::_press_x, dy = (int)y - LvglUi::_press_y;
   if (was_down && (abs(dy) >= SWIPE_PX || abs(dx) >= SWIPE_PX)) {
-    LvglUi::_swiping = true;
+    LvglUi::_press.mark_swipe(seq);
   }
   // Decided while the finger is still down, from the moves (not the release's coordinates, which a
   // receiver may report as nonsense: 255,255 on Kitchen), so LVGL can drop the press before the
@@ -263,8 +268,8 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
   if (down && was_down && !swipe_down && !in_popup && now - LvglUi::_press_us < SWIPE_MAX_US && abs(dx) * 2 <= dy) {
     if (LvglUi::_press_y < EDGE_ZONE_PX && dy >= EDGE_SWIPE_PX) {
       swipe_down = true;
-      LvglUi::_swiping = true; // A light tile the swipe started on cancels (HomeView::is_swipe).
-      LvglRenderer::cancel_press = true;
+      LvglUi::_press.mark_swipe(seq); // A light tile the swipe started on cancels (HomeView::is_swipe).
+      LvglRenderer::cancel_presses.add(seq);
     }
   }
   // Sideways, on the room pages only (a slider, a list or the screensaver's cards keep their own drags). Decided from
@@ -273,11 +278,13 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
   // from the page by LvglUi::swiping(), and _side_swipe() checks before it turns the page.
   if (down && was_down && side_swipe == 0 && !swipe_down && !in_popup && now - LvglUi::_press_us < SWIPE_MAX_US &&
       abs(dx) >= SWIPE_PX && abs(dy) * 2 <= abs(dx) && RoomPages::showing()) {
-    if (!LvglUi::_press_seen || !LvglUi::_press_blocks_swipe) {
+    // This press's own record: a tap before it, or a press after it, says nothing of it.
+    const PressTracker::Turn turn = LvglUi::_press.turn(seq);
+    if (turn != PressTracker::Turn::NO) {
       side_swipe = dx < 0 ? 1 : -1;
-      LvglUi::_swiping = true;
-      if (LvglUi::_press_seen) {
-        LvglRenderer::cancel_press = true;
+      LvglUi::_press.mark_swipe(seq);
+      if (turn == PressTracker::Turn::YES) {
+        LvglRenderer::cancel_presses.add(seq);
       }
     }
   }
@@ -287,23 +294,44 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
   }
   if (!down && was_down && side_swipe != 0) {
     const int direction = side_swipe;
-    const uint32_t seq = LvglUi::_press_seq;
+    const uint32_t swiped_seq = seq;
     side_swipe = 0;
-    LvglUi::defer([direction, seq]() { LvglUi::_side_swipe(direction, seq); });
+    LvglUi::defer([direction, swiped_seq]() { LvglUi::_side_swipe(direction, swiped_seq); });
   }
   was_down = down;
   return false;
 }
 
+bool LvglUi::swiping() {
+  // The press LVGL is on: the one the click being sent belongs to.
+  return LvglUi::_press.swiped(LvglRenderer::reading_tag);
+}
+
 void LvglUi::_side_swipe(int direction, uint32_t seq) {
-  // LvglUi's task, so it may wait for the GUI task to have seen the press (it lags while it draws).
-  for (int waited_ms = 0; !LvglUi::_press_seen && waited_ms < 500 && LvglUi::_press_seq == seq; waited_ms += 10) {
-    vTaskDelay(pdMS_TO_TICKS(10));
+  // LvglUi's task. The GUI task lags while it draws, so it may not have seen the press yet: the swipe waits (bounded)
+  // in _swipes, and the task looks again between its other work rather than sleeping on its queue.
+  LvglUi::_swipes.push_back({direction, seq, esp_timer_get_time() + SWIPE_SEEN_WAIT_US});
+  LvglUi::_settle_swipes();
+}
+
+void LvglUi::_settle_swipes() {
+  // LvglUi's task, oldest swipe first.
+  const int64_t now = esp_timer_get_time();
+  for (size_t i = 0; i < LvglUi::_swipes.size();) {
+    const PendingSwipe swipe = LvglUi::_swipes[i];
+    const PressTracker::Turn turn = LvglUi::_press.turn(swipe.seq);
+    if (turn == PressTracker::Turn::WAIT && now < swipe.deadline_us) {
+      i++;
+      continue;
+    }
+    LvglUi::_swipes.erase(LvglUi::_swipes.begin() + i);
+    if (turn == PressTracker::Turn::YES) {
+      RoomPages::swipe(swipe.direction);
+    } else {
+      // The press started on a slider or something that scrolls, or LVGL never saw it.
+      ESP_LOGD(TAG, "Swipe of press %u dropped (%s).", (unsigned)swipe.seq, turn == PressTracker::Turn::NO ? "its own drag" : "not seen in time");
+    }
   }
-  if (LvglUi::_press_seq != seq || !LvglUi::_press_seen || LvglUi::_press_blocks_swipe) {
-    return; // A newer press began, LVGL never saw this one, or it started on a slider or something that scrolls
-  }
-  RoomPages::swipe(direction);
 }
 
 bool LvglUi::_screensaver_touch(bool down, uint16_t x, uint16_t y) {
@@ -392,9 +420,13 @@ void LvglUi::_task(void *param) {
   int64_t last_tick = 0;
   for (;;) {
     std::function<void()> *work = NULL;
-    if (xQueueReceive(LvglUi::_work, &work, pdMS_TO_TICKS(250)) == pdTRUE) {
+    // A swipe waiting for the GUI task is looked at again every 10 ms; otherwise the queue is waited on.
+    if (xQueueReceive(LvglUi::_work, &work, pdMS_TO_TICKS(LvglUi::_swipes.empty() ? 250 : 10)) == pdTRUE) {
       (*work)();
       delete work;
+    }
+    if (!LvglUi::_swipes.empty()) {
+      LvglUi::_settle_swipes();
     }
     int64_t now = esp_timer_get_time();
     if (now - last_tick >= TICK_US) {

@@ -19,6 +19,8 @@
 
 static const char *TAG = "OverviewPage";
 
+OverviewPage::Snapshot OverviewPage::_drawn;
+
 void OverviewPage::show() {
   esp_log_level_set(TAG, ConfigManager::log_level);
   esp_log_level_set("RoomPages", ConfigManager::log_level);
@@ -26,7 +28,12 @@ void OverviewPage::show() {
   std::shared_ptr<PageHandlers> handlers = InterfaceManager::begin_page(OverviewPage::unshow);
   if (LvglUi::active()) {
     OverviewView::on_action = [](OverviewView::Action action, int32_t value) {
-      LvglUi::defer([action, value]() { OverviewPage::_action((int)action, value); });
+      // GUI task: what the page shows now is what the user touched, whatever the room is by the time LvglUi's task gets to it.
+      Snapshot snapshot = OverviewPage::_drawn;
+      if (action == OverviewView::Action::SCENE_CHIP) {
+        snapshot.scene_id = value >= 0 && value < (int)OverviewPage::_drawn_chips.size() ? OverviewPage::_drawn_chips[value] : -1;
+      }
+      LvglUi::defer([action, value, snapshot]() { OverviewPage::_action((int)action, value, snapshot); });
     };
     OverviewView::is_swipe = []() { return LvglUi::swiping(); };
     OverviewView::on_overflow = [](int content_px, int body_px) {
@@ -57,6 +64,10 @@ void OverviewPage::unshow() {
 
 void OverviewPage::_handle_roommanager_event(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   // RoomManager's loop: only draw, or ask LvglUi's task, which may change the page.
+  if (RoomPages::take_resync()) {
+    RoomPages::request_reconcile(); // Something was dropped: look at everything, which covers this event too
+    return;
+  }
   switch (event_id) {
   case roommanager_event_t::HOME_PAGE_UPDATED:
   case roommanager_event_t::ROOM_LAYOUT_UPDATED:
@@ -96,20 +107,27 @@ void OverviewPage::render() {
     lights.groups[1].name = layout != nullptr && !layout->group_b_name.empty() ? LvglText::utf8(layout->group_b_name) : "Table";
     lights.groups[1].brightness = grouped ? status->group_b_dim_level : status->table_lights_dim_level;
   }
+  std::vector<int32_t> chips;
   if (layout != nullptr) {
     for (const RoomTile &tile : layout->tiles) {
       if (tile.kind == RoomTileKind::SCENE && (int)state.scene_chips.size() < OVERVIEW_MAX_SCENE_CHIPS) {
         state.scene_chips.push_back(LvglText::utf8(tile.name));
+        chips.push_back(tile.id);
       }
     }
   }
-  LvglUi::show(LvglUi::View::OVERVIEW, OverviewView::build, [state]() { OverviewView::show(state); });
+  const uint32_t room = RoomManager::get_current_room_id();
+  LvglUi::show(LvglUi::View::OVERVIEW, OverviewView::build, [state, layout, chips, room]() {
+    OverviewView::show(state);
+    OverviewPage::_drawn.room = room;
+    OverviewPage::_drawn.layout = layout;
+    OverviewPage::_drawn_chips = chips;
+  });
 }
 
-void OverviewPage::_send_lights_command(int affect, bool has_brightness, int32_t brightness, bool has_kelvin, int32_t kelvin) {
-  std::shared_ptr<NSPanelRoomStatus> status = RoomPages::status();
-  if (status == nullptr) {
-    ESP_LOGW(TAG, "No status for this room yet; not sending a light command.");
+void OverviewPage::_send_lights_command(uint32_t room, int affect, bool has_brightness, int32_t brightness, bool has_kelvin, int32_t kelvin) {
+  if (room != RoomManager::get_current_room_id()) {
+    ESP_LOGD(TAG, "Room %u is no longer the room: light command dropped.", (unsigned)room);
     return;
   }
   NSPanelMQTTManagerCommand__FirstPageTurnLightOn turn_light_on = NSPANEL_MQTTMANAGER_COMMAND__FIRST_PAGE_TURN_LIGHT_ON__INIT;
@@ -119,7 +137,7 @@ void OverviewPage::_send_lights_command(int affect, bool has_brightness, int32_t
   turn_light_on.kelvin_slider_value = has_kelvin ? kelvin : 0;
   turn_light_on.affect_lights = (NSPanelMQTTManagerCommand__AffectLightsOptions)affect;
   turn_light_on.global = false;
-  turn_light_on.selected_room = status->id;
+  turn_light_on.selected_room = room;
 
   NSPanelMQTTManagerCommand cmd = NSPANEL_MQTTMANAGER_COMMAND__INIT;
   cmd.command_data_case = NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_FIRST_PAGE_TURN_ON;
@@ -137,11 +155,11 @@ void OverviewPage::_send_lights_command(int affect, bool has_brightness, int32_t
   }
 }
 
-void OverviewPage::_toggle_lights() {
+void OverviewPage::_toggle_lights(uint32_t room) {
   std::shared_ptr<NSPanelRoomStatus> status = RoomPages::status();
   std::shared_ptr<NSPanelConfig> config;
-  if (status == nullptr || NSPM_ConfigManager::get_config(&config) != ESP_OK || !config) {
-    return;
+  if (status == nullptr || (uint32_t)status->id != room || NSPM_ConfigManager::get_config(&config) != ESP_OK || !config) {
+    return; // No status of the room that was touched (yet)
   }
   const bool grouped = status->num_lights > 0 || status->num_group_a_lights > 0 || status->num_group_b_lights > 0;
   const bool on = (grouped ? status->num_lights_on : status->num_ceiling_lights_on + status->num_table_lights_on) > 0;
@@ -149,16 +167,23 @@ void OverviewPage::_toggle_lights() {
   if (!on) {
     brightness = OverviewPage::_last_brightness > 0 ? OverviewPage::_last_brightness.load() : config->default_light_brightess;
   }
-  OverviewPage::_send_lights_command(NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL, true, brightness, false, 0);
+  OverviewPage::_send_lights_command(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL, true, brightness, false, 0);
 }
 
-void OverviewPage::_action(int action, int32_t value) {
+void OverviewPage::_action(int action, int32_t value, const Snapshot &snapshot) {
   if (!InterfaceManager::is_current_page(OverviewPage::unshow)) {
     return; // Left the page before the action got here.
   }
+  const uint32_t room = snapshot.room;
+  const bool touches_room = action != (int)OverviewView::Action::PREV_ROOM && action != (int)OverviewView::Action::NEXT_ROOM &&
+                            action != (int)OverviewView::Action::SELECT_ROOM && action != (int)OverviewView::Action::MENU;
+  if (touches_room && room != RoomManager::get_current_room_id()) {
+    ESP_LOGD(TAG, "Action %d was for room %u, which is no longer the room: dropped.", action, (unsigned)room);
+    return;
+  }
   switch ((OverviewView::Action)action) {
   case OverviewView::Action::LIGHTS_TOGGLE:
-    OverviewPage::_toggle_lights();
+    OverviewPage::_toggle_lights(room);
     break;
   case OverviewView::Action::BRIGHTNESS:
   case OverviewView::Action::GROUP_A_BRIGHTNESS:
@@ -176,29 +201,24 @@ void OverviewPage::_action(int action, int32_t value) {
                        : (OverviewView::Action)action == OverviewView::Action::GROUP_A_BRIGHTNESS
                            ? NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__CEILING_LIGHTS  // Group A
                            : NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__TABLE_LIGHTS;   // Group B
-    OverviewPage::_send_lights_command(affect, true, brightness, false, 0);
+    OverviewPage::_send_lights_command(room, affect, true, brightness, false, 0);
     break;
   }
   case OverviewView::Action::COLOR_TEMPERATURE:
-    OverviewPage::_send_lights_command(NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL, false, 0, true, value);
+    OverviewPage::_send_lights_command(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL, false, 0, true, value);
     break;
   case OverviewView::Action::SCENE_CHIP: {
-    // The chips are the first scenes of the layout, in its order.
+    // The scene the chip stood for when it was touched; gone if the layout was republished since without it.
     std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
-    int chip = 0;
-    for (size_t i = 0; layout != nullptr && i < layout->tiles.size(); i++) {
-      if (layout->tiles[i].kind != RoomTileKind::SCENE) {
-        continue;
-      }
-      if (chip++ == value) {
-        // The chips raise their own sound (the touch sound is not played for them): the scene's, or the plain one if none is set.
-        if (!BuzzerManager::raise_event(buzzer_event_t::SCENE_ACTIVATED) && LvglUi::touch_sound) {
-          BuzzerManager::raise_event(buzzer_event_t::TOUCH);
-        }
-        RoomPages::send_tile_tap((int)RoomTileKind::SCENE, layout->tiles[i].id);
-        break;
-      }
+    if (snapshot.scene_id < 0 || layout != snapshot.layout) {
+      ESP_LOGD(TAG, "Scene chip %d was redrawn since it was touched: dropped.", (int)value);
+      break;
     }
+    // The chips raise their own sound (the touch sound is not played for them): the scene's, or the plain one if none is set.
+    if (!BuzzerManager::raise_event(buzzer_event_t::SCENE_ACTIVATED) && LvglUi::touch_sound) {
+      BuzzerManager::raise_event(buzzer_event_t::TOUCH);
+    }
+    RoomPages::send_tile_tap((int)RoomTileKind::SCENE, snapshot.scene_id);
     break;
   }
   case OverviewView::Action::PREV_ROOM:

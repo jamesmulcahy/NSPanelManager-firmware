@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <esp_event.h>
 #include <memory>
+#include <mutex>
 #include <protobuf_nspanel.pb-c.h>
 #include <string>
 
@@ -20,7 +21,11 @@ struct RoomChromeState; // LvglRenderer/RoomChrome.hpp
  *
  * Threads: show_*(), swipe(), reconcile() and the room switching functions run on LvglUi's task, the page
  * transition task or the default event loop (they call begin_page(), which never blocks); never on the
- * RoomManager loop, which asks for them with request_reconcile(). The page and room it is on are atomics.
+ * RoomManager loop, which asks for them with request_reconcile(). The page and room it is on are atomics, and
+ * every navigation (a show_*(), the pages' show() it ends in, swipe(), reconcile(), the room switches) runs
+ * under one mutex, so two tasks never interleave the page state with begin_page(). The page transition task
+ * could not defer show_home() to LvglUi's task instead: the requests it handles after it (the screensaver, an
+ * entity page) would then be shown first and replaced by the deferred home.
  */
 class RoomPages {
 public:
@@ -74,6 +79,25 @@ public:
   static void request_reconcile();
 
   /**
+   * A draw or an event was dropped (a full queue): the screen may be stale. The next RoomManager event or the
+   * minute tick turns it into a full reconcile. Logs once at WARN until that happens. Any task.
+   */
+  static void note_dropped(const char *what);
+
+  /**
+   * Whether something was dropped since the last call (this or RoomManager's events), and clears it. Any task.
+   */
+  static bool take_resync();
+
+  /**
+   * The lock every navigation runs under. A page shown by another task (the screensaver, an entity page, from the
+   * page-transition task or the display's sleep and wake events) takes it around its begin_page(): a swipe or reconcile
+   * that decided "a room page is showing" a moment ago then cannot replace it. Nothing under the lock waits for
+   * those tasks (begin_page() never blocks), so they may wait for it.
+   */
+  static std::unique_lock<std::recursive_mutex> navigation_lock() { return std::unique_lock<std::recursive_mutex>(RoomPages::_navigation_mutex); }
+
+  /**
    * LvglUi's task: make the page that is up match the sequence (the layout arrived, the lights went, the room
    * changed under the page), then draw it.
    */
@@ -123,9 +147,13 @@ private:
   static void _show_current();
   static void _after_room_change();
 
+  // Held by every navigation, from the page state it reads to the begin_page() it ends in. Recursive: show_home()
+  // is called from the room switches, and shows through _show_current().
+  static inline std::recursive_mutex _navigation_mutex;
   static inline std::atomic<bool> _on_overview = true;
   static inline std::atomic<int> _tile_page = 0;
   static inline std::atomic<uint32_t> _page_room = 0; // The room _on_overview and _tile_page are of
   static inline std::atomic<bool> _reconcile_pending = false;
+  static inline std::atomic<bool> _resync = false;
   static inline std::atomic<int32_t> _last_default_room = -1;
 };

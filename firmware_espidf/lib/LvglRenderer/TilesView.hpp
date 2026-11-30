@@ -35,7 +35,7 @@ public:
   enum class Action {
     TILE,       // value: index on this page. Tap: the primary action
     TILE_LONG,  // value: index. Hold: the detail page, or a saveable scene's save
-    TILE_RELEASED, // value: index. Follows every press of a tile, held or not (a scene save stops when let go)
+    TILE_RELEASED, // value: index. Follows every press of a tile, held or not, and a press that was lost to a swipe (a scene save stops when let go)
     SELECT_ROOM, PREV_ROOM, NEXT_ROOM, MENU,
     ROOM_PICKER, // The room list opened (value 0): the host may keep swipes from the page meanwhile
   };

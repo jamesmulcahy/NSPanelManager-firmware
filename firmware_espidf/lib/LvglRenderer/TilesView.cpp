@@ -59,6 +59,7 @@ void TilesView::build(lv_obj_t *parent, bool landscape) {
     lv_obj_add_event_cb(tile, _tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
     lv_obj_add_event_cb(tile, _tile_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
     lv_obj_add_event_cb(tile, _tile_released, LV_EVENT_RELEASED, (void *)(intptr_t)i);
+    lv_obj_add_event_cb(tile, _tile_released, LV_EVENT_PRESS_LOST, (void *)(intptr_t)i); // A hold that became a swipe ends too
     // The save bar, as EntitiesView's: across the tile's foot, over its content, taking no part in its layout.
     lv_obj_t *bar = lv_bar_create(tile);
     _save[i] = bar;

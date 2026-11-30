@@ -381,13 +381,18 @@ void InterfaceManager::_task_page_transitions(void *param) {
         break;
       }
 
-      case PageRequest::SCREENSAVER:
+      case PageRequest::SCREENSAVER: {
+        // Under the rooms' navigation lock: a swipe that saw a room page showing must not replace the screensaver.
+        auto navigating = RoomPages::navigation_lock();
         ScreensaverPage::show();
         break;
+      }
 
-      case PageRequest::ENTITY_PAGE:
+      case PageRequest::ENTITY_PAGE: {
+        auto navigating = RoomPages::navigation_lock();
         InterfaceManager::_show_requested_entity_page();
         break;
+      }
 
       case PageRequest::TIMER_ALARM: {
         std::shared_ptr<NSPanelConfig> config;
@@ -463,6 +468,7 @@ void InterfaceManager::_nextion_event_handler(void *arg, esp_event_base_t event_
       ESP_LOGD("InterfaceManager", "Got sleep event while the timer alarm is showing; the screensaver stays away.");
     } else if (!InterfaceManager::_screensaver_blocked.get()) {
       ESP_LOGD("InterfaceManager", "Got sleep event from InterfaceManager and screensaver is not blocked. Will switch to screensaver page.");
+      auto navigating = RoomPages::navigation_lock(); // As in the page-transition task
       ScreensaverPage::show();
     }
     if (!InterfaceManager::_alarm_blocks_screensaver) { // The screen stays on for the alarm
