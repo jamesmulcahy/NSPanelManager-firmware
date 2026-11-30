@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from nspm_qemu.fake_manager import Room, TileKind, button_tile, switch_tile
+from nspm_qemu.fake_manager import Room, TileKind, button_tile, media_tile, switch_tile
 from nspm_qemu.proto import nspanel as pb
 from shared_behaviour import (HOME, SCREENSAVER, TILE_PAGE, US_HEADER_NEXT, US_HOME_GAP, US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, awake,  # noqa: F401
                               lvgl_only, lvgl_us_only, region, settle, swipe, tile_box, tile_xy, wait_until_quiet)
@@ -464,3 +464,58 @@ def test_tile_updates_racing_renders_end_on_the_latest_state(awake):
     settle(rig.nextion)
     assert (region(rig.nextion, box) == wanted).all()
     assert not rig.nextion.terminal.faults
+
+
+# ---- physical buttons -------------------------------------------------------------------------------------------
+
+BUTTON_OPENS = r"ButtonManager: Button 2 opens the entity page for (\S+)"
+
+
+def configure_button2(rig, topic):
+    config = pb.NSPanelConfig()
+    config.CopyFrom(rig.manager.config)
+    config.button2_mode = pb.NSPanelConfig.OPEN_ENTITY_PAGE
+    config.button2_entity_page_topic = topic
+    rig.manager.publish_config(config)
+    time.sleep(3)
+
+
+def media_topic(rig):
+    return rig.manager.rooms[1].tiles[next(i for i, t in enumerate(rig.manager.rooms[1].tiles) if t.kind == TileKind.MEDIA_PLAYER)].topic(rig.manager.base)
+
+
+def press_button(rig, button):
+    rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps({"command": "button_press", "button": button}))
+
+
+def assert_button_opens_the_media_page(rig, player=r"101 'Office Sonos'"):
+    log = rig.panel.mark()
+    press_button(rig, 2)
+    rig.panel.wait_for_log(BUTTON_OPENS, since=log, timeout=30)
+    rig.panel.wait_for_log(r"MediaPlayerPage: Media player " + player, since=log, timeout=30)
+
+
+@pytest.mark.parametrize("start", ["overview", "tiles"])
+def test_button_2_opens_its_entity_page_from_the_room_pages(awake, start):
+    rig = awake
+    configure_button2(rig, media_topic(rig))
+    if start == "tiles":
+        go_to_tile_page(rig, 0)
+    settle(rig.nextion)
+    assert_button_opens_the_media_page(rig)
+
+
+def test_button_2_opens_its_entity_page_from_the_screensaver(booted):
+    rig = booted
+    configure_button2(rig, media_topic(rig))
+    rig.panel.wait_for_log(SCREENSAVER, timeout=60)
+    assert_button_opens_the_media_page(rig)
+
+
+def test_button_2_opens_the_page_of_a_player_that_is_not_in_the_room(awake):
+    rig = awake
+    other = media_tile(31, "Oliver Sonos", "PAUSED")
+    rig.manager.publish_tile(1, other)
+    configure_button2(rig, other.topic(rig.manager.base))
+    settle(rig.nextion)
+    assert_button_opens_the_media_page(rig, r"31 'Oliver Sonos'")

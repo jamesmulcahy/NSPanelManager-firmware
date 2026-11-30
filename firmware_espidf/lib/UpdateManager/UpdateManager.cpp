@@ -1,4 +1,5 @@
 #include <PanelRestart.hpp>
+#include <ButtonManager.hpp>
 #include <ConfigManager.hpp>
 #include <algorithm>
 #include <InterfaceManager.hpp>
@@ -648,6 +649,9 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       if (LvglRenderer::is_active() && !LvglRenderer::post([ms]() { vTaskDelay(pdMS_TO_TICKS(ms)); })) {
         ESP_LOGW("UpdateManager", "lvgl_stall dropped: the GUI task's queue is full.");
       }
+    } else if (command_string.compare("button_press") == 0) {
+      // {"command": "button_press", "button": 1|2}: the press of that physical button (QEMU builds only: the rig has none).
+      ButtonManager::press_for_test(json.contains("button") && json["button"].is_number_integer() ? (uint8_t)json["button"].get<int>() : 0);
 #endif
 #if defined(BOARD_CUSTOM)
     } else if (command_string.compare("voice_record") == 0) {

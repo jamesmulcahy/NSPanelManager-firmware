@@ -20,6 +20,17 @@ public:
 
   static void init_mqtt();
 
+#if defined(NSPM_QEMU)
+  /** QEMU builds only: the press of physical button 1 or 2, as the button handler gets it (the rig has no buttons). */
+  static void press_for_test(uint8_t button) {
+    if (button == 1) {
+      ButtonManager::_button1_press();
+    } else if (button == 2) {
+      ButtonManager::_button2_press();
+    }
+  }
+#endif
+
 private:
   /**
    * Handle key down event. This is only used for "Follow mode".
