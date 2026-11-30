@@ -7,5 +7,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 lib="$here/../../../lib"
 build="${TMPDIR:-/tmp}/nspm-press-tracker"
 mkdir -p "$build"
-c++ -std=c++20 -Wall -Wextra -Werror -I"$lib/LvglUi" "$here/press_tracker_test.cpp" -o "$build/press_tracker_test"
+c++ -std=c++20 -Wall -Wextra -Werror -I"$lib/LvglUi" -I"$lib/LvglRenderer" "$here/press_tracker_test.cpp" -o "$build/press_tracker_test"
 "$build/press_tracker_test"

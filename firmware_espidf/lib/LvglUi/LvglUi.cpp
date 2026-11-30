@@ -269,7 +269,7 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
     if (LvglUi::_press_y < EDGE_ZONE_PX && dy >= EDGE_SWIPE_PX) {
       swipe_down = true;
       LvglUi::_press.mark_swipe(seq); // A light tile the swipe started on cancels (HomeView::is_swipe).
-      LvglRenderer::cancel_press_tag = seq;
+      LvglRenderer::cancel_presses.add(seq);
     }
   }
   // Sideways, on the room pages only (a slider, a list or the screensaver's cards keep their own drags). Decided from
@@ -284,7 +284,7 @@ bool LvglUi::_touch(bool down, uint16_t x, uint16_t y) {
       side_swipe = dx < 0 ? 1 : -1;
       LvglUi::_press.mark_swipe(seq);
       if (turn == PressTracker::Turn::YES) {
-        LvglRenderer::cancel_press_tag = seq;
+        LvglRenderer::cancel_presses.add(seq);
       }
     }
   }

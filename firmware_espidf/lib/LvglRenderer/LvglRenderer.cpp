@@ -504,17 +504,8 @@ void LvglRenderer::_read_pointer(lv_indev_t *indev, lv_indev_data_t *data) {
     // Read again at once if more edges are waiting, so none is merged into the next.
     data->continue_reading = uxQueueMessagesWaiting(LvglRenderer::_touches) > 0;
   }
-  const uint32_t cancel = LvglRenderer::cancel_press_tag;
-  uint32_t expected = cancel; // Cleared only if still the one read: a newer press may have asked since
-  if (cancel != 0) {
-    const uint32_t reading = LvglRenderer::reading_tag;
-    if (cancel == reading && LvglRenderer::_pressed) {
-      LvglRenderer::cancel_press_tag.compare_exchange_strong(expected, 0);
-      lv_indev_wait_release(indev); // PRESS_LOST to the widget; no CLICKED or RELEASED for it
-    } else if ((int32_t)(cancel - reading) <= 0) {
-      // Its press is over (or LVGL is past it): a cancel must not land on the press after it.
-      LvglRenderer::cancel_press_tag.compare_exchange_strong(expected, 0);
-    } // else LVGL has not reached the press yet
+  if (LvglRenderer::cancel_presses.take(LvglRenderer::reading_tag, LvglRenderer::_pressed)) {
+    lv_indev_wait_release(indev); // PRESS_LOST to the widget; no CLICKED or RELEASED for it
   }
   data->point = LvglRenderer::_point;
   data->state = LvglRenderer::_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;

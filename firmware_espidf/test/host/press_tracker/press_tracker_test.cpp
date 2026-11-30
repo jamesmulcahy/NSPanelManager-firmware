@@ -1,6 +1,7 @@
 // The touch bookkeeping LvglUi keeps per press (lib/LvglUi/PressTracker.hpp), replayed in the orders where a flag for
 // "the press going on" went wrong while the GUI task lagged. Plain C++: test/host/press_tracker/build.sh runs it.
 
+#include "CancelRing.hpp"
 #include "PressTracker.hpp"
 
 #include <cstdio>
@@ -83,12 +84,44 @@ static void old_records_age_out_without_confusing_new_presses() {
   CHECK(press.turn(last) == Turn::WAIT);
 }
 
+// Two swipes ask for their presses to be dropped before the GUI task has reached either: the second request must not
+// overwrite the first's.
+static void a_second_cancel_does_not_overwrite_the_first() {
+  CancelRing ring;
+  ring.add(5);
+  ring.add(6);
+  CHECK(ring.pending(5) && ring.pending(6));
+  CHECK(!ring.take(4, true)); // LVGL has not reached either press
+  CHECK(ring.pending(5) && ring.pending(6));
+  CHECK(ring.take(5, true)); // Press 5 lands: dropped
+  CHECK(!ring.pending(5) && ring.pending(6));
+  CHECK(!ring.take(5, true)); // Still down, already dropped
+  CHECK(!ring.take(6, false)); // Press 6 released before LVGL saw it down: lapses
+  CHECK(!ring.pending(6));
+  ring.add(7);
+  CHECK(!ring.take(8, true)); // LVGL is past press 7: a cancel never lands on the press after it
+  CHECK(!ring.pending(7));
+}
+
+static void the_ring_forgets_the_oldest_when_full() {
+  CancelRing ring;
+  for (uint32_t tag = 10; tag < 10 + CancelRing::SIZE + 1; tag++) {
+    ring.add(tag);
+  }
+  CHECK(!ring.pending(10));
+  CHECK(ring.pending(11) && ring.pending(10 + CancelRing::SIZE));
+  ring.add(0); // None
+  CHECK(ring.pending(11));
+}
+
 int main() {
   two_quick_flicks_each_keep_their_own_swipe();
   a_tap_does_not_vouch_for_the_drag_after_it();
   a_press_the_gui_task_never_saw_is_dropped_once_it_has_gone_past();
   a_tap_is_not_a_swipe();
   old_records_age_out_without_confusing_new_presses();
+  a_second_cancel_does_not_overwrite_the_first();
+  the_ring_forgets_the_oldest_when_full();
   if (failures != 0) {
     std::printf("%d failure(s)\n", failures);
     return 1;
