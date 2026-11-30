@@ -12,7 +12,7 @@ import pytest
 
 from nspm_qemu.fake_manager import Room, TileKind, button_tile, switch_tile
 from nspm_qemu.proto import nspanel as pb
-from shared_behaviour import (HOME, TILE_PAGE, US_HEADER_NEXT, US_HOME_GAP, US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, awake,  # noqa: F401
+from shared_behaviour import (HOME, SCREENSAVER, TILE_PAGE, US_HEADER_NEXT, US_HOME_GAP, US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, awake,  # noqa: F401
                               lvgl_only, lvgl_us_only, region, settle, swipe, tile_box, tile_xy, wait_until_quiet)
 
 Cmd = pb.NSPanelMQTTManagerCommand
@@ -134,7 +134,7 @@ def test_density_sets_the_number_of_tile_pages(awake, density, pages):
     assert shown_pages(rig, mark) == list(range(pages))
 
 
-@pytest.mark.parametrize("slot,kind,tile_id", [(0, TileKind.LIGHT, 101), (3, TileKind.MEDIA_PLAYER, 101), (4, TileKind.COVER, 101)])
+@pytest.mark.parametrize("slot,kind,tile_id", [(0, TileKind.LIGHT, 101)])
 def test_a_tile_tap_sends_the_tile_tap(awake, slot, kind, tile_id):
     go_to_tile_page(awake, 0)
     mark = awake.manager.command_mark()
@@ -142,6 +142,16 @@ def test_a_tile_tap_sends_the_tile_tap(awake, slot, kind, tile_id):
     tap = awake.manager.wait_for_tile_tap(since=mark)
     assert (tap.kind, tap.id) == (kind, tile_id)
     assert len(awake.manager.tile_taps(since=mark)) == 1
+
+
+@pytest.mark.parametrize("slot,opened", [(3, r"MediaPlayerPage: Media player 101 'Office Sonos'"), (4, r"EntityPage: Updating displayed value")])
+def test_a_media_or_cover_tile_tap_opens_its_page_and_sends_nothing(awake, slot, opened):
+    go_to_tile_page(awake, 0)
+    mark, log = awake.manager.command_mark(), awake.panel.mark()
+    awake.nextion.tap_screen(*tile_xy(slot))
+    awake.panel.wait_for_log(opened, since=log, timeout=30)
+    settle(awake.nextion)
+    assert awake.manager.tile_taps(since=mark) == []
 
 
 def test_scene_and_button_tiles_send_their_taps(awake):
