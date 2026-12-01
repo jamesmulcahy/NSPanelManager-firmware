@@ -12,11 +12,10 @@
 #include <esp_log.h>
 #include <nspm_icons.h>
 
-// The dropdown page's items (MenuView; the simulator's mock in test/host/lvgl_sim/Pages.cpp): "Look",
-// "Clean screen" and "Timers" do something, the rest are the HMI's placeholders.
-static constexpr int LOOK_ITEM = 3;
-static constexpr int CLEAN_SCREEN_ITEM = 4;
-static constexpr int TIMERS_ITEM = 5;
+// The dropdown page's items (MenuView; the simulator's mock in test/host/lvgl_sim/Pages.cpp).
+static constexpr int LOOK_ITEM = 0;
+static constexpr int CLEAN_SCREEN_ITEM = 1;
+static constexpr int TIMERS_ITEM = 2;
 
 void MenuPage::show() {
   if (!LvglUi::active()) {
@@ -44,9 +43,6 @@ void MenuPage::show() {
 
 void MenuPage::_render() {
   MenuState state;
-  state.items[0] = {NSPM_ICON_SHIELD_HOME, "ON", "Coming soon...", true};
-  state.items[1] = {NSPM_ICON_WEATHER_NIGHT, "ON", "Coming soon...", true};
-  state.items[2] = {NSPM_ICON_SHIELD_OFF, "Disarmed", "Coming soon...", false};
   state.items[LOOK_ITEM] = {NSPM_ICON_PALETTE, "Look", "", false};
   state.items[CLEAN_SCREEN_ITEM] = {NSPM_ICON_SPRAY_BOTTLE, "Clean screen", "", false};
   // With timers running, the next one's time left, and the tile on.

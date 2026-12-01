@@ -4,8 +4,7 @@
 
 // LVGL replacements for the HMI's own pages, which no firmware page drives today:
 //
-// - MenuView: the `dropdown` page (swipe down on the home page): alarm, night mode, clean screen,
-//   reboot, most of them "Coming soon...".
+// - MenuView: the `dropdown` page (swipe down on the home page): look, clean screen, timers.
 // - CleanScreenView: `cleanscreen`: touch is ignored for a while so the glass can be wiped; a
 //   touch restarts the countdown, which returns to the home page when it runs out.
 // - DialogView: a confirmation over any page (there is no Nextion equivalent; e.g. "Reboot?").
@@ -15,14 +14,14 @@
 
 struct MenuItem {
   const char *icon = NULL; // NULL: an empty slot
-  std::string label;       // "Night mode", "ON", "Disarmed"
-  std::string note;        // "Coming soon...", shown above in red
+  std::string label;       // "Look", "Timers"
+  std::string note;        // Shown above the icon, in red unless note_neutral
   bool on = false;
   bool note_neutral = false; // The note is not a warning: text colour, not red (a live countdown)
 };
 
 struct MenuState {
-  static constexpr int ITEMS = 6;
+  static constexpr int ITEMS = 3;
   std::string title = "Panel";
   MenuItem items[ITEMS];
 };

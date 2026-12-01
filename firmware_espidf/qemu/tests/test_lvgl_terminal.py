@@ -309,7 +309,7 @@ def test_screenshot_rejects_an_unknown_format(booted):
 # ---- The look picker (docs/LVGL.md, "The look") ------------------------------------------------
 
 # On the US screen (test/host/lvgl_sim: us-17-menu, us-19-look).
-US_MENU_LOOK = (238, 267)
+US_MENU_LOOK = (82, 125)
 US_LOOKS = {"ocean": (82, 107), "dusk": (238, 107), "aurora": (82, 213), "peaks": (238, 213),
             "vesuvius": (82, 318), "parthenon": (238, 318), "dark": (82, 424), "grey": (238, 424)}
 
