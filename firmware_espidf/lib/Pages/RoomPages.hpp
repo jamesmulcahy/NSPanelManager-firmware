@@ -122,6 +122,16 @@ public:
   static void fill_chrome(RoomChromeState &chrome, int page_index, int page_count);
 
   /**
+   * The header's hold-to-talk button (boards with microphones only; a no-op elsewhere). init_mic() is for a page's
+   * show() when LvglUi is active: it hooks the button to VoiceRecorder (the actions then run on LvglUi's task, one
+   * after another, so a press's start() is finished before its release is looked at). cancel_mic() is for a page's
+   * unshow(): a hold still on the button when the page is left (or the screen turns off) would never see its
+   * release, so it is cancelled. Any task.
+   */
+  static void init_mic();
+  static void cancel_mic();
+
+  /**
    * A tap on a tile or a scene chip: TileTap{kind, id} to the manager (kind is NSPanelRoomLayout.Tile.Kind).
    */
   static void send_tile_tap(int kind, int32_t id);

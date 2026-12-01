@@ -69,11 +69,15 @@ static lv_obj_t *nav_button(lv_obj_t *parent, const char *glyph, lv_event_cb_t c
 
 lv_obj_t *RoomChrome::build(lv_obj_t *parent, bool landscape) {
   _catcher = NULL;
+  _landscape = landscape;
+  _mic = _mic_icon = _mic_meter = _toast = _toast_icon = _toast_text = NULL; // The old screen's, if any, went with it
+  _mic_timer = _toast_timer = NULL;
   _options.clear();
   Ui::popup_open = false;
 
   // Header: ‹ room ›, then the temperature, the clock and the menu.
   lv_obj_t *bar = Theme::card(parent);
+  _bar = bar;
   lv_obj_set_size(bar, lv_pct(100), Theme::px(44));
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -196,7 +200,157 @@ void RoomChrome::_show_dots(int index, int count) {
   }
 }
 
+// The hold-to-talk button, between the clock and the menu: the end of the header is where a thumb rests, it
+// leaves the room arrows where they were, and the room name (which dots off when short of room) gives up
+// the width. Built at the arrows' size, once, the first time the state has a mic.
+void RoomChrome::_build_mic(bool landscape) {
+  lv_obj_t *button = Ui::icon_button(_bar, NSPM_ICON_MICROPHONE, 24);
+  lv_obj_set_size(button, Theme::px(landscape ? 40 : 36), Theme::px(40));
+  Ui::reach_screen_edges(button, Theme::px(24), Theme::px(4)); // As the arrows: neighbours keep their touches
+  lv_obj_move_to_index(button, lv_obj_get_index(_menu)); // Before the menu
+  _mic = button;
+  _mic_icon = lv_obj_get_child(button, 0);
+  // The meter: a fill behind the icon, rising with the level. Floating, so it takes no part in the layout.
+  lv_obj_t *meter = lv_bar_create(button);
+  lv_obj_remove_style_all(meter);
+  lv_obj_add_flag(meter, (lv_obj_flag_t)(LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_FLOATING));
+  lv_obj_remove_flag(meter, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_size(meter, lv_pct(100), lv_pct(100));
+  lv_obj_set_pos(meter, 0, 0);
+  lv_bar_set_range(meter, 0, 100);
+  lv_obj_set_style_radius(meter, Theme::RADIUS_INSET, LV_PART_MAIN);
+  lv_obj_set_style_radius(meter, Theme::RADIUS_INSET, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(meter, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(meter, LV_OPA_50, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(meter, Theme::danger(), LV_PART_INDICATOR);
+  lv_obj_set_style_anim_duration(meter, 0, 0);
+  lv_obj_move_to_index(meter, 0); // Behind the icon
+  lv_obj_add_flag(meter, LV_OBJ_FLAG_HIDDEN);
+  _mic_meter = meter;
+  lv_obj_add_event_cb(button, _mic_deleted, LV_EVENT_DELETE, NULL);
+  for (lv_event_code_t code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
+    lv_obj_add_event_cb(button, _mic_event, code, this);
+  }
+}
+
+// Pressed: DOWN. Released: UP, unless the press became a swipe (CANCEL); a press lost to a swipe is one too.
+void RoomChrome::_mic_event(lv_event_t *event) {
+  RoomChrome *chrome = (RoomChrome *)lv_event_get_user_data(event);
+  if (on_mic == nullptr) {
+    return;
+  }
+  switch (lv_event_get_code(event)) {
+  case LV_EVENT_PRESSED:
+    on_mic(MicAction::DOWN);
+    break;
+  case LV_EVENT_PRESS_LOST:
+    on_mic(MicAction::CANCEL);
+    break;
+  default:
+    on_mic(swiped(chrome->is_swipe) ? MicAction::CANCEL : MicAction::UP);
+    break;
+  }
+}
+
+void RoomChrome::_mic_deleted(lv_event_t *) {
+  if (_mic_timer != NULL) {
+    lv_timer_delete(_mic_timer);
+    _mic_timer = NULL;
+  }
+  if (_toast_timer != NULL) {
+    lv_timer_delete(_toast_timer);
+    _toast_timer = NULL;
+  }
+  if (_toast != NULL) {
+    lv_obj_delete(_toast); // A sibling of the header: it may still be there
+    _toast = NULL;
+  }
+  _mic = _mic_icon = _mic_meter = NULL;
+}
+
+void RoomChrome::show_mic_level(int level) {
+  if (_mic_meter != NULL) {
+    _mic_shown = level < 0 ? 0 : level > 100 ? 100 : level;
+    Ui::set_bar(_mic_meter, _mic_shown);
+  }
+}
+
+void RoomChrome::_mic_poll(lv_timer_t *) {
+  if (mic_holding != nullptr && _mic != NULL && lv_obj_has_state(_mic, LV_STATE_PRESSED)) {
+    mic_holding();
+  }
+  int level = mic_level != nullptr ? mic_level() : 0;
+  int fall = _mic_shown - 6;
+  show_mic_level(level > fall ? level : fall);
+}
+
+void RoomChrome::show_mic_recording(bool recording) {
+  if (_mic == NULL) {
+    return;
+  }
+  Ui::set_visible(_mic_meter, recording);
+  Ui::set_text_color(_mic_icon, recording ? Theme::danger() : Theme::text());
+  show_mic_level(0);
+  if (recording && _mic_timer == NULL) {
+    _mic_timer = lv_timer_create(_mic_poll, 50, NULL);
+  } else if (!recording && _mic_timer != NULL) {
+    lv_timer_delete(_mic_timer);
+    _mic_timer = NULL;
+  }
+}
+
+void RoomChrome::show_toast(const std::string &text, Toast kind) {
+  if (_mic == NULL) {
+    return;
+  }
+  lv_obj_t *bar = lv_obj_get_parent(_mic);
+  lv_obj_t *page = lv_obj_get_parent(bar);
+  if (_toast == NULL) {
+    lv_obj_t *toast = Theme::card(page);
+    _toast = toast;
+    lv_obj_add_flag(toast, (lv_obj_flag_t)(LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_FLOATING));
+    lv_obj_remove_flag(toast, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(toast, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(toast, Theme::SPACE_XL, 0);
+    lv_obj_set_style_pad_ver(toast, Theme::SPACE_M, 0);
+    lv_obj_set_style_pad_gap(toast, Theme::SPACE_M, 0);
+    // Opaque and a step brighter than the cards, so it reads over whatever is under it.
+    lv_obj_set_style_bg_color(toast, Theme::track(), 0);
+    lv_obj_set_style_bg_opa(toast, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(toast, Theme::RADIUS_CARD, 0);
+    _toast_icon = Ui::icon(toast, NSPM_ICON_CHECK, 24, Theme::good());
+    _toast_text = Theme::label(toast, "", Theme::title_font(), Theme::text());
+    lv_obj_add_event_cb(
+        toast, [](lv_event_t *) { _toast = _toast_icon = _toast_text = NULL; }, LV_EVENT_DELETE, NULL);
+  }
+  lv_label_set_text(_toast_icon, kind == Toast::OK ? NSPM_ICON_CHECK : kind == Toast::ERROR ? NSPM_ICON_CLOSE : NSPM_ICON_MICROPHONE);
+  lv_obj_set_style_text_color(_toast_icon, kind == Toast::OK ? Theme::good() : kind == Toast::ERROR ? Theme::danger() : Theme::on(), 0);
+  lv_label_set_text(_toast_text, text.c_str());
+  lv_obj_move_foreground(_toast);
+  lv_obj_remove_flag(_toast, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_update_layout(_toast);
+  // Under the header, ending where the mic button does (it is near the right edge: centring would run off it).
+  lv_obj_align_to(_toast, bar, LV_ALIGN_OUT_BOTTOM_RIGHT, -Theme::SPACE_M, Theme::SPACE_M);
+  if (_toast_timer != NULL) {
+    lv_timer_delete(_toast_timer);
+  }
+  _toast_timer = lv_timer_create(
+      [](lv_timer_t *) {
+        _toast_timer = NULL; // One shot: LVGL deletes it after this call
+        if (_toast != NULL) {
+          lv_obj_add_flag(_toast, LV_OBJ_FLAG_HIDDEN);
+        }
+      },
+      2000, NULL);
+  lv_timer_set_repeat_count(_toast_timer, 1);
+}
+
 void RoomChrome::show(const RoomChromeState &state) {
+  if (state.has_mic && _mic == NULL) {
+    _build_mic(_landscape);
+  }
   Ui::set_text(_room, state.room);
   Ui::set_text(_temperature, state.temperature);
   Ui::set_visible(_temperature, !state.temperature.empty());

@@ -643,8 +643,12 @@ static void update_clean() {
 
 static const char *const ROOMS[] = {"Kitchen", "Lounge", "Master Bedroom", "Office", "Garage"};
 
+// Set by the "-mic" cases: the header with the hold-to-talk button, as on a board with microphones.
+static bool fixture_has_mic = false;
+
 static RoomChromeState room_chrome(const char *room, int page_index, int page_count) {
   RoomChromeState chrome;
+  chrome.has_mic = fixture_has_mic;
   chrome.room = room;
   chrome.time = "12:34 PM";
   chrome.temperature = "72\xC2\xB0";
@@ -751,6 +755,21 @@ OVERVIEW_CASE("room-overview-climate_only", climate_only)
 OVERVIEW_CASE("room-overview-long_names", long_names)
 OVERVIEW_CASE("room-overview-living", living)
 
+static void build_room_overview_full_mic(lv_obj_t *root, bool landscape) {
+  fixture_has_mic = true;
+  build_overview(root, landscape, "room-overview-full-mic", overview_full);
+  fixture_has_mic = false;
+}
+// Held: the meter at 60%, the icon red. Then released and sent: the toast under the header.
+static void update_mic_recording() {
+  RoomChrome::show_mic_recording(true);
+  RoomChrome::show_mic_level(60);
+}
+static void update_mic_toast() {
+  RoomChrome::show_mic_recording(false);
+  RoomChrome::show_toast("Sent", RoomChrome::Toast::OK);
+}
+
 static void update_overview_brightness() {
   overview.lights.brightness = 35;
   OverviewView::show(overview);
@@ -856,6 +875,11 @@ static void build_room_tiles_save_6(lv_obj_t *root, bool landscape) {
   build_tiles(root, landscape, "Barn", big_tiles(), 30, 6, 6, 8);
   TilesView::show_save(2, 40);
 }
+static void build_room_tiles_full_6_mic(lv_obj_t *root, bool landscape) {
+  fixture_has_mic = true;
+  build_tiles(root, landscape, "Kitchen", full_tiles(), 0, 6, 1, 5);
+  fixture_has_mic = false;
+}
 static void update_save() { TilesView::show_save(2, 80); }
 
 // A light turning on: tile 0 only, as one per-tile topic message would redraw it.
@@ -912,6 +936,8 @@ const std::vector<PageCase> &page_cases() {
       {"timer-alarm", build_timer_alarm, "a second timer done", update_timer_alarm},
       {"clean-screen", build_clean, "countdown tick", update_clean},
       {"room-overview-full", build_room_overview_full, "master brightness 70 -> 35", update_overview_brightness},
+      {"room-overview-full-mic", build_room_overview_full_mic, "mic held, level 60", update_mic_recording},
+      {"room-overview-full-mic-sent", build_room_overview_full_mic, "released: Sent toast", update_mic_toast},
       {"room-overview-living", build_room_overview_living, nullptr, nullptr},
       {"room-overview-full-picker", build_room_overview_full, "room list opens", open_overview_picker},
       {"room-overview-lights_only", build_room_overview_lights_only, nullptr, nullptr},
@@ -920,6 +946,7 @@ const std::vector<PageCase> &page_cases() {
       {"room-overview-long_names", build_room_overview_long_names, nullptr, nullptr},
       {"room-tiles-full-4", build_room_tiles_full_4, "light turns on (show_tile)", update_tile},
       {"room-tiles-full-6", build_room_tiles_full_6, "light turns on (show_tile)", update_tile},
+      {"room-tiles-full-6-mic", build_room_tiles_full_6_mic, "mic held, level 60", update_mic_recording},
       {"room-tiles-full-8", build_room_tiles_full_8, "light turns on (show_tile)", update_tile},
       {"room-tiles-big-6-first", build_room_tiles_big_6_first, "light turns on (show_tile)", update_tile},
       {"room-tiles-save-6", build_room_tiles_save_6, "save bar 40% -> 80%", update_save},
