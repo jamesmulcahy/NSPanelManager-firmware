@@ -153,13 +153,8 @@ class StackWeb:
         dialog does, and return its entity id. The stack has no Home Assistant, so
         the light is never really switched, but the manager counts it in the room's
         status, and the panel only sends light commands for a room with lights."""
-        page = next(p for p in self._request("GET", "/rest/rooms/%d/entities_pages" % room_id)["entities_pages"]
-                    if p["type"] == "entity")
-        position = len(page["entities"])
         self._request("PUT", "/rest/entities/lights", {"values": {
             "room_id": room_id,
-            "entities_page_id": page["id"],
-            "room_view_position": position,
             "controller": "home_assistant",
             "type": "light",
             "friendly_name": name,
@@ -168,7 +163,7 @@ class StackWeb:
             "can_rgb": False,
             "controlled_by_nspanel_main_page": True,
             "home_assistant_name": "light." + name.replace("-", "_"),
-            "is_ceiling_light": ceiling,
+            "light_group": "a" if ceiling else "b",
             "openhab_item_color_temp": "",
             "openhab_item_dimmer": "",
             "openhab_item_rgb": "",
