@@ -2,6 +2,7 @@
 // pixel drawn: build this file for speed, whatever the rest of the firmware is built with.
 #pragma GCC optimize("O2")
 
+#include <BootTiming.hpp>
 #include <ConfigManager.hpp>
 #include <NextionTerminal.hpp>
 #include <NextionTerminalCopy.hpp>
@@ -546,6 +547,7 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
       }
       if ((reply.status == protocol::READY || reply.status == protocol::READY_BRIGHTNESS) && engine.stage() == StreamEngine::Stage::IDLE) {
         ESP_LOGD(TAG, "Receiver ready%s.", reply.status == protocol::READY_BRIGHTNESS ? " (live brightness)" : "");
+        BootTiming::mark(BootTiming::RECEIVER_READY);
         NextionTerminal::_brightness_changed = true; // A new session starts at the TFT's own level.
         NextionTerminal::_set_streaming(true);
       } else if (reply.status == protocol::ERROR) {
@@ -607,6 +609,7 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
     if (job_active && job_done) {
       job_active = false;
       NextionTerminal::_rectangles++;
+      BootTiming::mark(BootTiming::FIRST_FRAME);
       NextionTerminal::_finish_job(true);
     }
     if (!NextionTerminal::_wanted && !exit_sent && engine.idle()) {

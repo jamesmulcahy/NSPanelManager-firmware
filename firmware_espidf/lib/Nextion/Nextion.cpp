@@ -1,3 +1,4 @@
+#include <BootTiming.hpp>
 #include <ConfigManager.hpp>
 #include <Nextion.hpp>
 #include <NextionWindow.hpp>
@@ -24,6 +25,7 @@ static constexpr uint16_t BANNER_RETRY_WAIT_MS = 4000;
 esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
   esp_log_level_set("Nextion", ConfigManager::log_level);
   ESP_LOGI("Nextion", "Initializing Nextion display.");
+  BootTiming::mark(BootTiming::DISPLAY_START);
 
   // Setup initial values and create mutexes:
   Nextion::_nextion_state_mutex = xSemaphoreCreateMutex();
@@ -165,6 +167,7 @@ esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
     ESP_LOGE("Nextion", "Failed to take _uart_write_mutex to start the write window. Writes to the display will not be paced.");
   }
   ESP_LOGI("Nextion", "Nextion init complete.");
+  BootTiming::mark(BootTiming::NEXTION_READY);
 
   return ESP_OK;
 }

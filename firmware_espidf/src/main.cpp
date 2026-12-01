@@ -1,3 +1,4 @@
+#include <BootTiming.hpp>
 #include <BuzzerManager.hpp>
 #include <ButtonManager.hpp>
 #include <ConfigManager.hpp>
@@ -127,6 +128,7 @@ int custom_log_vprintf(const char *fmt, va_list args) {
 static_assert(INCLUDE_vTaskSuspend == 1, "portMAX_DELAY is not an indefinite block; audit all mutex/queue waits using portMAX_DELAY");
 
 extern "C" void app_main() {
+  const uint32_t app_main_ms = esp_log_timestamp();
   ESP_LOGI("Main", "Starting NSPanel Manager firmware. Version " NSPM_VERSION ". Marking boot as successful.");
   register_no_tls_stack();
   UpdateManager::mark_boot_successful();
@@ -265,6 +267,16 @@ extern "C" void app_main() {
 
   // Nextion::init() logged how the display link came up before panel logs reached MQTT; repeat it now.
   Nextion::log_link_baud();
+
+  // The same for how long the display took to come up. The first frame usually follows registration
+  // by a few hundred ms: wait for it a while, so the line has it.
+  uint32_t registered_ms = esp_log_timestamp();
+  for (int waited_ms = 0; LvglUi::active() && BootTiming::ms(BootTiming::FIRST_FRAME) < 0 && waited_ms < 10000; waited_ms += 100) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  ESP_LOGI("Main", "Boot timing (ms of uptime): app_main %lu, display bring-up %ld, Nextion init complete %ld, terminal receiver ready %ld, first frame %ld, registered %lu.",
+           app_main_ms, BootTiming::ms(BootTiming::DISPLAY_START), BootTiming::ms(BootTiming::NEXTION_READY), BootTiming::ms(BootTiming::RECEIVER_READY),
+           BootTiming::ms(BootTiming::FIRST_FRAME), registered_ms);
 
   ESP_LOGI("Main", "Task setup OK. Exiting main.");
 }
