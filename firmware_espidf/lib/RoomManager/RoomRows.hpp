@@ -11,7 +11,10 @@
 namespace room_rows {
 
 // NSPanelEntityState.MediaPlayer.PlaybackState
+constexpr int MEDIA_OFF = 1;
+constexpr int MEDIA_IDLE = 3;
 constexpr int MEDIA_PLAYING = 4;
+constexpr int MEDIA_PAUSED = 5;
 constexpr int MEDIA_BUFFERING = 6;
 
 // NSPanelEntityState.Cover.CoverState
@@ -60,11 +63,19 @@ inline int count_covers(const std::vector<RoomTile> &tiles) {
 }
 
 /**
- * The media player the row shows: the first one (in layout order) that is playing or buffering, else the
- * first media player tile. -1 when the room has none.
+ * The media player the row shows: of the players that are playing, buffering or paused, the one whose playback
+ * state changed most recently (RoomTileState::media_changed_us). Players with no change seen yet (0: their first
+ * state after a boot or a room switch) count as oldest; ties go to a playing or buffering player, then to layout
+ * order. With none of them active, the first media player tile. -1 when the room has none.
+ *
+ * Pausing a player therefore keeps it on the row, even when another player (an AV receiver that reports
+ * "playing" whenever it is on) is still playing.
  */
 inline int pick_media(const std::vector<RoomTile> &tiles, const std::vector<RoomTileState> &states) {
   int first = -1;
+  int best = -1;
+  int64_t best_changed = 0;
+  bool best_playing = false;
   for (size_t i = 0; i < tiles.size(); i++) {
     if (tiles[i].kind != RoomTileKind::MEDIA_PLAYER) {
       continue;
@@ -72,11 +83,22 @@ inline int pick_media(const std::vector<RoomTile> &tiles, const std::vector<Room
     if (first < 0) {
       first = (int)i;
     }
-    if (i < states.size() && states[i].known && (states[i].media_state == MEDIA_PLAYING || states[i].media_state == MEDIA_BUFFERING)) {
-      return (int)i;
+    if (i >= states.size() || !states[i].known) {
+      continue;
+    }
+    const int state = states[i].media_state;
+    const bool playing = state == MEDIA_PLAYING || state == MEDIA_BUFFERING;
+    if (!playing && state != MEDIA_PAUSED) {
+      continue;
+    }
+    const int64_t changed = states[i].media_changed_us;
+    if (best < 0 || changed > best_changed || (changed == best_changed && playing && !best_playing)) {
+      best = (int)i;
+      best_changed = changed;
+      best_playing = playing;
     }
   }
-  return first;
+  return best >= 0 ? best : first;
 }
 
 /**

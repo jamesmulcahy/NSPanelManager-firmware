@@ -1034,7 +1034,13 @@ void RoomManager::_handle_tile_state(const mqtt::Message &message, void *context
       return; // A newer layout, or another room: its own states will come
     }
     for (auto &[index, one] : decoded) {
-      if (index >= RoomManager::_tile_states.size() || RoomManager::_tile_states[index] == one) {
+      if (index >= RoomManager::_tile_states.size()) {
+        continue;
+      }
+      // When the playback state changes, for the overview's media row (the first state seen has no time: 0).
+      const RoomTileState &previous = RoomManager::_tile_states[index];
+      one.media_changed_us = previous.known && previous.media_state != one.media_state ? esp_timer_get_time() : previous.media_changed_us;
+      if (previous == one) {
         continue; // An identical state (a retained replay): nothing to redraw
       }
       RoomManager::_tile_states[index] = std::move(one);

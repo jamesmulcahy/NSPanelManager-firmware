@@ -65,21 +65,45 @@ static void covers() {
   CHECK(count_covers(tiles) == 2);
 }
 
+static RoomTileState media_state(int state, int64_t changed_us) {
+  RoomTileState one;
+  one.known = true;
+  one.media_state = state;
+  one.media_changed_us = changed_us;
+  return one;
+}
+
 static void media() {
   std::vector<RoomTile> tiles = {tile(RoomTileKind::LIGHT), tile(RoomTileKind::MEDIA_PLAYER), tile(RoomTileKind::MEDIA_PLAYER),
                                  tile(RoomTileKind::MEDIA_PLAYER)};
   std::vector<RoomTileState> states(4);
-  CHECK(pick_media(tiles, states) == 1); // None playing: the first
-  states[2].known = true;
-  states[2].media_state = 5; // Paused
-  CHECK(pick_media(tiles, states) == 1);
-  states[3].known = true;
-  states[3].media_state = MEDIA_BUFFERING;
-  CHECK(pick_media(tiles, states) == 3);
+  CHECK(pick_media(tiles, states) == 1); // None known: the first
+  states[1] = media_state(MEDIA_OFF, 0);
+  CHECK(pick_media(tiles, states) == 1); // None active: the first
+  states[2] = media_state(MEDIA_PAUSED, 0);
+  CHECK(pick_media(tiles, states) == 2); // Paused is active
+  states[3] = media_state(MEDIA_BUFFERING, 0);
+  CHECK(pick_media(tiles, states) == 3); // No history: playing or buffering beats paused
   states[2].media_state = MEDIA_PLAYING;
-  CHECK(pick_media(tiles, states) == 2); // The first playing one
+  CHECK(pick_media(tiles, states) == 2); // No history, both playing: layout order
   CHECK(pick_media({tile(RoomTileKind::LIGHT)}, states) == -1);
   CHECK(pick_media({}, {}) == -1);
+
+  // The Lounge: the matrix (first) plays, the receiver reports playing whenever it is on, then the matrix is paused.
+  std::vector<RoomTile> lounge = {tile(RoomTileKind::MEDIA_PLAYER), tile(RoomTileKind::MEDIA_PLAYER)};
+  std::vector<RoomTileState> now = {media_state(MEDIA_IDLE, 0), media_state(MEDIA_OFF, 0)};
+  now[1] = media_state(MEDIA_PLAYING, 100);                                  // Receiver on
+  CHECK(pick_media(lounge, now) == 1);
+  now[0] = media_state(MEDIA_PLAYING, 200); // Matrix plays
+  CHECK(pick_media(lounge, now) == 0);
+  now[0] = media_state(MEDIA_PAUSED, 300); // Matrix paused: it stays
+  CHECK(pick_media(lounge, now) == 0);
+  now[1] = media_state(MEDIA_OFF, 400); // Receiver off: still the matrix
+  CHECK(pick_media(lounge, now) == 0);
+  now[1] = media_state(MEDIA_PLAYING, 500); // Receiver back on: the most recent change wins
+  CHECK(pick_media(lounge, now) == 1);
+  now[0] = media_state(MEDIA_IDLE, 600); // Matrix idle: not active
+  CHECK(pick_media(lounge, now) == 1);
 }
 
 static void climate() {

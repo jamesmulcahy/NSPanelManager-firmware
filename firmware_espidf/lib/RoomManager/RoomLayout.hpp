@@ -50,6 +50,7 @@ struct RoomTileState {
 
   // The rest is for the overview's rows (F4).
   int media_state = 0;         // NSPanelEntityState.MediaPlayer.PlaybackState as a number; 4 is PLAYING
+  int64_t media_changed_us = 0; // When media_state last changed (esp_timer); 0 for the first state seen
   std::string media_title;
   std::string media_artist;
   int cover_state = 0;         // NSPanelEntityState.Cover.CoverState as a number; 1 is OPEN
