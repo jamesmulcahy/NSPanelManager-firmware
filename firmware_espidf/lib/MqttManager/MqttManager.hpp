@@ -78,6 +78,12 @@ private:
   static void _handle_event(int32_t event_id, void *event_data);
 
   /**
+   * Default event loop handler for IP_EVENT_STA_GOT_IP and IP_EVENT_ETH_GOT_IP: retries the broker
+   * now rather than at the end of esp-mqtt's reconnect wait.
+   */
+  static void _got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+
+  /**
    * The broker housekeeping task (mqtt_subs): on every pass it first publishes the "online"
    * status if a connect still owes it (_send_online_update), then sends whatever
    * SUBSCRIBE/UNSUBSCRIBE traffic is due (mqtt::Subscriptions::service(), see MqttSubscriptions.hpp).

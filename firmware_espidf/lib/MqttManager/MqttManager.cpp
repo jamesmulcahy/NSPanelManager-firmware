@@ -8,6 +8,7 @@
 #include <NSPM_ConfigManager.hpp>
 #include <WiFiManager.hpp>
 #include <esp_log.h>
+#include <esp_netif.h>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <esp_heap_caps.h>
@@ -276,6 +277,13 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     break;
   }
 
+  // The client starts before the network is up, so its first connect fails and esp-mqtt waits out
+  // reconnect_timeout_ms (10 s, polled every 5 s) before the next one: every boot came online 10-15 s
+  // after it had an IP. Retry as soon as an IP arrives instead, which also shortens the outage after
+  // a Wi-Fi drop. Registered once, at boot, before the default loop is busy (see CLAUDE.md).
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
+
   // Start the MQTT client
   result = esp_mqtt_client_start(MqttManager::_mqtt_client);
   switch (result) {
@@ -389,6 +397,20 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
 
   default:
     break;
+  }
+}
+
+void MqttManager::_got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+  if (MqttManager::_mqtt_client == NULL || MqttManager::connected()) {
+    return;
+  }
+  // Safe on the default loop: esp_mqtt_client_reconnect() takes no lock. It only zeroes the wait and
+  // sets a bit that wakes the client task, and does nothing unless the client is waiting to
+  // reconnect. If a connect is already under way the request is ignored, and that attempt (or the
+  // normal wait after it fails) carries on as before. A failed attempt restores the full wait, so
+  // this can cause at most one extra attempt per IP event.
+  if (esp_mqtt_client_reconnect(MqttManager::_mqtt_client) == ESP_OK) {
+    ESP_LOGI("MqttManager", "Got an IP; reconnecting to the MQTT server now.");
   }
 }
 
