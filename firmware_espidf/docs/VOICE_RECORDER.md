@@ -233,7 +233,7 @@ on port 80 (same LAN/VLAN or a firewall rule). Phase 4 may route this through MQ
 |---|---|
 | Where | An icon button in the room chrome header (`RoomChrome`, shared by the overview and the tile pages), between the clock and the `...` menu, the size of the header's arrows. Not configurable. It takes its width from the room name, which dots off when short of room, so the header has no "doesn't fit" case. The toast appears under the header, ending at the button |
 | Which boards | Shown only on boards with microphones (`BOARD_CUSTOM` today); absent elsewhere |
-| Swipes | A press that becomes a swipe cancels the recording (`cancel()`), and the swipe turns the page as it does from anywhere else. Pressing and holding alone never starts one. Leaving the room page (a page turn, the screensaver, the screen off) with the finger down also cancels |
+| Swipes | A press that becomes a swipe cancels the recording (`cancel()`), and the swipe turns the page as it does from anywhere else. Holding still never turns the page. Leaving the room page (a page turn, the screensaver, the screen off) with the finger down also cancels |
 | Gesture | Press = `start()`, release = `stop_and_send()`. **No slide-to-cancel.** `cancel()` stays for the test command and for a hold the UI loses (page left, screen off) |
 | While holding | A level meter only (a red fill rising behind the icon, the icon turns red), from `level()` polled by an LVGL timer (~50 ms) |
 | After release | A toast: "Failed" at once if `stop_and_send()` returns an error (including too short, under `MIN_MS = 300` ms); otherwise "Sent" or "Failed" when the result listener (`set_result_listener()`, called on `voice_rec` after the publish) reports, handed to LVGL with `lv_async_call` |

@@ -70,7 +70,14 @@ static lv_obj_t *nav_button(lv_obj_t *parent, const char *glyph, lv_event_cb_t c
 lv_obj_t *RoomChrome::build(lv_obj_t *parent, bool landscape) {
   _catcher = NULL;
   _landscape = landscape;
-  _mic = _mic_icon = _mic_meter = _toast = _toast_icon = _toast_text = NULL; // The old screen's, if any, went with it
+  // The old screen's, if any, went with it (the delete handlers cleared these); a timer left over is stopped.
+  if (_mic_timer != NULL) {
+    lv_timer_delete(_mic_timer);
+  }
+  if (_toast_timer != NULL) {
+    lv_timer_delete(_toast_timer);
+  }
+  _mic = _mic_icon = _mic_meter = _toast = _toast_icon = _toast_text = NULL;
   _mic_timer = _toast_timer = NULL;
   _options.clear();
   Ui::popup_open = false;

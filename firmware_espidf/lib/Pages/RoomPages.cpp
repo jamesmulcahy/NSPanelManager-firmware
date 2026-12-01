@@ -83,6 +83,7 @@ void mic_action(RoomChrome::MicAction action) {
       mic_held = false;
       VoiceRecorder::cancel();
     } else {
+      VoiceRecorder::hold(); // The lease starts now: the meter's timer (which renews it) is created by the post below
       LvglRenderer::post([]() { RoomChrome::show_mic_recording(true); });
     }
     break;
@@ -134,6 +135,7 @@ void RoomPages::cancel_mic() {
   if (mic_held.exchange(false)) {
     ESP_LOGI(TAG, "Left the page while recording: cancelled.");
     VoiceRecorder::cancel();
+    mic_idle(); // The header may outlive the page (the screen turning off): back to idle
   }
 #endif
 }
