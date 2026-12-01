@@ -43,8 +43,12 @@ jobs:
                    | awk -F'\t' -v OFS='\t' '{ last[$1] = $1 OFS $3 OFS $4 } END { for (n in last) print last[n] }')
             pending=$(awk -F'\t' '$2 != "completed"' <<< "$runs")
             if [ -z "$pending" ]; then break; fi
-            echo "Waiting for: $(cut -f1 <<< "$pending" | paste -sd, -)"
-            sleep 60
+            # Log only when the set changes: at this rate the same line would repeat a hundred times.
+            waiting="Waiting for: $(cut -f1 <<< "$pending" | sort | paste -sd, -)"
+            if [ "$waiting" != "${last_waiting:-}" ]; then echo "$waiting"; last_waiting=$waiting; fi
+            # Every 15 s, so the gate reports at most 15 s after the last check finishes. A 30 min run
+            # costs about 120 API calls, well inside GITHUB_TOKEN's 1,000 an hour per repository.
+            sleep 15
           done
           if [ -z "$runs" ]; then
             echo "No other checks ran for these changes." | tee -a "$GITHUB_STEP_SUMMARY"
