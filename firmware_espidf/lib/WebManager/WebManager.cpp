@@ -17,12 +17,14 @@
 #include <VoiceRecorder.hpp>
 #endif
 #include <WiFiManager.hpp>
+#include <cctype>
 #include <cstring>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <generated/web_assets.hpp>
 
 // How long /screenshot waits for the GUI task: one refresh of what is due, then one full render. On a
@@ -196,35 +198,85 @@ esp_err_t WebManager::_handle_uri_config_data(httpd_req_t *req) {
   return ESP_OK;
 }
 
+// The setup page's form posts ~300 bytes, and under 1.5 KB with every text field at its longest and percent-encoded.
+// The cap keeps a bogus Content-Length from allocating more than the internal heap can give (which aborts).
+static constexpr size_t SAVE_CONFIG_MAX_BODY = 4096;
+// httpd_req_recv() timeouts (recv_wait_timeout each) to sit out before giving up on the body.
+static constexpr int SAVE_CONFIG_RECV_RETRIES = 2;
+
 esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
+  if (req->content_len > SAVE_CONFIG_MAX_BODY) {
+    ESP_LOGW("WebManager", "Refusing a %u byte save_config post (the most is %u).", (unsigned)req->content_len, (unsigned)SAVE_CONFIG_MAX_BODY);
+    httpd_resp_send_err(req, HTTPD_413_CONTENT_TOO_LARGE, "Form too large");
+    return ESP_FAIL; // Close the socket rather than read the body.
+  }
+
   std::vector<char> data(req->content_len + 1);
-  httpd_req_recv(req, data.data(), req->content_len);
-  data[req->content_len] = '\0';
+  size_t received = 0;
+  int timeouts = 0;
+  while (received < req->content_len) {
+    int ret = httpd_req_recv(req, data.data() + received, req->content_len - received);
+    if (ret == HTTPD_SOCK_ERR_TIMEOUT && timeouts++ < SAVE_CONFIG_RECV_RETRIES) {
+      continue;
+    }
+    if (ret <= 0) {
+      ESP_LOGW("WebManager", "Failed to read the save_config post after %u of %u bytes (%d).", (unsigned)received, (unsigned)req->content_len, ret);
+      if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
+        httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, NULL);
+      }
+      return ESP_FAIL;
+    }
+    received += ret;
+  }
+  data[received] = '\0';
 
   // Decode form data into result unordered map
   std::unordered_map<std::string, std::string> result;
   if (WebManager::_decode_form_data(data.data(), &result) != ESP_OK) {
-    ESP_LOGE("WebManager", "Failed to decode form data into parameters! Form data: %s", data.data());
-    return ESP_ERR_INVALID_ARG;
+    ESP_LOGW("WebManager", "Failed to decode a save_config post (bad %%-encoding). Nothing saved.");
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Could not decode the form");
   }
 
-  if (result.find("wifi_hostname") != result.end()) {
-    ConfigManager::wifi_hostname = result["wifi_hostname"];
-  } else {
-    ESP_LOGE("WebManager", "Could not find field name 'wifi_hostname' while saving config from web post request!");
+  // The setup page always sends these. Without them this is not its form (an empty post, say), and saving would
+  // replace config.json with whatever the panel runs on, which is the defaults if config.json could not be read.
+  for (const char *field : {"wifi_hostname", "wifi_ssid", "mqtt_server", "mqtt_port"}) {
+    if (result.find(field) == result.end()) {
+      ESP_LOGW("WebManager", "Ignoring a save_config post without '%s'. Nothing saved.", field);
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing a required field");
+    }
   }
+  int mqtt_port = atoi(result["mqtt_port"].c_str());
+  if (mqtt_port < 1 || mqtt_port > 65535) {
+    ESP_LOGW("WebManager", "Ignoring a save_config post with mqtt_port '%s'. Nothing saved.", result["mqtt_port"].c_str());
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid MQTT port");
+  }
+
+  // The new values, read here so that the change below, under the config lock, only compares and assigns.
+  // A field that is not in the form keeps its current value.
+  std::string wifi_hostname = result["wifi_hostname"];
+  std::string wifi_ssid = result["wifi_ssid"];
+  std::string mqtt_server = result["mqtt_server"];
+  std::optional<esp_log_level_t> log_level;
+  std::optional<ConfigManager::SerialLogMode> serial_log;
+  std::optional<std::string> wifi_psk;
+  std::optional<std::string> mqtt_username;
+  std::optional<std::string> mqtt_password;
+  std::optional<bool> use_latest_nextion_upload_protocol;
+  std::optional<uint32_t> nextion_upload_baudrate;
+  std::optional<uint32_t> communication_baud_rate;
+  std::optional<uint32_t> operating_baud_rate;
 
   if (result.find("log_level") != result.end()) {
-    ConfigManager::log_level = static_cast<esp_log_level_t>(atoi(result["log_level"].c_str()));
+    log_level = static_cast<esp_log_level_t>(atoi(result["log_level"].c_str()));
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'log_level' while saving config from web post request!");
   }
 
   // Missing when the form that posted this is from an older page. Keep the current value then.
   if (result.find("serial_log") != result.end()) {
-    int serial_log = atoi(result["serial_log"].c_str());
-    if (serial_log >= 0 && serial_log <= static_cast<int>(ConfigManager::SerialLogMode::NEVER)) {
-      ConfigManager::serial_log = static_cast<ConfigManager::SerialLogMode>(serial_log);
+    int value = atoi(result["serial_log"].c_str());
+    if (value >= 0 && value <= static_cast<int>(ConfigManager::SerialLogMode::NEVER)) {
+      serial_log = static_cast<ConfigManager::SerialLogMode>(value);
     } else {
       ESP_LOGW("WebManager", "Ignoring invalid serial_log value '%s' from web post request.", result["serial_log"].c_str());
     }
@@ -232,84 +284,104 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
     ESP_LOGD("WebManager", "No 'serial_log' field in web post request, keeping current setting.");
   }
 
-  if (result.find("wifi_ssid") != result.end()) {
-    ConfigManager::wifi_ssid = result["wifi_ssid"];
-  } else {
-    ESP_LOGE("WebManager", "Could not find field name 'wifi_ssid' while saving config from web post request!");
-  }
-
   if (result.find("clear_wifi_password") != result.end()) {
-    ConfigManager::wifi_psk = "";
+    wifi_psk = "";
   } else if (result.find("wifi_psk") != result.end()) {
     if (!result["wifi_psk"].empty()) {
-      ConfigManager::wifi_psk = result["wifi_psk"];
+      wifi_psk = result["wifi_psk"];
     }
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'wifi_psk' while saving config from web post request!");
   }
 
-  if (result.find("mqtt_server") != result.end()) {
-    ConfigManager::mqtt_server = result["mqtt_server"];
-  } else {
-    ESP_LOGE("WebManager", "Could not find field name 'mqtt_server' while saving config from web post request!");
-  }
-
-  if (result.find("mqtt_port") != result.end()) {
-    ConfigManager::mqtt_port = atoi(result["mqtt_port"].c_str());
-  } else {
-    ESP_LOGE("WebManager", "Could not find field name 'mqtt_port' while saving config from web post request!");
-  }
-
   if (result.find("mqtt_username") != result.end()) {
-    ConfigManager::mqtt_username = result["mqtt_username"];
+    mqtt_username = result["mqtt_username"];
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'mqtt_username' while saving config from web post request!");
   }
 
   if (result.find("clear_mqtt_password") != result.end()) {
-    ConfigManager::mqtt_password = "";
+    mqtt_password = "";
   } else if (result.find("mqtt_psk") != result.end()) {
     if (!result["mqtt_psk"].empty()) {
-      ConfigManager::mqtt_password = result["mqtt_psk"];
+      mqtt_password = result["mqtt_psk"];
     }
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'mqtt_psk' while saving config from web post request!");
   }
 
   if (result.find("upload_protocol") != result.end()) {
-    if (result["upload_protocol"].compare("latest") == 0) {
-      ConfigManager::use_latest_nextion_upload_protocol = true;
-    } else {
-      ConfigManager::use_latest_nextion_upload_protocol = false;
-    }
+    use_latest_nextion_upload_protocol = result["upload_protocol"].compare("latest") == 0;
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'upload_protocol' while saving config from web post request!");
   }
 
   if (result.find("upload_baud_rate") != result.end()) {
-    ConfigManager::nextion_upload_baudrate = atoi(result["upload_baud_rate"].c_str());
+    nextion_upload_baudrate = atoi(result["upload_baud_rate"].c_str());
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'upload_baud_rate' while saving config from web post request!");
   }
 
   if (result.find("communication_baud_rate") != result.end()) {
-    ConfigManager::communication_baud_rate = atoi(result["communication_baud_rate"].c_str());
+    communication_baud_rate = atoi(result["communication_baud_rate"].c_str());
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'communication_baud_rate' while saving config from web post request!");
   }
 
   if (result.find("operating_baud_rate") != result.end()) {
-    ConfigManager::operating_baud_rate = atoi(result["operating_baud_rate"].c_str());
+    operating_baud_rate = atoi(result["operating_baud_rate"].c_str());
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'operating_baud_rate' while saving config from web post request!");
+  }
+
+  // Assign what differs, under the config lock (the manager renames the panel from the MQTT task). Saved only if
+  // something changed, and then even if config.json could not be read at boot: this is the user's own save.
+  bool changed = false;
+  esp_err_t saved = ConfigManager::change(
+      CONFIG_SAVE_BY_WEB_UI,
+      [&]() {
+        auto set = [&changed](auto &field, const auto &value) {
+          if (!(field == value)) {
+            field = value;
+            changed = true;
+          }
+        };
+        auto set_if = [&set](auto &field, const auto &value) {
+          if (value.has_value()) {
+            set(field, *value);
+          }
+        };
+        set(ConfigManager::wifi_hostname, wifi_hostname);
+        set(ConfigManager::wifi_ssid, wifi_ssid);
+        set(ConfigManager::mqtt_server, mqtt_server);
+        set(ConfigManager::mqtt_port, static_cast<uint16_t>(mqtt_port));
+        set_if(ConfigManager::log_level, log_level);
+        set_if(ConfigManager::serial_log, serial_log);
+        set_if(ConfigManager::wifi_psk, wifi_psk);
+        set_if(ConfigManager::mqtt_username, mqtt_username);
+        set_if(ConfigManager::mqtt_password, mqtt_password);
+        set_if(ConfigManager::use_latest_nextion_upload_protocol, use_latest_nextion_upload_protocol);
+        set_if(ConfigManager::nextion_upload_baudrate, nextion_upload_baudrate);
+        set_if(ConfigManager::communication_baud_rate, communication_baud_rate);
+        set_if(ConfigManager::operating_baud_rate, operating_baud_rate);
+        return changed;
+      },
+      true);
+
+  if (saved != ESP_OK) {
+    // Rebooting now would lose the new values (or, if the save was refused, start on the defaults).
+    ESP_LOGE("WebManager", "Could not save the config from the web UI (%s). Not rebooting.", esp_err_to_name(saved));
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save the config, try again");
   }
 
   httpd_resp_set_status(req, "302 Found");  // Set the status code
   httpd_resp_set_hdr(req, "Location", "/"); // Set the Location header
   httpd_resp_send(req, NULL, 0);            // Send the response
 
-  // The user's own save: replaces config.json even if it could not be read at boot.
-  ConfigManager::save_config(CONFIG_SAVE_BY_WEB_UI, true);
+  if (!changed) {
+    ESP_LOGI("WebManager", "Config from the web UI is unchanged. Not saving or rebooting.");
+    return ESP_OK;
+  }
   PanelRestart::restart();
   return ESP_OK;
 }
@@ -328,6 +400,11 @@ esp_err_t WebManager::_handle_uri_reboot(httpd_req_t *req) {
 
 esp_err_t WebManager::_handle_uri_factory_reset(httpd_req_t *req) {
   ESP_LOGI("WebManager", "Factory reset requested from web interface.");
+
+  httpd_resp_set_status(req, "302 Found");  // Answer before the reset, as /reboot does
+  httpd_resp_set_hdr(req, "Location", "/"); // Set the Location header
+  httpd_resp_send(req, NULL, 0);            // Send the response
+
   vTaskDelay(pdMS_TO_TICKS(250));
 
   ConfigManager::create_default();
@@ -356,6 +433,10 @@ esp_err_t WebManager::_decode_form_data(char *source, std::unordered_map<std::st
       data.clear();
       source++;
     } else if (*source == '%') { // We are reading base64 (ie. URI encoded) data
+      // Two hex digits must follow. Without this check a '%' near the end skipped past the terminator.
+      if (!isxdigit((unsigned char)source[1]) || !isxdigit((unsigned char)source[2])) {
+        return ESP_ERR_INVALID_ARG;
+      }
       int value;
       sscanf(source + 1, "%2X", &value); // Read the hex string from the source
       if (reading_field) {
