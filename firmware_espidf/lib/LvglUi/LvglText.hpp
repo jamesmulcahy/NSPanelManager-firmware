@@ -131,8 +131,7 @@ inline const char *weather_icon(const char *glyph) {
 }
 
 /**
- * The icon for an entities-page slot, by the slot's type (the manager's NSPanelRoomEntitiesPage
- * EntitySlot types, as numbers so this header needs no protobuf): 1 light, 2 switch, 3 button,
+ * The icon for a room tile, by its kind (as numbers so this header needs no protobuf): 1 light, 2 switch, 3 button,
  * 4 thermostat, 5 scene, 6 media player, 7 cover. All are in the 40 px icon font.
  */
 inline const char *slot_icon(int type, bool on) {
@@ -146,8 +145,5 @@ inline const char *slot_icon(int type, bool on) {
   default: return on ? NSPM_ICON_TOGGLE_SWITCH : NSPM_ICON_TOGGLE_SWITCH_OFF_OUTLINE;
   }
 }
-
-// The colour the manager gives a slot's icon when its entity is on (MQTTManager's icon_color_on).
-static constexpr int32_t ICON_COLOR_ON = 65024;
 
 } // namespace LvglText

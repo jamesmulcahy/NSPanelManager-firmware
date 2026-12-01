@@ -7,7 +7,6 @@
 #include "BootScreen.hpp"
 #include "CoverView.hpp"
 #include "EntitiesView.hpp"
-#include "HomeView.hpp"
 #include "LightView.hpp"
 #include "LookView.hpp"
 #include "MediaPlayerView.hpp"
@@ -130,29 +129,6 @@ static void update_boot() {
   BootScreen::show(boot);
 }
 
-static HomeState home;
-static void fill_home() {
-  home = HomeState();
-  home.room = "Kitchen";
-  home.rooms = {"Kitchen", "Master Bedroom", "Lounge", "Office", "Movie Theatre", "Master Bathroom", "Alex Bedroom",
-                "Laundry", "Formal Living", "Foyer", "Garage", "Gym", "Oliver"};
-  home.room_index = 0;
-  home.time = "12:34 PM";
-  home.ceiling = 80;
-  home.table = 0;
-  home.brightness = 80;
-  home.color_temperature = 35;
-}
-static void build_home(lv_obj_t *root, bool landscape) {
-  HomeView::build(root, landscape);
-  fill_home();
-  HomeView::show(home);
-}
-static void update_home() {
-  home.brightness = home.ceiling = 55;
-  HomeView::show(home);
-}
-
 // The first dropdown under `obj`, depth first.
 static lv_obj_t *find_dropdown(lv_obj_t *obj) {
   if (lv_obj_check_type(obj, &lv_dropdown_class)) {
@@ -165,89 +141,6 @@ static lv_obj_t *find_dropdown(lv_obj_t *obj) {
   }
   return NULL;
 }
-static lv_obj_t *home_root = NULL;
-static void build_home_rooms(lv_obj_t *root, bool landscape) {
-  home_root = root;
-  build_home(root, landscape);
-}
-static void open_room_list() {
-  lv_dropdown_open(find_dropdown(home_root));
-}
-static void build_home_all(lv_obj_t *root, bool landscape) {
-  HomeView::build(root, landscape);
-  fill_home();
-  home.room = "All rooms";
-  home.room_index = -1;
-  home.all_rooms = true;
-  home.entities = false;
-  HomeView::show(home);
-}
-
-// Rooms without some of the controls (HomeState::has_*): the others take the space.
-static void build_home_with(lv_obj_t *root, bool landscape, bool ceiling, bool table, bool kelvin) {
-  HomeView::build(root, landscape);
-  fill_home();
-  home.has_ceiling = ceiling;
-  home.has_table = table;
-  home.has_color_temperature = kelvin;
-  if (!table) {
-    home.table = 0;
-  }
-  if (!ceiling) {
-    home.ceiling = 0;
-    home.table = home.brightness = 60;
-  }
-  HomeView::show(home);
-}
-static void build_home_no_kelvin(lv_obj_t *root, bool landscape) { build_home_with(root, landscape, true, true, false); }
-static void build_home_ceiling_only(lv_obj_t *root, bool landscape) { build_home_with(root, landscape, true, false, true); }
-static void build_home_table_only(lv_obj_t *root, bool landscape) { build_home_with(root, landscape, false, true, true); }
-static void build_home_no_lights(lv_obj_t *root, bool landscape) { build_home_with(root, landscape, false, false, false); }
-// The hold-to-talk button (HomeState::has_mic): idle, recording with the meter at 60%, and the toasts.
-enum class MicCase { IDLE, RECORDING, SENT, FAILED, HINT };
-static void build_home_mic(lv_obj_t *root, bool landscape, MicCase what, bool lights) {
-  HomeView::build(root, landscape);
-  fill_home();
-  home.has_mic = true;
-  if (!lights) {
-    home.has_ceiling = home.has_table = home.has_color_temperature = false;
-    home.ceiling = home.brightness = 0;
-  }
-  HomeView::show(home);
-  switch (what) {
-  case MicCase::IDLE:
-    break;
-  case MicCase::RECORDING:
-    HomeView::show_mic_recording(true);
-    HomeView::show_mic_level(60);
-    break;
-  case MicCase::SENT:
-    HomeView::show_toast("Sent", HomeView::Toast::OK);
-    break;
-  case MicCase::FAILED:
-    HomeView::show_toast("Failed", HomeView::Toast::ERROR);
-    break;
-  case MicCase::HINT:
-    HomeView::show_toast("Hold to talk", HomeView::Toast::HINT);
-    break;
-  }
-}
-static void build_home_mic_idle(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::IDLE, true); }
-static void build_home_mic_recording(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::RECORDING, true); }
-static void build_home_mic_sent(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::SENT, true); }
-static void build_home_mic_failed(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::FAILED, true); }
-static void build_home_mic_hint(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::HINT, true); }
-static void build_home_mic_no_lights(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::IDLE, false); }
-static void build_home_mic_no_lights_recording(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::RECORDING, false); }
-static void build_home_mic_no_lights_sent(lv_obj_t *root, bool landscape) { build_home_mic(root, landscape, MicCase::SENT, false); }
-
-// Another room, with every control.
-static void update_home_all_controls() {
-  fill_home();
-  home.room = "Lounge";
-  home.room_index = 2;
-  HomeView::show(home);
-}
 
 static EntitiesState entities;
 static void slot(int i, const char *name, const char *icon, bool on) {
@@ -255,57 +148,6 @@ static void slot(int i, const char *name, const char *icon, bool on) {
   entities.slots[i].icon = icon;
   entities.slots[i].on = on;
   entities.slots[i].empty = false;
-}
-
-static void build_entities4(lv_obj_t *root, bool landscape) {
-  EntitiesView::build(root, landscape);
-  entities = EntitiesState();
-  entities.header = "Kitchen";
-  entities.size = 4;
-  slot(0, "Ceiling lights", NSPM_ICON_CEILING_LIGHT, true);
-  slot(1, "Pendants", NSPM_ICON_LAMPS, true);
-  slot(2, "Under cabinet", NSPM_ICON_LIGHTBULB_OUTLINE, false);
-  slot(3, "Coffee maker", NSPM_ICON_COFFEE_MAKER, false);
-  EntitiesView::show(entities);
-}
-static void update_toggle_slot() {
-  entities.slots[2].on = !entities.slots[2].on;
-  EntitiesView::show(entities);
-}
-
-static void build_entities8(lv_obj_t *root, bool landscape) {
-  EntitiesView::build(root, landscape);
-  entities = EntitiesState();
-  entities.header = "Lounge";
-  entities.size = 8;
-  slot(0, "Ceiling", NSPM_ICON_CEILING_LIGHT, true);
-  slot(1, "Floor lamp", NSPM_ICON_LAMP, false);
-  slot(2, "TV", NSPM_ICON_TELEVISION, true);
-  slot(3, "Fan", NSPM_ICON_FAN, false);
-  slot(4, "Blinds", NSPM_ICON_WINDOW_SHUTTER_OPEN, false);
-  slot(5, "Thermostat", NSPM_ICON_THERMOSTAT, false);
-  slot(6, "Sonos", NSPM_ICON_SPEAKER, true);
-  slot(7, "Outlet", NSPM_ICON_POWER_SOCKET_US, false);
-  EntitiesView::show(entities);
-}
-
-static void build_scenes(lv_obj_t *root, bool landscape) {
-  EntitiesView::build(root, landscape);
-  entities = EntitiesState();
-  entities.header = "Hold to save: Evening";
-  entities.size = 12;
-  const char *names[] = {"Morning", "Daytime", "Evening", "Movie", "Dinner", "Reading",
-                         "Party", "Night", "Away", "Cleaning", "Relax", "All off"};
-  for (int i = 0; i < 12; i++) {
-    slot(i, names[i], i == 11 ? NSPM_ICON_LIGHTBULB_OUTLINE : NSPM_ICON_PALETTE, i == 2);
-  }
-  entities.save_progress = 60;
-  EntitiesView::show(entities);
-}
-static void update_scenes() {
-  entities.save_progress = -1;
-  entities.header = "Scene saved";
-  EntitiesView::show(entities);
 }
 
 static void build_sources(lv_obj_t *root, bool landscape) {
@@ -1029,24 +871,6 @@ static void update_tile() {
 const std::vector<PageCase> &page_cases() {
   static const std::vector<PageCase> cases = {
       {"boot", build_boot, "loading text changes", update_boot},
-      {"home", build_home, "brightness 80 -> 55", update_home},
-      {"home-rooms", build_home_rooms, "room list opens", open_room_list},
-      {"home-all", build_home_all, nullptr, nullptr},
-      {"home-no-kelvin", build_home_no_kelvin, "to a room with every control", update_home_all_controls},
-      {"home-ceiling-only", build_home_ceiling_only, "to a room with every control", update_home_all_controls},
-      {"home-table-only", build_home_table_only, nullptr, nullptr},
-      {"home-no-lights", build_home_no_lights, "to a room with every control", update_home_all_controls},
-      {"home-mic-idle", build_home_mic_idle, nullptr, nullptr},
-      {"home-mic-recording", build_home_mic_recording, nullptr, nullptr},
-      {"home-mic-sent", build_home_mic_sent, nullptr, nullptr},
-      {"home-mic-failed", build_home_mic_failed, nullptr, nullptr},
-      {"home-mic-hint", build_home_mic_hint, nullptr, nullptr},
-      {"home-mic-no-lights", build_home_mic_no_lights, nullptr, nullptr},
-      {"home-mic-no-lights-recording", build_home_mic_no_lights_recording, nullptr, nullptr},
-      {"home-mic-no-lights-sent", build_home_mic_no_lights_sent, nullptr, nullptr},
-      {"entities-4", build_entities4, "toggle a light", update_toggle_slot},
-      {"entities-8", build_entities8, "toggle a light", update_toggle_slot},
-      {"scenes-12", build_scenes, "scene saved", update_scenes},
       {"media-sources", build_sources, "source chosen", update_sources},
       {"light-temperature", build_light_kelvin, "colour temperature", update_light_kelvin},
       {"light-colour", build_light_color, "hue 280 -> 120", update_light_color},

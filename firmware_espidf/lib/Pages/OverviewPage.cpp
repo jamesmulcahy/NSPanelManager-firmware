@@ -115,19 +115,18 @@ void OverviewPage::render() {
 
   if (status != nullptr) {
     OverviewLights &lights = state.lights;
-    const bool grouped = status->num_lights > 0 || status->num_group_a_lights > 0 || status->num_group_b_lights > 0;
     lights.shown = RoomPages::light_count(*status) > 0;
-    lights.on = (grouped ? status->num_lights_on : status->num_ceiling_lights_on + status->num_table_lights_on) > 0;
+    lights.on = status->num_lights_on > 0;
     lights.brightness = status->average_dim_level;
     // The colour-temperature count only counts if the manager says it sent one (an older manager doesn't: show the slider).
     lights.has_color_temperature = !status->color_temperature_lights_known || status->num_color_temperature_lights > 0;
     lights.color_temperature = status->average_color_temperature;
-    lights.groups[0].shown = (grouped ? status->num_group_a_lights : status->num_ceiling_lights) > 0;
+    lights.groups[0].shown = status->num_group_a_lights > 0;
     lights.groups[0].name = layout != nullptr && !layout->group_a_name.empty() ? LvglText::utf8(layout->group_a_name) : "Ceiling";
-    lights.groups[0].brightness = grouped ? status->group_a_dim_level : status->ceiling_lights_dim_level;
-    lights.groups[1].shown = (grouped ? status->num_group_b_lights : status->num_table_lights) > 0;
+    lights.groups[0].brightness = status->group_a_dim_level;
+    lights.groups[1].shown = status->num_group_b_lights > 0;
     lights.groups[1].name = layout != nullptr && !layout->group_b_name.empty() ? LvglText::utf8(layout->group_b_name) : "Table";
-    lights.groups[1].brightness = grouped ? status->group_b_dim_level : status->table_lights_dim_level;
+    lights.groups[1].brightness = status->group_b_dim_level;
   }
   std::vector<int32_t> chips;
   if (layout != nullptr) {
@@ -368,8 +367,7 @@ void OverviewPage::_toggle_lights(uint32_t room) {
   if (status == nullptr || (uint32_t)status->id != room || NSPM_ConfigManager::get_config(&config) != ESP_OK || !config) {
     return; // No status of the room that was touched (yet)
   }
-  const bool grouped = status->num_lights > 0 || status->num_group_a_lights > 0 || status->num_group_b_lights > 0;
-  const bool on = (grouped ? status->num_lights_on : status->num_ceiling_lights_on + status->num_table_lights_on) > 0;
+  const bool on = status->num_lights_on > 0;
   int32_t brightness = 0; // Off, if any is on
   if (!on) {
     brightness = OverviewPage::_last_brightness > 0 ? OverviewPage::_last_brightness.load() : config->default_light_brightess;

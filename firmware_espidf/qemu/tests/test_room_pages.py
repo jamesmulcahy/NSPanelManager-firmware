@@ -64,7 +64,7 @@ def go_to_tile_page(rig, page):
 
 def test_the_panel_wakes_onto_the_overview(awake):
     awake.nextion.screenshot("overview")
-    assert not awake.panel.log_lines(r"(HomePage|EntitiesPage):")
+    assert awake.panel.log_lines(HOME)
     assert not awake.panel.log_lines(TILE_PAGE % 0)
 
 

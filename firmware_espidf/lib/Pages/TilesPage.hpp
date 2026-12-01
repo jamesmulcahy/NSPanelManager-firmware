@@ -14,12 +14,16 @@
  *
  * A tap sends TileTap{kind, id}, except on a thermostat, which opens its detail page. A hold opens the detail
  * page of a light, media player, cover or thermostat (EntityPage); a switch has none. A hold on a scene tile
- * with can_save (an NSPM scene) fills a save bar over EntitiesPage's hold time and then sends SaveScene{scene_id}
+ * with can_save (an NSPM scene) fills a save bar over SAVE_HOLD_MS and then sends SaveScene{scene_id}
  * and plays the scene-saved sound; letting go sooner, or leaving the page, saves nothing. A tile's state arriving
  * redraws that tile alone (TilesView::show_tile), and only when it is on this page.
  */
 class TilesPage {
 public:
+  // Holding a scene to save it: the bar fills in steps of SAVE_STEP percent over SAVE_HOLD_MS.
+  static constexpr int SAVE_STEP = 2;
+  static constexpr int SAVE_HOLD_MS = 3000;
+
   /**
    * Show tile page `tile_page` (0 is the first) of the current room. Any task that may call begin_page().
    */

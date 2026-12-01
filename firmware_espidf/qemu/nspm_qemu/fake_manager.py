@@ -13,7 +13,6 @@ using the same topics and retained-message conventions as the real manager
   manager -> nspanel/mqttmanager_<addr>/status/status          "online" (retained)
   manager -> nspanel/mqttmanager_<addr>/room/<id>/state        NSPanelRoomStatus (retained)
   manager -> nspanel/mqttmanager_<addr>/all_rooms_status       NSPanelRoomStatus (retained)
-  manager -> nspanel/mqttmanager_<addr>/entity_pages/<id>/state NSPanelRoomEntitiesPage (retained)
   manager -> nspanel/mqttmanager_<addr>/room/<id>/layout       NSPanelRoomLayout (retained), for a room with tiles
   manager -> nspanel/mqttmanager_<addr>/entities/<kind>/<id>/state NSPanelEntityState of each tile that has one (retained)
   manager -> nspanel/mqttmanager_<addr>/status/weather          NSPanelWeatherUpdate (retained)
@@ -138,8 +137,6 @@ class Room:
     # How many lights can change colour temperature. None: not sent at all, as by a manager from
     # before the field (the panel must then show the colour-temperature slider).
     num_color_temperature_lights: Optional[int] = None
-    entity_page_ids: List[int] = field(default_factory=list)
-    scene_page_ids: List[int] = field(default_factory=list)
     # The room's tiles in order (the overview's scene chips and the tile pages), published as its layout.
     # None: no layout is published, as by a manager from before the room pages.
     tiles: Optional[List[Tile]] = None
@@ -174,7 +171,6 @@ class Room:
             num_table_lights=self.num_table_lights,
             num_ceiling_lights_on=self.num_ceiling_lights_on,
             num_table_lights_on=self.num_table_lights_on,
-            entity_page_ids=self.entity_page_ids,
             # The main-page lights by group (fields 16-25); group A is the ceiling lights and B the table's
             num_lights=self.num_ceiling_lights + self.num_table_lights,
             num_lights_on=lights_on,
@@ -225,8 +221,8 @@ def kitchen_tiles() -> List[Tile]:
 
 def default_rooms() -> List[Room]:
     return [
-        Room(1, "Office", entity_page_ids=[11], tiles=office_tiles()),
-        Room(2, "Kitchen", entity_page_ids=[21], tiles=kitchen_tiles()),
+        Room(1, "Office", tiles=office_tiles()),
+        Room(2, "Kitchen", tiles=kitchen_tiles()),
     ]
 
 
@@ -240,24 +236,6 @@ def default_weather() -> "pb.NSPanelWeatherUpdate":
         update.forecast_items.add(display_string=day, weather_icon=icon, precipitation_string="20%",
                                   temperature_maxmin_string="22°/14°", wind_string="10 km/h")
     return update
-
-
-def default_entity_pages() -> Dict[int, "pb.NSPanelRoomEntitiesPage"]:
-    Slot = pb.NSPanelRoomEntitiesPage.EntitySlot
-    pages = {}
-    for page_id, header in ((11, "Office"), (21, "Kitchen")):
-        pages[page_id] = pb.NSPanelRoomEntitiesPage(
-            id=page_id,
-            page_type=4,
-            header_text=header,
-            entities=[
-                Slot(room_view_position=0, name="Desk lamp", icon="s", pco=65535, pco2=65535,
-                     type=Slot.ENTITY_TYPE_LIGHT, id=page_id * 10 + 1),
-                Slot(room_view_position=1, name="Fan", icon="t", pco=65535, pco2=65535,
-                     type=Slot.ENTITY_TYPE_SWITCH, id=page_id * 10 + 2),
-            ],
-        )
-    return pages
 
 
 def _fields(data: bytes):
@@ -330,7 +308,6 @@ class FakeManager:
         self.rooms: Dict[int, Room] = {r.id: r for r in (rooms or default_rooms())}
         for room in self.rooms.values():
             room.base = self.base
-        self.entity_pages = default_entity_pages()
         self.accept_registrations = True
         self.register_requests: List[dict] = []
         self.commands: List["pb.NSPanelMQTTManagerCommand"] = []
@@ -374,7 +351,6 @@ class FakeManager:
         return pb.NSPanelConfig(
             nspanel_id=self.nspanel_id,
             default_room=min(self.rooms),
-            default_page=pb.NSPanelConfig.HOME,
             screensaver_activation_timeout=60000,
             screensaver_mode=pb.NSPanelConfig.NO_SCREENSAVER,
             min_button_push_time=50,
@@ -383,8 +359,7 @@ class FakeManager:
             special_mode_release_time=5000,
             screen_dim_level=100,
             screensaver_dim_level=10,
-            room_infos=[pb.NSPanelConfig.RoomInfo(room_id=r.id, entity_page_ids=r.entity_page_ids,
-                                                  scene_page_ids=r.scene_page_ids) for r in self.rooms.values()],
+            room_infos=[pb.NSPanelConfig.RoomInfo(room_id=r.id) for r in self.rooms.values()],
             default_light_brightess=50,
             raise_light_level_to_100_above=95,
         )
@@ -457,9 +432,6 @@ class FakeManager:
             merged.num_color_temperature_lights = sum(r.num_color_temperature_lights for r in rooms)
         self.broker.publish(self.base + "/all_rooms_status", merged.status_bytes(), retain=True)
 
-    def publish_entity_page(self, page_id: int) -> None:
-        self.broker.publish("%s/entity_pages/%d/state" % (self.base, page_id), self.entity_pages[page_id].SerializeToString(), retain=True)
-
     def publish_weather(self, update: Optional["pb.NSPanelWeatherUpdate"] = None) -> "pb.NSPanelWeatherUpdate":
         """Weather, as MQTTManagerWeather sends it (retained). Returns what was sent."""
         if update is None:
@@ -473,8 +445,6 @@ class FakeManager:
             self.publish_room(room_id)
             self.publish_layout(room_id)
         self.publish_all_rooms()
-        for page_id in self.entity_pages:
-            self.publish_entity_page(page_id)
         self.publish_config()
 
     # ---- observation -------------------------------------------------------

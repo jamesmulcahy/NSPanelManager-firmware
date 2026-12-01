@@ -3,9 +3,8 @@
 #include <string>
 #include <vector>
 
-// LVGL replacement for the Nextion `items4` / `items8` / `items12` pages: a room's entities, its
-// scenes (lib/Pages/EntitiesPage) and a media player's sources (lib/Pages/MediaSourcePage, which
-// shows text-only slots). One page whatever the size; the grid follows the slot count and the
+// A grid of slots under a header with back, previous and next: a media player's sources
+// (lib/Pages/MediaSourcePage, which shows text-only slots). The grid follows the slot count and the
 // screen's shape.
 
 struct EntitySlot {
@@ -17,19 +16,16 @@ struct EntitySlot {
 
 struct EntitiesState {
   static constexpr int MAX_SLOTS = 12;
-  std::string header;           // "Kitchen", "Scenes", "Scene saved", "Favorites", ...
+  std::string header;           // "Favorites", "Input"
   int size = 4;                 // 4, 8 or 12, as the manager's page type
   EntitySlot slots[MAX_SLOTS];
   bool can_prev = true;         // Header buttons
   bool can_next = true;
-  bool own_sound = false;       // A tap on a slot raises its own sound (scenes), so it gets no touch sound
-  int save_progress = -1;       // 0-100 while a scene is held to be saved, else -1
 };
 
 class EntitiesView {
 public:
-  // SLOT_RELEASED follows every press of a slot, held or not (a scene save stops when let go).
-  enum class Action { BACK, PREV, NEXT, SLOT, SLOT_LONG /* hold: save scene */, SLOT_RELEASED };
+  enum class Action { BACK, PREV, NEXT, SLOT };
   static inline void (*on_action)(Action action, int32_t slot) = nullptr;
 
   static void build(lv_obj_t *parent, bool landscape);
@@ -46,5 +42,4 @@ private:
   static inline lv_obj_t *_next = NULL;
   static inline lv_obj_t *_grid = NULL;
   static inline lv_obj_t *_tiles[EntitiesState::MAX_SLOTS] = {};
-  static inline lv_obj_t *_save = NULL;
 };

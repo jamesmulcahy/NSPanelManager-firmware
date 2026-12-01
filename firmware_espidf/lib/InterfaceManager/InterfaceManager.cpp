@@ -255,7 +255,7 @@ void InterfaceManager::show_default_page() {
     InterfaceManager::_show_legacy_screen();
     return;
   }
-  // Always the room's pages, starting at the first: NSPanelConfig.default_page is no longer read (it goes at cleanup).
+  // Always the room's pages, starting at the first.
   RoomPages::show_home();
 }
 

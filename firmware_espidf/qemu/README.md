@@ -152,8 +152,8 @@ assigned), `system["dim"]`, `commands` (raw instructions), `errors` (rejected in
 **Observing MQTT:** `broker.wait_for_message(topic_filter, predicate, since=broker.mark())`,
 `broker.subscriptions(client)`, `broker.wait_for_subscription(...)`, and
 `broker.drop_client(client)` to simulate a network fault. To publish manager-side state, change
-`manager.rooms` / `manager.entity_pages` / `manager.config`, then call `publish_room()` /
-`publish_entity_page()` / `publish_config()`.
+`manager.rooms` / `manager.config`, then call `publish_room()` / `publish_layout()` /
+`publish_config()`.
 
 Use the `mark()` / `since=` pairs. Without them, a wait can match something from boot.
 
