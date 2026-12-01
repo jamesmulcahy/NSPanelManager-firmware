@@ -23,10 +23,7 @@
 static const char *TAG = "RoomPages";
 
 int RoomPages::light_count(const NSPanelRoomStatus &status) {
-  if (status.num_lights > 0 || status.num_group_a_lights > 0 || status.num_group_b_lights > 0) {
-    return std::max<int>(status.num_lights, status.num_group_a_lights + status.num_group_b_lights);
-  }
-  return status.num_ceiling_lights + status.num_table_lights; // A manager from before the room pages
+  return std::max<int>(status.num_lights, status.num_group_a_lights + status.num_group_b_lights);
 }
 
 std::shared_ptr<NSPanelRoomStatus> RoomPages::status() {

@@ -1,6 +1,5 @@
 #include <ConfigManager.hpp>
 #include <PsramProtobuf.hpp>
-#include <HomePage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglArt.hpp>
 #include <LvglRenderer.hpp>

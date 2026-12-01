@@ -1,6 +1,5 @@
 #include <BuzzerManager.hpp>
 #include <ConfigManager.hpp>
-#include <EntitiesPage.hpp>
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglRenderer.hpp>
@@ -349,9 +348,9 @@ void TilesPage::_task_save_scene(void *arg) {
     return TilesPage::_saving && TilesPage::_slots.current(request.generation) && InterfaceManager::is_current_page(TilesPage::unshow);
   };
   int progress = 0;
-  for (; progress < 100 && holding(); progress += EntitiesPage::SAVE_STEP) {
+  for (; progress < 100 && holding(); progress += TilesPage::SAVE_STEP) {
     TilesPage::_show_save(request.slot, progress, request.generation);
-    vTaskDelay(pdMS_TO_TICKS(EntitiesPage::SAVE_HOLD_MS / (100 / EntitiesPage::SAVE_STEP)));
+    vTaskDelay(pdMS_TO_TICKS(TilesPage::SAVE_HOLD_MS / (100 / TilesPage::SAVE_STEP)));
   }
   TilesPage::_show_save(-1, -1, 0);
   if (progress >= 100 && holding()) {

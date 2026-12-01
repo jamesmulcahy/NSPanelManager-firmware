@@ -35,8 +35,6 @@ static void emit(EntitiesView::Action action, int32_t slot) {
 
 static void header_clicked(lv_event_t *event) { emit((EntitiesView::Action)(intptr_t)lv_event_get_user_data(event), -1); }
 static void slot_clicked(lv_event_t *event) { emit(EntitiesView::Action::SLOT, (int32_t)(intptr_t)lv_event_get_user_data(event)); }
-static void slot_held(lv_event_t *event) { emit(EntitiesView::Action::SLOT_LONG, (int32_t)(intptr_t)lv_event_get_user_data(event)); }
-static void slot_released(lv_event_t *event) { emit(EntitiesView::Action::SLOT_RELEASED, (int32_t)(intptr_t)lv_event_get_user_data(event)); }
 
 void EntitiesView::build(lv_obj_t *parent, bool landscape) {
   EntitiesView::_landscape = landscape;
@@ -54,25 +52,8 @@ void EntitiesView::build(lv_obj_t *parent, bool landscape) {
   for (int i = 0; i < EntitiesState::MAX_SLOTS; i++) {
     lv_obj_t *tile = Ui::tile(EntitiesView::_grid, "", 40, "", false);
     lv_obj_add_event_cb(tile, slot_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
-    lv_obj_add_event_cb(tile, slot_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
-    lv_obj_add_event_cb(tile, slot_released, LV_EVENT_RELEASED, (void *)(intptr_t)i);
     EntitiesView::_tiles[i] = tile;
   }
-
-  // Shown while a scene is held down to be saved (the Nextion page's slider_save).
-  EntitiesView::_save = lv_bar_create(parent);
-  lv_obj_remove_style_all(EntitiesView::_save);
-  lv_obj_set_size(EntitiesView::_save, lv_pct(100), Theme::px(6));
-  lv_obj_set_style_radius(EntitiesView::_save, Theme::RADIUS_BAR, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(EntitiesView::_save, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(EntitiesView::_save, Theme::track(), LV_PART_MAIN);
-  lv_obj_set_style_radius(EntitiesView::_save, Theme::RADIUS_BAR, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(EntitiesView::_save, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(EntitiesView::_save, Theme::on(), LV_PART_INDICATOR);
-  // Always in the layout, invisible while idle: hiding it would resize the grid, and every tile
-  // would be sent again when a scene is saved.
-  lv_obj_set_style_bg_opa(EntitiesView::_save, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_bar_set_value(EntitiesView::_save, 0, LV_ANIM_OFF);
 }
 
 // Columns x rows for each page size. Portrait keeps the Nextion pages' grids (1x4, 2x4, 2x6);
@@ -138,7 +119,6 @@ void EntitiesView::show(const EntitiesState &state) {
     lv_obj_t *tile = EntitiesView::_tiles[i];
     const EntitySlot &slot = state.slots[i];
     bool shown = i < size && !slot.empty;
-    Ui::set_own_sound(tile, state.own_sound);
     // Empty slots keep their cell (the grid doesn't reflow) but draw nothing.
     Ui::set_visible(tile, shown);
     if (!shown) {
@@ -163,9 +143,4 @@ void EntitiesView::show(const EntitiesState &state) {
     }
     Ui::set_font(label, font);
   }
-  lv_opa_t track = state.save_progress >= 0 ? LV_OPA_COVER : LV_OPA_TRANSP;
-  if (lv_obj_get_style_bg_opa(EntitiesView::_save, LV_PART_MAIN) != track) {
-    lv_obj_set_style_bg_opa(EntitiesView::_save, track, LV_PART_MAIN);
-  }
-  Ui::set_bar(EntitiesView::_save, state.save_progress >= 0 ? state.save_progress : 0);
 }

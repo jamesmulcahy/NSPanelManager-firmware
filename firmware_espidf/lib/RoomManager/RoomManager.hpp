@@ -162,74 +162,6 @@ public:
   static esp_err_t replace_home_page_status_all_rooms(std::shared_ptr<NSPanelRoomStatus> status);
 
   /**
-   * @brief Get an NSPanelRoomEntitiesPage status object for the currently selected room that contains all entities to be displayed and their values
-   * @param status: Reference to where to save NSPanelRoomEntitiesPage to
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED
-   */
-  static esp_err_t get_current_room_entities_page_status(std::shared_ptr<NSPanelRoomEntitiesPage> *status);
-
-  /**
-   * @brief Go to the specified entities page
-   * @param room_id: The ID of the page to go to.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_entities_page_id(uint32_t page_id);
-
-  /**
-   * @brief Go to the first entities page for the currently selected room.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED
-   */
-  static esp_err_t go_to_first_entities_page();
-
-  /**
-   * @brief Navigate to the previous entities page in order and if needed, change to previous room with an entity page defined.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_previous_entities_page();
-
-  /**
-   * @brief Navigate to the next entities page in order and if needed, change to next room with an entity page defined.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_next_entities_page();
-
-  /**
-   * @brief Go to the first scenes page for the currently selected room.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED
-   */
-  static esp_err_t go_to_first_scenes_page();
-
-  /**
-   * @brief Navigate to the previous scenes page in order and if needed, change to previous room with an entity page defined.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_previous_scenes_page();
-
-  /**
-   * @brief Navigate to the next scenes page in order and if needed, change to next room with an entity page defined.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_next_scenes_page();
-
-  /**
-   * @brief Go to the first global scenes page.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED
-   */
-  static esp_err_t go_to_first_global_scenes_page();
-
-  /**
-   * @brief Navigate to the previous global scenes page in order and if needed wrap around to end.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_previous_global_scenes_page();
-
-  /**
-   * @brief Navigate to the next scenes page in order and if needed, wrap around to beginning.
-   * @return ESP_OK if operation was successful, otherwise ESP_ERR_NOT_FINISHED or ESP_ERR_NOT_FOUND
-   */
-  static esp_err_t go_to_next_global_scenes_page();
-
-  /**
    * @brief Register event handler for events.
    * @param event_id: The event id to subscribe to.
    * @param event_handler: The event handler callback to register
@@ -261,11 +193,10 @@ private:
   static inline mqtt::Subscription _room_names_subscription;
   static inline esp_timer_handle_t _room_names_scan_timer = NULL;
 
-  // The mqtt::Subscription callbacks, on mqtt_dispatch. context is the room or entities page id the
+  // The mqtt::Subscription callbacks, on mqtt_dispatch. context is the room id the
   // hold was taken for; a state for any other than the current one is from a hold since replaced.
   static void _handle_room_state(const mqtt::Message &message, void *context);
   static void _handle_all_rooms_state(const mqtt::Message &message, void *context);
-  static void _handle_entities_page_state(const mqtt::Message &message, void *context);
   static void _handle_room_names_scan(const mqtt::Message &message, void *context);
   static void _handle_room_layout(const mqtt::Message &message, void *context);
   static void _handle_tile_state(const mqtt::Message &message, void *context);
@@ -301,12 +232,6 @@ private:
    */
   static void _nspanel_room_status_shared_ptr_deleter(NSPanelRoomStatus *status);
 
-  /**
-   * Function used when shared_ptr goes out of scope. Used to delete the underlying object
-   * using the nspanel_room_entities_page__free_unpacked function
-   */
-  static void _nspanel_room_entities_page_shared_ptr_deleter(NSPanelRoomEntitiesPage *status);
-
   // Vars:
   // The holds on the topics below. _subscriptions_mutex serialises replacing them, from any task.
   static inline std::atomic<bool> _events_dropped = false;
@@ -315,7 +240,6 @@ private:
   static inline std::mutex _navigation_mutex;
   static inline mqtt::Subscription _home_page_subscription;
   static inline mqtt::Subscription _all_rooms_subscription;
-  static inline mqtt::Subscription _entities_page_subscription;
   // The current room's layout topic, and its tiles' state topics (under _subscriptions_mutex), in the order held.
   static inline MutexWrapped<std::string> _current_layout_topic;
   static inline mqtt::Subscription _layout_subscription;
@@ -351,18 +275,6 @@ private:
 
   // Mutex to only allow one task at the time to access the status of the home page
   static inline SemaphoreHandle_t _home_page_mutex;
-
-  // Current entities page that is showing
-  static inline std::shared_ptr<NSPanelRoomEntitiesPage> _entities_page;
-
-  // The MQTT topic to receive EntitiesPage protobuf object from.
-  static inline MutexWrapped<std::string> _current_entities_page_status_topic;
-
-  // The currently selected entity page ID
-  static inline std::atomic<uint32_t> _current_entities_page_id;
-
-  // Mutex to allow only one task at the time to access the current entities page shared_ptr
-  static inline SemaphoreHandle_t _entities_page_mutex;
 
   // Task handle to task that loads all rooms via MQTT
   static inline TaskHandle_t _load_all_rooms_task_handle;

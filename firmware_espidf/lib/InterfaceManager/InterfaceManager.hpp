@@ -51,7 +51,7 @@ public:
   static bool is_dispatched(esp_event_loop_handle_t event_loop, esp_event_base_t event_base);
 
   /**
-   * Show the room pages (RoomPages::show_home()), the panel's home page. NSPanelConfig.default_page is ignored.
+   * Show the room pages (RoomPages::show_home()), the panel's home page.
    */
   static void show_default_page();
 

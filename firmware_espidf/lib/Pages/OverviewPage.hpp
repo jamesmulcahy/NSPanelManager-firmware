@@ -18,7 +18,7 @@ struct OverviewState; // LvglRenderer/OverviewView.hpp
  * RoomPages'; this fills the view's state and handles its taps.
  *
  * Lights: the master toggle and level, the colour temperature and the two light groups' levels, from the room's
- * status. They send the commands the home page sent (FirstPageTurnLightOn: ALL for the master, CEILING_LIGHTS for
+ * status. They send FirstPageTurnLightOn/Off (ALL for the master, CEILING_LIGHTS for
  * group A, TABLE_LIGHTS for group B). A scene chip sends TileTap{SCENE, id}.
  *
  * The three rows below are derived from the room's tile states (RoomRows.hpp), and redrawn when one of those

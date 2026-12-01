@@ -227,6 +227,8 @@ on port 80 (same LAN/VLAN or a firewall rule). Phase 4 may route this through MQ
 
 ## 9. Phase 3a UI decisions (for 3b)
 
+> The room pages replaced the home page (`HomePage`/`HomeView`) and its mic button was removed with it. The table below is the design for putting the button back on a room page.
+
 | Decision | Detail |
 |---|---|
 | Where | A hard-coded mic button on the home page (`HomeView`), beside the ceiling/table tiles and the sliders. Not configurable, no layout refactor |

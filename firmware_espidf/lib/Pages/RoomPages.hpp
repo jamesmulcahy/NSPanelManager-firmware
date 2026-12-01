@@ -110,8 +110,7 @@ public:
   static std::shared_ptr<NSPanelRoomStatus> status();
 
   /**
-   * How many main-page lights the room has, from the group counts (num_lights, 16-25) or, from a manager that
-   * does not send them yet, the ceiling and table counts.
+   * How many main-page lights the room has, from the group counts (num_lights, 16-25).
    */
   static int light_count(const NSPanelRoomStatus &status);
 
