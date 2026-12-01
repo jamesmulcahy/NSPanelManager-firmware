@@ -863,6 +863,10 @@ void Nextion::terminal_drain() {
   uart_flush_input(UART_NUM_2);
 }
 
+void Nextion::terminal_wait_tx_done(TickType_t timeout) {
+  uart_wait_tx_done(UART_NUM_2, timeout);
+}
+
 esp_err_t Nextion::terminal_set_uart_baud(uint32_t baud) {
   uart_wait_tx_done(UART_NUM_2, pdMS_TO_TICKS(500));
   esp_err_t result = uart_set_baudrate(UART_NUM_2, baud);
