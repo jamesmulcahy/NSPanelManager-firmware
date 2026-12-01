@@ -44,9 +44,12 @@ def turn(rig, direction):
 def stall_gui(rig, ms):
     """Parks the GUI task for `ms` (the firmware's QEMU-only lvgl_stall command, queued on it like a draw), so what
     the next commands do happens in front of a GUI task that has drawn nothing yet. The command returns at once;
-    the touch commands that follow are injected while it sleeps, and everything is then handled in order."""
+    the touch commands that follow are injected while it sleeps, and everything is then handled in order.
+
+    No wait after it: the touch commands go on the same topic, and the panel's MQTT task handles them in order, so
+    the stall is queued on the GUI task before the first press. The stall then starts about when the first touch
+    does. Waiting here only uses up the stall before the touches arrive."""
     rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps({"command": "lvgl_stall", "ms": ms}))
-    time.sleep(0.3)  # The command has reached the GUI task before the first touch does
 
 
 def go_to_tile_page(rig, page):
@@ -425,7 +428,9 @@ def test_a_tap_straight_after_a_swipe_goes_to_the_tile_that_was_drawn_or_nowhere
     rig = awake
     go_to_tile_page(rig, 0)
     mark, log = rig.manager.command_mark(), rig.panel.mark()
-    stall_gui(rig, 400)  # Shorter than a swipe's wait for the GUI task to see the press (500 ms)
+    # Starting at the swipe's press, the stall must outlast the 100 ms swipe and reach the tap's press, and end
+    # within 500 ms of the swipe's release (how long a swipe waits for the GUI task to see its press).
+    stall_gui(rig, 400)
     swipe(rig, 270, 115, 50, 115, hold_ms=100)
     swipe(rig, *tile_xy(3), *tile_xy(3), hold_ms=20)
     rig.panel.wait_for_log(TILE_PAGE % 1, since=log, timeout=60)
