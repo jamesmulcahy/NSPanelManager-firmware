@@ -1,8 +1,9 @@
 """The overview's media, all-covers and climate rows (ROOM_PAGES_PLAN.md, F4).
 
-The panel derives the rows from the room's tile states: the media player that is playing (else the first), the
-covers as one, and the first thermostat. The overview logs the rows once per change ("OverviewPage: Rows: ..."),
-which the tests read; the taps are the US layout's (see shared_behaviour.py).
+The panel derives the rows from the room's tile states: the playing or paused media player whose playback state
+changed most recently (else the first), the covers as one, and the first thermostat. The overview logs the rows
+once per change ("OverviewPage: Rows: ..."), which
+the tests read; the taps are the US layout's (see shared_behaviour.py).
 """
 
 import time
@@ -36,7 +37,7 @@ def test_the_rows_show_the_offices_media_covers_and_climate(awake):
     awake.nextion.screenshot("rows")
 
 
-def test_the_media_row_shows_the_playing_player_and_follows_the_next_one(awake):
+def test_the_media_row_follows_the_most_recently_changed_player(awake):
     rig = awake
     room = rig.manager.rooms[1]
     wait_for_rows(rig, r"media Office Sonos \[ - \] not playing")
@@ -47,19 +48,24 @@ def test_the_media_row_shows_the_playing_player_and_follows_the_next_one(awake):
     rig.manager.publish_layout(1)
     wait_for_rows(rig, r"media Office Speaker \[Harvest Moon - Neil Young\] playing", since=mark)
 
-    # The first player starts too: the first playing one in the room's order is shown.
+    # The first player starts too: the most recent change is shown.
     mark = rig.panel.mark()
     rig.manager.set_tile_state(1, TileKind.MEDIA_PLAYER, 101, state=pb_state("PLAYING"), media_title="Yellow", media_artist="Coldplay")
     wait_for_rows(rig, r"media Office Sonos \[Yellow - Coldplay\] playing", since=mark)
 
-    # It stops: back to the one still playing.
+    # It pauses: it stays on the row, though the other is still playing.
     mark = rig.panel.mark()
     rig.manager.set_tile_state(1, TileKind.MEDIA_PLAYER, 101, state=pb_state("PAUSED"))
-    wait_for_rows(rig, r"media Office Speaker \[Harvest Moon - Neil Young\] playing", since=mark)
+    wait_for_rows(rig, r"media Office Sonos \[Yellow - Coldplay\] not playing", since=mark)
 
-    # Neither plays: the first player, with its own track.
+    # The other pauses later: the most recent change is shown.
     mark = rig.panel.mark()
     rig.manager.set_tile_state(1, TileKind.MEDIA_PLAYER, 102, state=pb_state("PAUSED"))
+    wait_for_rows(rig, r"media Office Speaker \[Harvest Moon - Neil Young\] not playing", since=mark)
+
+    # It goes idle: back to the one still paused.
+    mark = rig.panel.mark()
+    rig.manager.set_tile_state(1, TileKind.MEDIA_PLAYER, 102, state=pb_state("IDLE"))
     wait_for_rows(rig, r"media Office Sonos \[Yellow - Coldplay\] not playing", since=mark)
     assert not rig.nextion.terminal.faults
 
