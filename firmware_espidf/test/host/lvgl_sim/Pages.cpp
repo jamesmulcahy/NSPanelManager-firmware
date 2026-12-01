@@ -685,12 +685,9 @@ static void build_menu(lv_obj_t *root, bool landscape) {
   MenuView::build(root, landscape);
   DialogView::build(root, landscape);
   menu = MenuState();
-  menu.items[0] = {NSPM_ICON_SHIELD_HOME, "ON", "Coming soon...", true};
-  menu.items[1] = {NSPM_ICON_WEATHER_NIGHT, "ON", "Coming soon...", true};
-  menu.items[2] = {NSPM_ICON_SHIELD_OFF, "Disarmed", "Coming soon...", false};
-  menu.items[3] = {NSPM_ICON_PALETTE, "Look", "", false};
-  menu.items[4] = {NSPM_ICON_SPRAY_BOTTLE, "Clean screen", "", false};
-  menu.items[5] = {NSPM_ICON_TIMER_OUTLINE, "Timers", "4:32", true, true};
+  menu.items[0] = {NSPM_ICON_PALETTE, "Look", "", false};
+  menu.items[1] = {NSPM_ICON_SPRAY_BOTTLE, "Clean screen", "", false};
+  menu.items[2] = {NSPM_ICON_TIMER_OUTLINE, "Timers", "4:32", true, true};
   MenuView::show(menu);
 }
 static DialogState reboot_dialog() {

@@ -21,7 +21,7 @@ from test_lvgl_terminal import settle, swipe_down, upright_rgb565, wake_to_home
 
 pytestmark = pytest.mark.skipif(TERMINAL is None, reason="needs the LVGL UI: NSPM_QEMU_TERMINAL=us|eu-on-us (the default)")
 
-US_MENU_TIMERS = (238, 407)
+US_MENU_TIMERS = (82, 265)
 US_ROLLER_X = {"hours": 56, "minutes": 160, "seconds": 264}
 # Rows of a roller, as the screen shows it: the selected row is in the middle, and a tap on another row
 # selects it. Two rows either side are visible.

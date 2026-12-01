@@ -16,7 +16,8 @@ void MenuView::build(lv_obj_t *parent, bool landscape) {
   MenuView::_title = header.title;
   lv_obj_add_event_cb(header.back, menu_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
 
-  // 2 x 3 on a portrait screen, as the US page; 3 x 2 on a landscape one, as the EU page.
+  // A 2 x 3 grid on a portrait screen, as the US page; 3 x 2 on a landscape one, as the EU page. The
+  // items fill it from the top left, at the HMI's tile size, leaving the rest empty.
   lv_obj_t *grid = Ui::fill(parent, LV_FLEX_FLOW_ROW);
   static const int32_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   static const int32_t three[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
