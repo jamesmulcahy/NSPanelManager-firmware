@@ -253,6 +253,10 @@ esp_err_t ConfigManager::load_config() {
     }
   }
 
+  if (config_data.contains("tz_posix") && config_data["tz_posix"].is_string()) {
+    ConfigManager::tz_posix = config_data["tz_posix"].get<std::string>();
+  }
+
   if (config_data.contains("lvgl_look_unconfirmed") && config_data["lvgl_look_unconfirmed"].is_boolean()) {
     ConfigManager::lvgl_look_unconfirmed = config_data["lvgl_look_unconfirmed"].get<bool>();
   }
@@ -341,6 +345,7 @@ void ConfigManager::create_default() {
   ConfigManager::lvgl_look_unconfirmed = false;
   ConfigManager::loop_watchdog = false;
   ConfigManager::timers.clear();
+  ConfigManager::tz_posix = "";
 }
 
 std::string ConfigManager::_serialise() {
@@ -356,6 +361,7 @@ std::string ConfigManager::_serialise() {
   for (const auto &timer : ConfigManager::timers) {
     json["timers"].push_back({{"duration_s", timer.duration_s}, {"deadline_epoch_s", timer.deadline_epoch_s}});
   }
+  json["tz_posix"] = ConfigManager::tz_posix;
   json["wifi_hostname"] = ConfigManager::wifi_hostname;
   json["wifi_ssid"] = ConfigManager::wifi_ssid;
   json["wifi_psk"] = ConfigManager::wifi_psk;

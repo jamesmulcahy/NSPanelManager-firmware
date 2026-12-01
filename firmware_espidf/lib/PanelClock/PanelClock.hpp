@@ -18,14 +18,16 @@ enum panel_clock_event {
 // Sets the panel's wall clock by SNTP, from the NTP server the DHCP server names (option 42), and otherwise from
 // the time the manager sends on nspanel/mqttmanager_<address>/status/epoch. The manager's time is only used while
 // SNTP has not synced recently (_SNTP_FRESH_FOR_SYNC_INTERVALS), so a network without an NTP server, or one whose
-// server is down, still gets the time. The timezone comes from NSPanelConfig.tz_posix. With no NTP server and an
-// older manager, which sends neither, the clock is never set and is_set() stays false, so anything using the wall
-// clock must check is_set() first.
+// server is down, still gets the time. The timezone comes from NSPanelConfig.tz_posix, and is kept in config.json
+// (ConfigManager::tz_posix) and applied at boot, so local time is right from the first SNTP sync, before the manager
+// is reachable or without it. With no NTP server and an older manager, which sends neither, the clock is never set
+// and is_set() stays false, so anything using the wall clock must check is_set() first.
 class PanelClock {
 public:
   /**
-   * @brief Start SNTP, taking its server from DHCP. Call after WiFiManager::init() and before
-   * WiFiManager::start_client(): lwIP only takes the NTP server from a DHCP lease that arrives once this has run.
+   * @brief Apply the timezone saved in config.json and start SNTP, taking its server from DHCP. Call after
+   * ConfigManager::load_config(), after WiFiManager::init() and before WiFiManager::start_client(): lwIP only takes
+   * the NTP server from a DHCP lease that arrives once this has run.
    */
   static void start_sntp();
 
@@ -44,7 +46,7 @@ public:
 private:
   /**
    * @brief Subscribe to the epoch topic for the current manager address, moving the subscription if the
-   * address has changed, and apply the timezone from the config.
+   * address has changed, and apply the timezone from the config, saving it to config.json if it differs.
    */
   static void _config_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
 
@@ -77,9 +79,9 @@ private:
 
   /**
    * @brief Set the TZ environment variable to tz_posix and call tzset(), unless it is already set to that.
-   * An empty rule unsets TZ, so local time is UTC.
+   * An empty rule unsets TZ, so local time is UTC. @param source names where the rule came from, for the log.
    */
-  static void _apply_timezone(const char *tz_posix);
+  static void _apply_timezone(const std::string &tz_posix, const char *source);
 
   /**
    * @brief Log the local time, as the panel's own clock and timezone give it, so the rule newlib actually applied
@@ -102,6 +104,7 @@ private:
   static inline std::atomic<uint32_t> _generation = 0;
   static inline std::string _epoch_topic;
 
-  // Only accessed from the default event loop task.
+  // Only accessed from app_main (start_sntp(), before the default event loop runs any of this class's handlers) and
+  // then the default event loop task.
   static inline std::string _tz_posix;
 };

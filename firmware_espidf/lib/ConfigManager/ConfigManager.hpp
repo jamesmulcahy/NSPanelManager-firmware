@@ -194,6 +194,11 @@ public:
   };
   static inline std::vector<PersistedTimer> timers;
 
+  // The POSIX TZ rule from the manager's last config (NSPanelConfig.tz_posix), applied at boot (PanelClock) so the
+  // panel shows local time as soon as SNTP sets the clock, before the manager is reachable, or without it. Empty
+  // for UTC, as before any config has given one.
+  static inline std::string tz_posix;
+
 private:
   // The save lock: recursive, so that change() can save while holding it. Bounded by SAVE_LOCK_TIMEOUT_MS.
   static bool _lock();
