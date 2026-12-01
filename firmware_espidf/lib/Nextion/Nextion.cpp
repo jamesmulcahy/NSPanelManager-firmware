@@ -37,6 +37,7 @@ esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
   esp_event_handler_register(NEXTION_EVENT, ESP_EVENT_ANY_ID, Nextion::_wait_for_event_event_handler, NULL);
 
   Nextion::_current_nextion_state = nextion_state_t::INITIALIZING;
+  Nextion::_recognised = recognised;
   if constexpr (!Nextion::present()) {
     ESP_LOGI("Nextion", "This board has no Nextion display.");
     return ESP_OK; // And stays INITIALIZING: see present()
@@ -154,7 +155,7 @@ esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
     Nextion::restart();
     Nextion::_connect_at_default_baud(BANNER_RETRY_WAIT_MS);
   }
-  Nextion::_switch_to_operating_baud();
+  Nextion::_switch_to_operating_baud_unless_terminal();
 
   Nextion::_current_nextion_state = nextion_state_t::RUNNING;
 
@@ -311,6 +312,32 @@ void Nextion::recover_link() {
   Nextion::log_link_baud();
 }
 
+bool Nextion::_terminal_sets_link_baud() {
+  // What LvglUi::init() decides LVGL on: no NSPM banner, and a `connect` reply (up to its terminator)
+  // that `recognised` knows. If LVGL then fails to start, nothing writes to the display at all.
+  if (Nextion::_recognised == nullptr || Nextion::_has_received_nspm_flag) {
+    return false;
+  }
+  std::string identity = Nextion::identity();
+  size_t end = identity.find('\xFF');
+  if (end != std::string::npos) {
+    identity.resize(end);
+  }
+  return Nextion::_recognised(identity.c_str());
+}
+
+void Nextion::_switch_to_operating_baud_unless_terminal() {
+  if (!Nextion::_terminal_sets_link_baud()) {
+    Nextion::_switch_to_operating_baud();
+    return;
+  }
+  // The terminal's setup moves the receiver to its own rate (NextionTerminal's STREAM_BAUD, 4 Mbaud)
+  // straight away, so a switch to the operating rate first would only cost its time (~150 ms and three
+  // connect round trips). The session starts at the link's rate, which the display answers at.
+  ESP_LOGI("Nextion", "Terminal TFT: staying at %lu baud for the terminal's setup; its receiver sets the rate.", Nextion::_link_baud.load());
+  Nextion::_link_baud_result = link_baud_result_t::TERMINAL;
+}
+
 uint32_t Nextion::get_link_baud() {
   return Nextion::_link_baud;
 }
@@ -326,6 +353,10 @@ void Nextion::log_link_baud() {
     break;
   case link_baud_result_t::SWITCHED:
     ESP_LOGI("Nextion", "Display link at %lu baud, the operating baud rate (default %lu).", link_baud, ConfigManager::communication_baud_rate);
+    break;
+  case link_baud_result_t::TERMINAL:
+    ESP_LOGI("Nextion", "Display link at %lu baud: a terminal TFT, whose receiver sets the rate (default %lu, operating baud rate not used).", link_baud,
+             ConfigManager::communication_baud_rate);
     break;
   case link_baud_result_t::FELL_BACK:
     ESP_LOGW("Nextion", "Display link at %lu baud: it did not answer at the operating baud rate %lu, so it was power-cycled back to its default.", link_baud, ConfigManager::operating_baud_rate);
@@ -347,6 +378,7 @@ std::string Nextion::get_link_baud_warning() {
     return text;
   case link_baud_result_t::NOT_REQUESTED:
   case link_baud_result_t::SWITCHED:
+  case link_baud_result_t::TERMINAL:
     break;
   }
   return {};
@@ -857,7 +889,7 @@ void Nextion::terminal_release(bool restart_display) {
 
   if (restart_display) {
     Nextion::_connect_at_default_baud();
-    Nextion::_switch_to_operating_baud();
+    Nextion::_switch_to_operating_baud_unless_terminal();
   }
   if (xSemaphoreTake(Nextion::_nextion_state_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
     Nextion::_current_nextion_state = nextion_state_t::RUNNING;
