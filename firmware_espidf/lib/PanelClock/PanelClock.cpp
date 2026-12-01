@@ -19,6 +19,10 @@ ESP_EVENT_DEFINE_BASE(PANEL_CLOCK_EVENT);
 void PanelClock::start_sntp() {
   esp_log_level_set("PanelClock", ConfigManager::log_level);
 
+  // The manager's last timezone, so local time is right as soon as SNTP sets the clock, without waiting for the
+  // manager's config (which may never come, if the manager is down).
+  PanelClock::_apply_timezone(ConfigManager::tz_posix, "config.json");
+
   // No servers of its own: the panel only asks the NTP server the network names, never one on the internet.
   // Without one, the manager's time is all there is.
   esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(0, {});
@@ -131,7 +135,17 @@ void PanelClock::_config_event_handler(void *arg, esp_event_base_t event_base, i
   std::shared_ptr<NSPanelConfig> config;
   if (NSPM_ConfigManager::get_config(&config) == ESP_OK) {
     // An older manager doesn't send tz_posix, which then decodes as an empty string.
-    PanelClock::_apply_timezone(config->tz_posix);
+    std::string tz_posix = config->tz_posix != NULL ? config->tz_posix : "";
+    PanelClock::_apply_timezone(tz_posix, "manager");
+    // Kept for the next boot. Only this task changes ConfigManager::tz_posix, so reading it here needs no lock.
+    if (tz_posix != ConfigManager::tz_posix) {
+      if (ConfigManager::change(CONFIG_SAVE_BY_TIMEZONE, [&tz_posix]() { ConfigManager::tz_posix = tz_posix; }) == ESP_OK) {
+        ESP_LOGI("PanelClock", "Saved timezone '%s'.", tz_posix.c_str());
+      } else {
+        ESP_LOGW("PanelClock", "Failed to save timezone '%s'; the next boot starts with '%s' until the manager sends it again.", tz_posix.c_str(),
+                 ConfigManager::tz_posix.c_str());
+      }
+    }
   } else {
     ESP_LOGE("PanelClock", "Failed to get config, keeping the current timezone.");
   }
@@ -181,8 +195,7 @@ void PanelClock::_mqtt_message_handler(const mqtt::Message &message, void *conte
   PanelClock::_clock_was_set(PanelMetrics::CLOCK_SOURCE_MANAGER, epoch_ms.value());
 }
 
-void PanelClock::_apply_timezone(const char *tz_posix) {
-  std::string rule = tz_posix != NULL ? tz_posix : "";
+void PanelClock::_apply_timezone(const std::string &rule, const char *source) {
   if (rule == PanelClock::_tz_posix) {
     return;
   }
@@ -191,10 +204,10 @@ void PanelClock::_apply_timezone(const char *tz_posix) {
   // half-applied rule.
   if (rule.empty()) {
     unsetenv("TZ");
-    ESP_LOGI("PanelClock", "No timezone from manager, local time is UTC.");
+    ESP_LOGI("PanelClock", "No timezone from %s, local time is UTC.", source);
   } else {
     setenv("TZ", rule.c_str(), 1);
-    ESP_LOGI("PanelClock", "Timezone set from manager to '%s'.", rule.c_str());
+    ESP_LOGI("PanelClock", "Timezone set from %s to '%s'.", source, rule.c_str());
   }
   tzset();
   PanelClock::_tz_posix = rule;

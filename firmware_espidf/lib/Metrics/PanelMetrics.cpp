@@ -303,6 +303,7 @@ constexpr MetricDesc registry[] = {
     CONFIG_SAVES_BY(CONFIG_SAVE_BY_GUI_UPDATE, "gui_update"),
     CONFIG_SAVES_BY(CONFIG_SAVE_BY_COMMAND, "command"),
     CONFIG_SAVES_BY(CONFIG_SAVE_BY_WEB_UI, "web_ui"),
+    CONFIG_SAVES_BY(CONFIG_SAVE_BY_TIMEZONE, "timezone"),
     metric("nspanel_config_write_duration_seconds", config_write_duration),
     metric("nspanel_config_written_bytes_total", config_written_bytes),
     metric("nspanel_config_file_bytes", config_file_bytes),
