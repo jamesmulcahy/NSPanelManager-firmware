@@ -184,6 +184,12 @@ extern "C" void app_main() {
     break;
   }
 
+  // Power-cycle the display and connect to it now, on a task of its own, so that the TFT boots while
+  // the rest is set up: it takes ~3 s, mostly waiting for the TFT. It needs only the loaded config.
+  // InterfaceManager::init() waits for it, and does the rest of the display's setup (the UI, the
+  // loading page, and in AP mode the setup text) where it always has.
+  InterfaceManager::start_display();
+
   EventLoopWatchdog::set_enabled(ConfigManager::loop_watchdog);
 
   switch (ConfigManager::log_level) {

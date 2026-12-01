@@ -26,13 +26,65 @@
 #include <esp_log.h>
 #include <protobuf_nspanel.pb-c.h>
 
+void InterfaceManager::start_display() {
+  // Only Nextion::init() runs early. Everything after it in init() stays where it was: LvglUi::init()
+  // allocates LVGL's draw buffer from internal RAM (with a fallback to PSRAM), so it stays after the
+  // network managers' allocations, and the subscriptions, handlers and the loading page need MQTT,
+  // RoomManager's loop and the page tasks, which do not exist yet. Nextion::init() needs only the
+  // loaded config, the default event loop (its replies arrive as NEXTION_EVENTs) and its own tasks,
+  // and nothing else calls into Nextion before init() has waited for it.
+  InterfaceManager::_display_ready = xSemaphoreCreateBinary();
+  if (InterfaceManager::_display_ready == NULL) {
+    ESP_LOGE("InterfaceManager", "Failed to create the display bring-up semaphore; the display will start later, in init().");
+    return;
+  }
+  // Core 1 and priority 6, as page_transitions: the first picture waits on it. It spends nearly all
+  // its time waiting for the display, whose replies reach it through tasks above it (uart_event_task
+  // 12, the UART frame loop 8, sys_evt 20). Internal RAM stack, freed by _wait_for_display() a few
+  // seconds in, before LvglUi::init() allocates.
+  if (xTaskCreatePinnedToCore(InterfaceManager::_task_display_init, "display_init", 4096, NULL, 6, &InterfaceManager::_display_init_task, 1) != pdPASS) {
+    ESP_LOGE("InterfaceManager", "Failed to start the display bring-up task; the display will start later, in init().");
+    vSemaphoreDelete(InterfaceManager::_display_ready);
+    InterfaceManager::_display_ready = NULL;
+  }
+}
+
+void InterfaceManager::_task_display_init(void *param) {
+  InterfaceManager::_display_init_result = Nextion::init(NextionTerminal::is_receiver);
+  ESP_LOGD("InterfaceManager", "Display bring-up done, %u bytes of its stack never used.", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+  xSemaphoreGive(InterfaceManager::_display_ready);
+  // _wait_for_display() deletes this task. A task that deletes itself leaves its stack for the idle
+  // task to free, which can come after LvglUi::init() has allocated LVGL's draw buffer.
+  vTaskSuspend(NULL);
+}
+
+esp_err_t InterfaceManager::_wait_for_display() {
+  if (InterfaceManager::_display_ready == NULL) {
+    return Nextion::init(NextionTerminal::is_receiver); // start_display() was not called, or could not start its task.
+  }
+  // Nextion::init() takes ~3 s, and up to ~20 s for a display that sends nothing and is power-cycled
+  // again. Nothing below can go on without the display, as when init() ran it itself, so keep
+  // waiting, but say so.
+  while (xSemaphoreTake(InterfaceManager::_display_ready, pdMS_TO_TICKS(10000)) != pdTRUE) {
+    ESP_LOGW("InterfaceManager", "Still waiting for the display to come up.");
+  }
+  // Delete the task once it has suspended itself (right after the give): deleting a task that is not
+  // running frees its stack here and now, so the internal RAM is back before LvglUi::init() allocates.
+  for (int waited = 0; waited < 10 && eTaskGetState(InterfaceManager::_display_init_task) != eSuspended; waited++) {
+    vTaskDelay(1);
+  }
+  vTaskDelete(InterfaceManager::_display_init_task);
+  InterfaceManager::_display_init_task = NULL;
+  return InterfaceManager::_display_init_result;
+}
+
 void InterfaceManager::init() {
   esp_log_level_set("InterfaceManager", ConfigManager::log_level);
   InterfaceManager::_unshow_queue = xQueueCreate(8, sizeof(ShownPage *));
   xTaskCreatePinnedToCore(InterfaceManager::_task_unshow_page, "unshow_task", 4096, NULL, 6, NULL, 1);
   // Must exist before any handler below can notify it.
   xTaskCreatePinnedToCore(InterfaceManager::_task_page_transitions, "page_transitions", 8192, NULL, 6, &InterfaceManager::_page_transitions_task, 1);
-  esp_err_t nextion_init_result = Nextion::init(NextionTerminal::is_receiver);
+  esp_err_t nextion_init_result = InterfaceManager::_wait_for_display();
   if (nextion_init_result != ESP_OK) {
     ESP_LOGE("InterfaceManager", "Failed to initialize Nextion display. Will not continue with InterfaceManager!");
     return;

@@ -4,12 +4,23 @@
 #include <PageHandlers.hpp>
 #include <atomic>
 #include <esp_event.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
 #include <functional>
 #include <memory>
 #include <protobuf_nspanel.pb-c.h>
 
 class InterfaceManager {
 public:
+  /**
+   * @brief Start bringing the display up (Nextion::init()) on a task of its own, so that the TFT's
+   * power cycle and boot overlap the network setup. Call once, after ConfigManager has loaded the
+   * config (the baud rates) and before init(), which waits for it. If the task cannot be created,
+   * init() brings the display up itself, as it did before.
+   */
+  static void start_display();
+
   /**
    * @brief Initialize the InterfaceManager and the Nextion display. Start loading config and enter main interface.
    */
@@ -113,6 +124,16 @@ private:
   };
 
   static void _request_page(PageRequest page);
+
+  // start_display()'s task: runs Nextion::init(), stores its result and gives _display_ready.
+  static void _task_display_init(void *param);
+  // Nextion::init()'s result, from start_display()'s task, or from init() itself without one.
+  static esp_err_t _wait_for_display();
+  // Given once by _task_display_init when Nextion::init() has returned; NULL without that task.
+  static inline SemaphoreHandle_t _display_ready = NULL;
+  // start_display()'s task, which suspends itself when done; _wait_for_display() deletes it.
+  static inline TaskHandle_t _display_init_task = NULL;
+  static inline esp_err_t _display_init_result = ESP_FAIL;
 
   // No UI (!LvglUi::active()): the loading page's text, "Display update needed" and what the panel
   // knows (LoadingPage::legacy_secondary_text()). Written only on NSPM's legacy TFT; not while an update holds the screen.
