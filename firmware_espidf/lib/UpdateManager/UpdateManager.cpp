@@ -77,10 +77,9 @@ static void load_firmware_update_timing() {
   nvs_close(handle);
 }
 
-// Firmware OTA: erase in 64 KB blocks (the flash's fastest erase), pausing between them, and download
-// into an internal RAM buffer this size.
+// Firmware OTA: erase in 64 KB blocks (the flash's fastest erase), and download into an internal RAM
+// buffer this size.
 static constexpr size_t FIRMWARE_ERASE_STEP = 64 * 1024;
-static constexpr TickType_t FIRMWARE_ERASE_PAUSE = pdMS_TO_TICKS(50);
 static constexpr size_t FIRMWARE_DOWNLOAD_BUFFER_SIZE = 4096;
 
 static uint32_t ms_since(int64_t start_us) {
@@ -840,8 +839,10 @@ esp_err_t UpdateManager::_update_firmware_ota() {
   // Erase before opening the download: erasing stalls everything else (both cores wait while the
   // flash erases), and a download left idle that long can be dropped by the manager. Erasing as the
   // data arrives, as esp_https_ota does by default, stalls the download once per 4 KB sector instead.
-  // 64 KB block erases are the fastest per byte, but each holds the CPU for ~250 ms, so pause between
-  // them to let the network and the display stream catch up.
+  // 64 KB block erases are the fastest per byte. Each stalls both cores for ~250 ms, but needs no pause
+  // after it: this task runs at priority 2, so anything above it runs as soon as the erase returns, and
+  // esp_flash yields a tick before the next erase (CONFIG_SPI_FLASH_YIELD_DURING_ERASE), so the idle
+  // task runs too.
   // It only touches the inactive slot, which is unusable as soon as its first sector is erased anyway.
   const size_t erase_size = (firmware_size + partition->erase_size - 1) / partition->erase_size * partition->erase_size;
   for (size_t offset = 0; offset < erase_size; offset += FIRMWARE_ERASE_STEP) {
@@ -850,7 +851,6 @@ esp_err_t UpdateManager::_update_firmware_ota() {
       ESP_LOGE("UpdateManager", "Failed to erase %s at offset %zu: %s", partition->label, offset, esp_err_to_name(err));
       return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
     }
-    vTaskDelay(FIRMWARE_ERASE_PAUSE);
   }
   timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_ERASE] = ms_since(phase_start_us);
   ESP_LOGI("UpdateManager", "Erased %zu bytes of %s for the new firmware in %lu ms.", erase_size, partition->label, (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_ERASE]);
