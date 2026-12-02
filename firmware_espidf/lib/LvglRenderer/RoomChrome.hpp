@@ -20,6 +20,9 @@ struct RoomChromeState {
   // and a dropdown needs its options.
   std::vector<std::string> rooms;
   int room_index = -1;
+  // The board has microphones: the header gets a hold-to-talk button, built the first time this is set.
+  // The host sets it (the views know nothing of boards); false everywhere else, where nothing is built.
+  bool has_mic = false;
 };
 
 class RoomChrome {
@@ -32,6 +35,25 @@ public:
   // Whether the press being released was a swipe (the host detects them): the buttons then do nothing.
   // The owning view points it at its own is_swipe hook.
   bool (*is_swipe)() = nullptr;
+
+  // The hold-to-talk button (RoomChromeState::has_mic): pressed, released, or the press became a swipe.
+  // Shared by both room views (one is on screen at a time), so these are static. GUI task.
+  enum class MicAction { DOWN, UP, CANCEL };
+  static inline void (*on_mic)(MicAction action) = nullptr;
+  // The mic's input level, 0-100, polled while recording about every 50 ms.
+  static inline int (*mic_level)() = nullptr;
+  // Called with that poll while the button is pressed (the recorder's hold lease); not once it is released,
+  // deleted (a rebuild) or hidden.
+  static inline void (*mic_holding)() = nullptr;
+  // What a toast says it with: a tick, a cross, or a hint.
+  enum class Toast { OK, ERROR, HINT };
+  // GUI task: the button in its recording state (the meter running, polling mic_level) or idle again.
+  // No-ops unless the header was built with the button.
+  static void show_mic_recording(bool recording);
+  // GUI task: the meter, 0-100, without waiting for the poll (the simulator).
+  static void show_mic_level(int level);
+  // GUI task: a message under the header for about two seconds. No-op without the button.
+  static void show_toast(const std::string &text, Toast kind);
 
   // Builds the header at the top of `parent` and the footer at its bottom; returns the body area
   // between them, which the view lays out its content in.
@@ -55,6 +77,23 @@ private:
   lv_obj_t *_picker = NULL;
   lv_obj_t *_catcher = NULL; // Under the open room list: takes the tap that closes it
   std::string _options;      // As last given to the dropdown
+  lv_obj_t *_bar = NULL;     // The header: the mic goes into it, the toast under it
+
+  // The hold-to-talk button, shared (see above); built by show() when the state has a mic. Reset by build().
+  static inline lv_obj_t *_mic = NULL;
+  static inline lv_obj_t *_mic_icon = NULL;
+  static inline lv_obj_t *_mic_meter = NULL;
+  static inline lv_timer_t *_mic_timer = NULL;
+  static inline lv_obj_t *_toast = NULL;
+  static inline lv_obj_t *_toast_icon = NULL;
+  static inline lv_obj_t *_toast_text = NULL;
+  static inline lv_timer_t *_toast_timer = NULL;
+  static inline int _mic_shown = 0; // The meter as drawn: the level, decaying
+  void _build_mic(bool landscape);
+  static void _mic_event(lv_event_t *event);
+  static void _mic_deleted(lv_event_t *event);
+  static void _mic_poll(lv_timer_t *timer);
+  bool _landscape = false;
 
   static void _clicked(lv_event_t *event);
   static void _picker_event(lv_event_t *event);

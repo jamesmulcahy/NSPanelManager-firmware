@@ -98,6 +98,7 @@ void TilesPage::show(int tile_page) {
     TilesView::is_swipe = []() { return LvglUi::swiping(); };
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
     LvglUi::on_tick = []() { RoomPages::retry_dropped(); };
+    RoomPages::init_mic();
     RoomManager::request_room_names();
   }
   ESP_LOGD(TAG, "Showing tile page %d.", tile_page);
@@ -113,6 +114,7 @@ void TilesPage::show(int tile_page) {
 }
 
 void TilesPage::unshow() {
+  RoomPages::cancel_mic();
   TilesPage::_saving = false; // A save in progress stops: leaving the page cancels it
   // Event handlers stop with the page: InterfaceManager only dispatches to the current page.
 }

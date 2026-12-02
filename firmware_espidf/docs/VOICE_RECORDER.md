@@ -227,15 +227,15 @@ on port 80 (same LAN/VLAN or a firewall rule). Phase 4 may route this through MQ
 
 ## 9. Phase 3a UI decisions (for 3b)
 
-> The room pages replaced the home page (`HomePage`/`HomeView`) and its mic button was removed with it. The table below is the design for putting the button back on a room page.
+> The room pages replaced the home page (`HomePage`/`HomeView`) and its mic button was removed with it (#102). The button is back, in the header of the room pages (`RoomChrome`, shared by the overview and the tile pages), with the behaviour below; only `Where` and the swipe row differ from the home page's.
 
 | Decision | Detail |
 |---|---|
-| Where | A hard-coded mic button on the home page (`HomeView`), beside the ceiling/table tiles and the sliders. Not configurable, no layout refactor |
+| Where | An icon button in the room chrome header (`RoomChrome`, shared by the overview and the tile pages), between the clock and the `...` menu, the size of the header's arrows. Not configurable. It takes its width from the room name, which dots off when short of room, so the header has no "doesn't fit" case. The toast appears under the header, ending at the button |
 | Which boards | Shown only on boards with microphones (`BOARD_CUSTOM` today); absent elsewhere |
-| Doesn't fit | If the layout has no room for it, the panel logs a warning (`ESP_LOGW`) and shows no button |
+| Swipes | A press that becomes a swipe cancels the recording (`cancel()`), and the swipe turns the page as it does from anywhere else. Holding still never turns the page. Leaving the room page (a page turn, the screensaver, the screen off) with the finger down also cancels |
 | Gesture | Press = `start()`, release = `stop_and_send()`. **No slide-to-cancel.** `cancel()` stays for the test command and for a hold the UI loses (page left, screen off) |
-| While holding | A level meter only, from `level()` polled by an LVGL timer (~50 ms) |
+| While holding | A level meter only (a red fill rising behind the icon, the icon turns red), from `level()` polled by an LVGL timer (~50 ms) |
 | After release | A toast: "Failed" at once if `stop_and_send()` returns an error (including too short, under `MIN_MS = 300` ms); otherwise "Sent" or "Failed" when the result listener (`set_result_listener()`, called on `voice_rec` after the publish) reports, handed to LVGL with `lv_async_call` |
 | At 15 s | Sends automatically (`auto_send_at_limit`); the UI shows the same toast |
 | Targets | Fixed per panel: which speakers play it is decided on the HA side now and by the phase 4 panel config later; no picker on the panel |

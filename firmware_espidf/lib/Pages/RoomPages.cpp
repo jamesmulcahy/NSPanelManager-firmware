@@ -14,13 +14,131 @@
 #include <ScreensaverPage.hpp>
 #include <TilesPage.hpp>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <esp_log.h>
 #include <vector>
 
+#if defined(BOARD_CUSTOM)
+#include <LvglRenderer.hpp>
+#include <VoiceRecorder.hpp>
+#endif
+
 static const char *TAG = "RoomPages";
+
+#if defined(BOARD_CUSTOM)
+// Hold to talk (RoomChrome's mic button). LVGL is only touched by posting to its own task (LvglRenderer::post);
+// the result of a send comes from the recorder's task (voice_rec).
+namespace {
+// A press started a recording and neither its release, a cancel nor the recorder's own 15 s send has ended it.
+std::atomic<bool> mic_held = false;
+
+void mic_toast(const char *text, RoomChrome::Toast kind) {
+  std::string message = text;
+  LvglRenderer::post([message, kind]() { RoomChrome::show_toast(message, kind); });
+}
+
+void mic_idle() {
+  LvglRenderer::post([]() { RoomChrome::show_mic_recording(false); });
+}
+
+// voice_rec task: hand over to LvglUi's task, which orders it with the touches.
+void mic_result(bool sent, esp_err_t err, void *) {
+  LvglUi::defer([sent, err]() {
+    if (!RoomPages::showing()) {
+      return;
+    }
+    // The recorder sent on its own (the 15 s limit) with the finger still down: the button goes back to
+    // idle and the release that follows is ignored (mic_held is false). Not while a newer recording is
+    // under way: this is then the result of the one before.
+    if (VoiceRecorder::state() == VoiceRecorder::State::IDLE && mic_held.exchange(false)) {
+      mic_idle();
+    }
+    if (!sent) {
+      ESP_LOGW(TAG, "Voice message not sent: %s", esp_err_to_name(err));
+    }
+    mic_toast(sent ? "Sent" : "Failed", sent ? RoomChrome::Toast::OK : RoomChrome::Toast::ERROR);
+  });
+}
+
+// LvglUi's task.
+void mic_action(RoomChrome::MicAction action) {
+  switch (action) {
+  case RoomChrome::MicAction::DOWN: {
+    // Held only while the button is pressed (the hold lease): a release this page never gets (a rebuild
+    // under the finger, a dropped action) still ends the recording, within HOLD_LEASE_MS.
+    VoiceRecorder::Options options;
+    options.hold_lease = true;
+    // Held before start(), so that an unshow() on its own task from here on sees it and cancels.
+    mic_held = true;
+    esp_err_t err = VoiceRecorder::start(options);
+    if (err != ESP_OK) {
+      mic_held = false;
+      ESP_LOGW(TAG, "Could not start recording: %s", esp_err_to_name(err));
+      mic_toast("Failed", RoomChrome::Toast::ERROR);
+    } else if (!RoomPages::showing()) {
+      // The page went while start() ran; cancel_mic() may have looked before the recording existed.
+      mic_held = false;
+      VoiceRecorder::cancel();
+    } else {
+      VoiceRecorder::hold(); // The lease starts now: the meter's timer (which renews it) is created by the post below
+      LvglRenderer::post([]() { RoomChrome::show_mic_recording(true); });
+    }
+    break;
+  }
+  case RoomChrome::MicAction::UP: {
+    if (!mic_held.exchange(false)) {
+      break; // Nothing held: start() failed, or the recorder already sent at its limit
+    }
+    mic_idle();
+    esp_err_t err = VoiceRecorder::stop_and_send();
+    if (err == ESP_ERR_INVALID_SIZE) {
+      mic_toast("Hold to talk", RoomChrome::Toast::HINT); // Under VoiceRecorder::MIN_MS: a tap
+    } else if (err == ESP_ERR_INVALID_STATE) {
+      // The recorder ended it first (limit): its result listener reports.
+    } else if (err != ESP_OK) {
+      ESP_LOGW(TAG, "Could not send the recording: %s", esp_err_to_name(err));
+      mic_toast("Failed", RoomChrome::Toast::ERROR);
+    }
+    break; // ESP_OK: "Sent" or "Failed" when the listener reports
+  }
+  case RoomChrome::MicAction::CANCEL:
+    // The press became a swipe (or slid off): nothing is sent.
+    if (mic_held.exchange(false)) {
+      VoiceRecorder::cancel();
+      mic_idle();
+    }
+    break;
+  }
+}
+} // namespace
+#endif
+
+void RoomPages::init_mic() {
+#if defined(BOARD_CUSTOM)
+  RoomChrome::on_mic = [](RoomChrome::MicAction action) {
+    // GUI task: hand over, so that start() (up to ~1 s) never runs on it.
+    LvglUi::defer([action]() { mic_action(action); });
+  };
+  RoomChrome::mic_level = []() { return (int)VoiceRecorder::level(); };
+  RoomChrome::mic_holding = []() { VoiceRecorder::hold(); };
+  VoiceRecorder::set_result_listener(mic_result, nullptr);
+#endif
+}
+
+void RoomPages::cancel_mic() {
+#if defined(BOARD_CUSTOM)
+  // Left the page (or the screen went to the screensaver) with the finger on the mic button: nothing
+  // would send it, as the release no longer reaches the page.
+  if (mic_held.exchange(false)) {
+    ESP_LOGI(TAG, "Left the page while recording: cancelled.");
+    VoiceRecorder::cancel();
+    mic_idle(); // The header may outlive the page (the screen turning off): back to idle
+  }
+#endif
+}
 
 int RoomPages::light_count(const NSPanelRoomStatus &status) {
   return std::max<int>(status.num_lights, status.num_group_a_lights + status.num_group_b_lights);
@@ -252,6 +370,9 @@ void RoomPages::fill_chrome(RoomChromeState &chrome, int page_index, int page_co
   chrome.can_prev_room = chrome.can_next_room = chrome.rooms.size() > 1;
   chrome.page_index = page_index;
   chrome.page_count = page_count;
+#if defined(BOARD_CUSTOM)
+  chrome.has_mic = true; // The only board with microphones so far
+#endif
 
   std::shared_ptr<NSPanelConfig> config;
   if (PanelClock::is_set() && NSPM_ConfigManager::get_config(&config) == ESP_OK && config) {
