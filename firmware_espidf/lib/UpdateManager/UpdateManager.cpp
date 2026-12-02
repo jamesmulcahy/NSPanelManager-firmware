@@ -19,10 +19,12 @@
 #include <UpdateManager_event.hpp>
 #include <WiFiManager.hpp>
 #include <cmath>
-#include <esp_https_ota.h>
+#include <esp_heap_caps.h>
+#include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#include <nvs.h>
 #include <nlohmann/json.hpp>
 #if defined(BOARD_CUSTOM)
 #include <VoiceRecorder.hpp>
@@ -38,9 +40,56 @@ static constexpr int GUI_UPDATE_PROBE_ATTEMPTS = 10;
 static constexpr int GUI_UPDATE_DOWNLOAD_ATTEMPTS = 20;
 static constexpr TickType_t GUI_UPDATE_RETRY_DELAY = pdMS_TO_TICKS(2000);
 
+// The phase timings of the last successful firmware update, kept in NVS because the update ends in a
+// reboot. Read back at boot into PanelMetrics (nspanel_firmware_update_last_phase_milliseconds).
+static constexpr const char *FIRMWARE_TIMING_NVS_NAMESPACE = "update_mgr";
+static constexpr const char *FIRMWARE_TIMING_NVS_KEY = "fw_timing";
+struct FirmwareUpdateTiming {
+  uint32_t phase_ms[PanelMetrics::FIRMWARE_PHASE_COUNT];
+  uint32_t image_bytes;
+};
+
+static void store_firmware_update_timing(const FirmwareUpdateTiming &timing) {
+  nvs_handle_t handle;
+  esp_err_t err = nvs_open(FIRMWARE_TIMING_NVS_NAMESPACE, NVS_READWRITE, &handle);
+  if (err == ESP_OK) {
+    err = nvs_set_blob(handle, FIRMWARE_TIMING_NVS_KEY, &timing, sizeof(timing));
+    if (err == ESP_OK) {
+      err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+  }
+  if (err != ESP_OK) {
+    ESP_LOGW("UpdateManager", "Could not store the firmware update timing: %s", esp_err_to_name(err));
+  }
+}
+
+static void load_firmware_update_timing() {
+  nvs_handle_t handle;
+  if (nvs_open(FIRMWARE_TIMING_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+    return; // Nothing stored yet.
+  }
+  FirmwareUpdateTiming timing;
+  size_t length = sizeof(timing);
+  if (nvs_get_blob(handle, FIRMWARE_TIMING_NVS_KEY, &timing, &length) == ESP_OK && length == sizeof(timing)) {
+    PanelMetrics::firmware_update_timed(timing.phase_ms, timing.image_bytes);
+  }
+  nvs_close(handle);
+}
+
+// Firmware OTA: erase in 64 KB blocks (the flash's fastest erase), and download into an internal RAM
+// buffer this size.
+static constexpr size_t FIRMWARE_ERASE_STEP = 64 * 1024;
+static constexpr size_t FIRMWARE_DOWNLOAD_BUFFER_SIZE = 4096;
+
+static uint32_t ms_since(int64_t start_us) {
+  return (uint32_t)((esp_timer_get_time() - start_us) / 1000);
+}
+
 void UpdateManager::init() {
   esp_log_level_set("UpdateManager", ConfigManager::log_level);
   UpdateManager::_download_data_store_mutex = xSemaphoreCreateMutex();
+  load_firmware_update_timing();
 
   std::string command_topic = "nspanel/";
   command_topic.append(WiFiManager::mac_string());
@@ -770,83 +819,146 @@ esp_err_t UpdateManager::_update_firmware_ota() {
   // Send event that we actually started with firmware update
   esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_STARTED, NULL, 0, pdMS_TO_TICKS(500));
 
-  // Start actual firmware update
+  FirmwareUpdateTiming timing = {};
+  int64_t phase_start_us = esp_timer_get_time();
+  const esp_partition_t *partition = esp_ota_get_next_update_partition(NULL);
+  size_t firmware_size = 0;
+  if (partition == NULL) {
+    ESP_LOGE("UpdateManager", "No OTA partition to write the new firmware to.");
+    return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+  }
+  if (UpdateManager::_get_remote_file_size(firmware_download_url, &firmware_size) != ESP_OK) {
+    return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+  }
+  if (firmware_size > partition->size) {
+    ESP_LOGE("UpdateManager", "The new firmware (%zu bytes) does not fit in %s (%lu bytes).", firmware_size, partition->label, (unsigned long)partition->size);
+    return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+  }
+  ESP_LOGI("UpdateManager", "Will update firmware from %s. Remote file size: %zu bytes.", firmware_download_url.c_str(), firmware_size);
+
+  // Erase before opening the download: erasing stalls everything else (both cores wait while the
+  // flash erases), and a download left idle that long can be dropped by the manager. Erasing as the
+  // data arrives, as esp_https_ota does by default, stalls the download once per 4 KB sector instead.
+  // 64 KB block erases are the fastest per byte. Each stalls both cores for ~250 ms, but needs no pause
+  // after it: this task runs at priority 2, so anything above it runs as soon as the erase returns, and
+  // esp_flash yields a tick before the next erase (CONFIG_SPI_FLASH_YIELD_DURING_ERASE), so the idle
+  // task runs too.
+  // It only touches the inactive slot, which is unusable as soon as its first sector is erased anyway.
+  const size_t erase_size = (firmware_size + partition->erase_size - 1) / partition->erase_size * partition->erase_size;
+  for (size_t offset = 0; offset < erase_size; offset += FIRMWARE_ERASE_STEP) {
+    esp_err_t err = esp_partition_erase_range(partition, offset, std::min(FIRMWARE_ERASE_STEP, erase_size - offset));
+    if (err != ESP_OK) {
+      ESP_LOGE("UpdateManager", "Failed to erase %s at offset %zu: %s", partition->label, offset, esp_err_to_name(err));
+      return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+    }
+  }
+  timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_ERASE] = ms_since(phase_start_us);
+  ESP_LOGI("UpdateManager", "Erased %zu bytes of %s for the new firmware in %lu ms.", erase_size, partition->label, (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_ERASE]);
+
+  // Resuming at offset 0 of an erased range is a begin that does not erase again. (esp_ota_begin()
+  // differs only by the erase and, with rollback enabled, which it is not, an otadata reset.)
+  esp_ota_handle_t ota_handle = 0;
+  esp_err_t err = esp_ota_resume(partition, erase_size, 0, &ota_handle);
+  if (err != ESP_OK) {
+    ESP_LOGE("UpdateManager", "esp_ota_resume failed: %s", esp_err_to_name(err));
+    return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+  }
+
+  // Internal RAM: esp_flash_write() copies a PSRAM source 32 bytes at a time instead of programming whole pages.
+  uint8_t *buffer = (uint8_t *)heap_caps_malloc(FIRMWARE_DOWNLOAD_BUFFER_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (buffer == NULL) {
+    ESP_LOGE("UpdateManager", "No memory for a %zu-byte firmware download buffer.", FIRMWARE_DOWNLOAD_BUFFER_SIZE);
+    return UpdateManager::_firmware_ota_failed(&ota_handle, NULL, NULL);
+  }
+
+  phase_start_us = esp_timer_get_time();
   esp_http_client_config_t http_config = {};
   http_config.url = firmware_download_url.c_str();
   http_config.cert_pem = NULL;
   http_config.keep_alive_enable = true;
-
-  esp_err_t ret;
-  esp_https_ota_config_t config = {};
-  config.http_config = &http_config;
-
-  esp_https_ota_handle_t https_ota_handle = 0;
-  ret = esp_https_ota_begin(&config, &https_ota_handle);
-  if (ret != ESP_OK) {
-    ESP_LOGE("UpdateManager", "esp_https_ota_begin failed: %s", esp_err_to_name(ret));
-    esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FAILED, NULL, 0, pdMS_TO_TICKS(500));
-    return ESP_ERR_NOT_FINISHED;
+  esp_http_client_handle_t client = esp_http_client_init(&http_config);
+  if (client == NULL) {
+    ESP_LOGE("UpdateManager", "Failed to init HTTP client for %s.", firmware_download_url.c_str());
+    return UpdateManager::_firmware_ota_failed(&ota_handle, NULL, buffer);
   }
-
-  esp_app_desc_t app_desc;
-  ret = esp_https_ota_get_img_desc(https_ota_handle, &app_desc);
-  if (ret != ESP_OK) {
-    ESP_LOGE("UpdateManager", "esp_https_ota_get_img_desc failed");
-    esp_https_ota_abort(https_ota_handle);
-    esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FAILED, NULL, 0, pdMS_TO_TICKS(500));
-    return ESP_ERR_NOT_FINISHED;
+  err = esp_http_client_open(client, 0);
+  if (err != ESP_OK) {
+    ESP_LOGE("UpdateManager", "Failed to open %s: %s", firmware_download_url.c_str(), esp_err_to_name(err));
+    return UpdateManager::_firmware_ota_failed(&ota_handle, client, buffer);
   }
+  int64_t length = esp_http_client_fetch_headers(client);
+  int status = esp_http_client_get_status_code(client);
+  if (status != 200 || length != (int64_t)firmware_size) {
+    // A different length means the manager's file changed since the size was asked for.
+    ESP_LOGE("UpdateManager", "Manager answered the firmware download with status %d and %lld bytes, expected %zu bytes.", status, length, firmware_size);
+    return UpdateManager::_firmware_ota_failed(&ota_handle, client, buffer);
+  }
+  timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_CONNECT] = ms_since(phase_start_us);
 
-  // ret = UpdateManager::_validate_image_header(&app_desc);
-  // if (ret != ESP_OK) {
-  //   ESP_LOGE("UpdateManager", "image header verification failed");
-  //   return ESP_ERR_NOT_FINISHED;
-  // }
+  phase_start_us = esp_timer_get_time();
+  size_t written = 0;
+  int64_t last_progress_update_ms = 0;
+  while (written < firmware_size) {
+    int read = esp_http_client_read(client, (char *)buffer, std::min(FIRMWARE_DOWNLOAD_BUFFER_SIZE, firmware_size - written));
+    if (read <= 0) {
+      // 0 is the connection closing early, negative an error (a timeout included: esp_http_client
+      // already waited timeout_ms for data).
+      ESP_LOGE("UpdateManager", "Firmware download stopped after %zu of %zu bytes (read returned %d, errno %d).", written, firmware_size, read, esp_http_client_get_errno(client));
+      return UpdateManager::_firmware_ota_failed(&ota_handle, client, buffer);
+    }
+    err = esp_ota_write(ota_handle, buffer, read);
+    if (err != ESP_OK) {
+      ESP_LOGE("UpdateManager", "Failed to write firmware at offset %zu: %s", written, esp_err_to_name(err));
+      return UpdateManager::_firmware_ota_failed(&ota_handle, client, buffer);
+    }
+    written += read;
 
-  int firmware_size = esp_https_ota_get_image_size(https_ota_handle);
-  ESP_LOGI("UpdateManager", "Will update firmware from %s. Remote file size: %d bytes.", firmware_download_url.c_str(), firmware_size);
-
-  int data_read_len = 0;
-  float progress = 0;
-  uint64_t last_progress_update = 0;
-  while (true) {
-    ret = esp_https_ota_perform(https_ota_handle);
-    if (ret == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
-      if (esp_timer_get_time() / 1000 - last_progress_update > 250) {
-        // 250ms has passed since last check, update progress percentage.
-        data_read_len = esp_https_ota_get_image_len_read(https_ota_handle);
-        // Calculate progress to within 1 decimals
-        progress = (std::round(((double)data_read_len / (double)firmware_size) * 100) / 100) * 100;
-        esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_PROGRESS, &progress, sizeof(progress), pdMS_TO_TICKS(50));
-
-        // ESP_LOGD("UpdateManager", "Progress %d/%d (%f%%)", data_read_len, firmware_size, progress);
-        last_progress_update = esp_timer_get_time() / 1000;
-      }
-    } else if (ret == ESP_OK) {
-      progress = 100;
-      break;
-    } else {
-      break;
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    if (now_ms - last_progress_update_ms > 250) {
+      float progress = std::round((double)written * 100 / firmware_size);
+      // A helper task: never wait on the default loop's queue (CLAUDE.md, section 3). A dropped
+      // progress event is harmless, the next one comes 250 ms later.
+      esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_PROGRESS, &progress, sizeof(progress), 0);
+      last_progress_update_ms = now_ms;
     }
   }
+  timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_TRANSFER] = ms_since(phase_start_us);
+  esp_http_client_cleanup(client);
+  heap_caps_free(buffer);
 
-  // Finish the OTA update
-  if (ret == ESP_OK) {
-    ret = esp_https_ota_finish(https_ota_handle);
-    if (ret == ESP_OK) {
-      esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FINISHED, NULL, 0, pdMS_TO_TICKS(500));
-      ESP_LOGI("UpdateManager", "Firmware OTA update successful.");
-      return ESP_OK;
-    } else {
-      esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FAILED, NULL, 0, pdMS_TO_TICKS(500));
-      ESP_LOGE("UpdateManager", "Firmware OTA update failed: %s", esp_err_to_name(ret));
-      return ESP_ERR_NOT_FINISHED;
-    }
-  } else {
-    // esp_https_ota_finish frees the handle on its own; on this path it must be released explicitly.
-    esp_https_ota_abort(https_ota_handle);
-    esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FAILED, NULL, 0, pdMS_TO_TICKS(500));
-    ESP_LOGE("UpdateManager", "Firmware OTA update failed: %s", esp_err_to_name(ret));
-    return ESP_ERR_NOT_FINISHED;
+  phase_start_us = esp_timer_get_time();
+  err = esp_ota_end(ota_handle); // Verifies the image (header, chip, hash) and frees the handle, also on failure.
+  if (err == ESP_OK) {
+    err = esp_ota_set_boot_partition(partition);
   }
+  timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_FINISH] = ms_since(phase_start_us);
+  if (err != ESP_OK) {
+    ESP_LOGE("UpdateManager", "Firmware OTA update failed: %s", esp_err_to_name(err));
+    return UpdateManager::_firmware_ota_failed(NULL, NULL, NULL);
+  }
+
+  timing.image_bytes = firmware_size;
+  ESP_LOGI("UpdateManager", "Firmware update timing: erase %lu ms, connect %lu ms, transfer %lu ms, finish %lu ms, %lu bytes.",
+           (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_ERASE], (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_CONNECT],
+           (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_TRANSFER], (unsigned long)timing.phase_ms[PanelMetrics::FIRMWARE_PHASE_FINISH],
+           (unsigned long)timing.image_bytes);
+  store_firmware_update_timing(timing);
+  PanelMetrics::firmware_update_timed(timing.phase_ms, timing.image_bytes);
+  esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FINISHED, NULL, 0, pdMS_TO_TICKS(500));
+  ESP_LOGI("UpdateManager", "Firmware OTA update successful.");
+  return ESP_OK;
+}
+
+esp_err_t UpdateManager::_firmware_ota_failed(esp_ota_handle_t *ota_handle, esp_http_client_handle_t client, uint8_t *buffer) {
+  if (client != NULL) {
+    esp_http_client_cleanup(client);
+  }
+  if (buffer != NULL) {
+    heap_caps_free(buffer);
+  }
+  if (ota_handle != NULL) {
+    esp_ota_abort(*ota_handle);
+  }
+  esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::FIRMWARE_UPDATE_FAILED, NULL, 0, pdMS_TO_TICKS(500));
+  return ESP_ERR_NOT_FINISHED;
 }

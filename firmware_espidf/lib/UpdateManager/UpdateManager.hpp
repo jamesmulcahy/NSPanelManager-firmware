@@ -2,7 +2,7 @@
 #include <atomic>
 #include <esp_err.h>
 #include <esp_http_client.h>
-#include <esp_https_ota.h>
+#include <esp_ota_ops.h>
 #include <freertos/semphr.h>
 #include <MqttSubscriptions.hpp>
 #include <vector>
@@ -72,6 +72,12 @@ private:
    * Update the firmware of the ESP32 chip OTA from manager
    */
   static esp_err_t _update_firmware_ota();
+
+  /**
+   * Clean up a failed firmware OTA and post FIRMWARE_UPDATE_FAILED. Each argument may be NULL.
+   * @return ESP_ERR_NOT_FINISHED, for _update_firmware_ota() to return.
+   */
+  static esp_err_t _firmware_ota_failed(esp_ota_handle_t *ota_handle, esp_http_client_handle_t client, uint8_t *buffer);
 
   /**
    * Setup an HTTP Client with the correct headers. esp_http_client_cleanup is handled in case of errors but not in case of ESP_OK.
