@@ -45,7 +45,8 @@ bytes on the wire and the rate.
    pattern detection off.
 2. `connect` and the identity check.
 3. `bkcmd=0`, `sys0=4000000`, `sys1=1`, `sys2=<session>`, `touch_j`, each byte 190 µs apart and
-   each command 40 ms apart, as the nspanel-terminal host does; then the UART moves to 4 Mbaud and
+   each command sent in full and then given 10-20 ms (the nspanel-terminal host waits 40 ms from the
+   write); then the UART moves to 4 Mbaud and
    the receiver answers `READY` (or `READY_BRIGHTNESS`: live backlight, `set_brightness()`).
 4. Streaming: `draw()` copies (and turns) LVGL's band, hands it to the terminal task and returns
    without waiting, so LVGL renders the next band meanwhile; the next `draw()` waits for it. The

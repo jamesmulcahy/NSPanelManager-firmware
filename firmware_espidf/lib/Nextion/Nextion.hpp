@@ -153,6 +153,8 @@ public:
   static int terminal_write(const uint8_t *data, size_t size);
   static int terminal_read(uint8_t *data, size_t size, TickType_t timeout);
   static void terminal_drain();
+  // Wait (up to `timeout` ticks) until everything written has left the UART.
+  static void terminal_wait_tx_done(TickType_t timeout);
   // Wait for everything written to leave, then move the UART (not the display) to `baud`.
   static esp_err_t terminal_set_uart_baud(uint32_t baud);
 
@@ -312,7 +314,23 @@ private:
     SWITCHED,      // Running at the operating baud rate.
     FELL_BACK,     // The display did not answer at the operating baud rate; back at the default.
     UNSUPPORTED,   // The operating baud rate is not one the display accepts.
+    TERMINAL,      // A terminal TFT: not switched, as its receiver sets the rate (4 Mbaud) itself.
   };
+
+  // init()'s `recognised`, for _terminal_sets_link_baud().
+  static inline bool (*_recognised)(const char *identity) = nullptr;
+
+  /**
+   * Whether the display runs a terminal TFT that LVGL will drive: no NSPM banner, and `recognised`
+   * knows its `connect` reply, as LvglUi::init() decides. Its receiver then sets the link's rate itself.
+   */
+  static bool _terminal_sets_link_baud();
+
+  /**
+   * _switch_to_operating_baud(), except for a terminal TFT (_terminal_sets_link_baud()), which stays at
+   * its default rate until the terminal's setup moves it to the receiver's.
+   */
+  static void _switch_to_operating_baud_unless_terminal();
 
   static inline std::atomic<uint32_t> _link_baud = 0;
   static inline std::atomic<link_baud_result_t> _link_baud_result = link_baud_result_t::NOT_REQUESTED;

@@ -61,6 +61,10 @@ def test_unreadable_config_is_left_alone_and_the_setup_page_is_served(rig, conte
     wait_for_setup_page(rig)
     assert not rig.panel.log_lines(r"Main: Default config values has been applied")
     assert not rig.panel.log_lines(SAVED)
+    if rig.nextion.terminal_profile is not None:
+        # The display comes up in setup mode too (on its own task, while Wi-Fi starts), and LVGL
+        # draws the loading page with the access point's name on it.
+        rig.nextion.wait_for_rectangles(1, timeout=60)
 
     # A second boot finds the same file and does the same.
     mark = rig.panel.mark()

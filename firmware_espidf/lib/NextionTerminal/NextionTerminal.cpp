@@ -2,6 +2,7 @@
 // pixel drawn: build this file for speed, whatever the rest of the firmware is built with.
 #pragma GCC optimize("O2")
 
+#include <BootTiming.hpp>
 #include <ConfigManager.hpp>
 #include <NextionTerminal.hpp>
 #include <NextionTerminalCopy.hpp>
@@ -47,6 +48,9 @@ static constexpr int MAX_ATTEMPTS = 3;
 // The largest rectangle buffer worth taking from internal RAM (20 lines of a portrait screen is 12.8 KB).
 static constexpr size_t INTERNAL_JOB_BYTES = 16 * 1024;
 static constexpr int64_t STATS_LOG_INTERVAL_US = 10 * 1000 * 1000;
+// How long the session's setup lets the display act on what was sent, once it is all on the wire.
+// Two ticks at 100 Hz: at least 10 ms, at most 20.
+static constexpr uint32_t SETUP_SETTLE_MS = 20;
 
 uint32_t NextionTerminal::_now() {
   return (uint32_t)(esp_timer_get_time() / 1000);
@@ -426,7 +430,10 @@ bool NextionTerminal::_session_once() {
     // (it then answers 0x1A): end it with a bare terminator first, as NSPM's boot does.
     const uint8_t terminator[] = {0xFF, 0xFF, 0xFF};
     Nextion::terminal_write(terminator, sizeof(terminator));
-    vTaskDelay(pdMS_TO_TICKS(50));
+    // So the drain drops what the display answers to it (an error reply, at bkcmd's default). It
+    // answers within a few ms of the terminator arriving; one that comes later is skipped below.
+    Nextion::terminal_wait_tx_done(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(SETUP_SETTLE_MS));
     Nextion::terminal_drain();
     if (NextionTerminal::_command("connect")) {
       // Skip error replies (0x1A and the like) until comok, or the time is up.
@@ -472,7 +479,14 @@ bool NextionTerminal::_session_once() {
   for (const char *command : setup) {
     Nextion::terminal_drain();
     NextionTerminal::_command(command);
-    vTaskDelay(pdMS_TO_TICKS(40));
+    // nspanel-terminal's host waits 40 ms after each command. What that covers is the command
+    // reaching the display (~1 ms a byte at 9600 baud, a setup rate the TFT may be at) and the display
+    // acting on it before the next: the runtime runs commands in order from its own input buffer, and
+    // the receiver reads sys0..sys2 only at touch_j, so the order is what matters. bkcmd=0 silences
+    // replies; one from before it took effect is drained before the next command and before touch_j.
+    // Wait for the bytes to leave, then a short settle, rather than a fixed 40 ms from the write.
+    Nextion::terminal_wait_tx_done(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(SETUP_SETTLE_MS));
   }
   Nextion::terminal_drain();
   NextionTerminal::_command("touch_j"); // Runs the receiver, which moves to sys0's baud rate.
@@ -546,6 +560,7 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
       }
       if ((reply.status == protocol::READY || reply.status == protocol::READY_BRIGHTNESS) && engine.stage() == StreamEngine::Stage::IDLE) {
         ESP_LOGD(TAG, "Receiver ready%s.", reply.status == protocol::READY_BRIGHTNESS ? " (live brightness)" : "");
+        BootTiming::mark(BootTiming::RECEIVER_READY);
         NextionTerminal::_brightness_changed = true; // A new session starts at the TFT's own level.
         NextionTerminal::_set_streaming(true);
       } else if (reply.status == protocol::ERROR) {
@@ -607,6 +622,7 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
     if (job_active && job_done) {
       job_active = false;
       NextionTerminal::_rectangles++;
+      BootTiming::mark(BootTiming::FIRST_FRAME);
       NextionTerminal::_finish_job(true);
     }
     if (!NextionTerminal::_wanted && !exit_sent && engine.idle()) {
