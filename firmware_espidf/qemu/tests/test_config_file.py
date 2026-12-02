@@ -7,7 +7,9 @@ so a config delivered again and again is written once.
 """
 
 import json
+import socket
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -112,6 +114,92 @@ def test_saving_from_the_setup_page_replaces_an_unreadable_config(rig):
     assert files is not None, "LittleFS does not mount"
     config = json.loads(files["config.json"])
     assert config["wifi_ssid"] == "saved-from-setup", config
+
+
+def post_save_config(rig, body: bytes):
+    """POST /save_config without following a redirect: (status, body). None if the panel reset first."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    request = urllib.request.Request("http://127.0.0.1:%d/save_config" % rig.panel.web_port, data=body, method="POST")
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def assert_no_reboot(rig, boots: int, mark: int, seconds: float = 5) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        rig.panel.check_alive()
+        assert rig.panel.boots == boots, "the panel rebooted"
+        time.sleep(0.5)
+    assert not rig.panel.log_lines(SAVED, since=mark), "config.json was written"
+
+
+def test_empty_save_is_refused_and_an_unreadable_config_kept(rig):
+    """An empty post (not the setup page's form) used to save the defaults the panel runs on over an
+    unreadable config.json, and reboot. Now it is a 400, and nothing is saved."""
+    content = b"{not json"
+    rig.panel.raw_config_json = content
+    rig.start()
+    rig.panel.wait_for_log(r"Main: config\.json could not be loaded", timeout=120)
+    wait_for_setup_page(rig)
+
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    status, _ = post_save_config(rig, b"")
+    assert status == 400
+    rig.panel.wait_for_log(r"WebManager: Ignoring a save_config post without 'wifi_hostname'", since=mark, timeout=30)
+    assert_no_reboot(rig, boots, mark)
+
+    reboot_from_web_ui(rig)
+    files = read_littlefs(rig)
+    assert files is not None, "LittleFS does not mount"
+    assert files.get("config.json") == content, "config.json was changed: %r" % files.get("config.json")
+
+
+def test_oversized_save_is_refused(booted):
+    """A Content-Length over the cap gets a 413 before anything is allocated or read. Some of the body
+    is sent: esp_http_server only calls the handler once the first body bytes have arrived."""
+    rig = booted
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    with socket.create_connection(("127.0.0.1", rig.panel.web_port), timeout=30) as s:
+        s.sendall(b"POST /save_config HTTP/1.1\r\nHost: panel\r\n"
+                  b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000000\r\n\r\n"
+                  b"wifi_ssid=x")
+        reply = s.recv(1024)
+    assert reply.startswith(b"HTTP/1.1 413"), reply
+    assert_no_reboot(rig, boots, mark)
+    status, _ = rig.http_get("/config_data")
+    assert status == 200
+
+
+def test_unchanged_save_neither_saves_nor_reboots(booted):
+    """The setup page's form posted back as it was loaded (passwords left empty) changes nothing."""
+    rig = booted
+    _, current = rig.http_get("/config_data")
+    form = {
+        "wifi_hostname": current["wifi_hostname"],
+        "log_level": str(current["log_level"]),
+        "serial_log": str(current["serial_log"]),
+        "wifi_ssid": current["wifi_ssid"],
+        "wifi_psk": "",
+        "mqtt_server": current["mqtt_server"],
+        "mqtt_port": str(current["mqtt_port"]),
+        "mqtt_username": current["mqtt_username"],
+        "mqtt_psk": "",
+        "upload_protocol": "latest" if current["use_latest_nextion_upload_protocol"] else "",
+        "upload_baud_rate": str(current["nextion_upload_baudrate"]),
+        "communication_baud_rate": str(current["communication_baud_rate"]),
+        "operating_baud_rate": str(current["operating_baud_rate"]),
+    }
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    status, _ = post_save_config(rig, urllib.parse.urlencode(form).encode())
+    assert status == 302
+    rig.panel.wait_for_log(r"WebManager: Config from the web UI is unchanged", since=mark, timeout=30)
+    assert_no_reboot(rig, boots, mark)
 
 
 def test_identical_config_deliveries_write_config_json_once(booted):

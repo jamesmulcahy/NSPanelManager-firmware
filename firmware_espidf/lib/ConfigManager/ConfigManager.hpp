@@ -5,6 +5,7 @@
 #include <esp_err.h>
 #include <esp_log.h>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -51,6 +52,9 @@ public:
    *
    * If the lock is not free in time, `change` still runs (so the running panel uses the new values, as before)
    * and ESP_ERR_TIMEOUT is returned without saving.
+   *
+   * If `change` returns a bool, false means it changed nothing: nothing is saved then and ESP_OK is returned.
+   * Unlike a save of an identical file, this skips the save even if config.json could not be read at boot.
    */
   template <typename F> static esp_err_t change(ConfigSaveCaller caller, F &&change, bool replace_unreadable = false) {
     if (!ConfigManager::_lock()) {
@@ -59,8 +63,15 @@ public:
       ConfigManager::_count_lock_timeout(caller);
       return ESP_ERR_TIMEOUT;
     }
-    std::forward<F>(change)();
-    esp_err_t result = ConfigManager::_save_locked(caller, replace_unreadable);
+    esp_err_t result = ESP_OK;
+    if constexpr (std::is_same_v<std::invoke_result_t<F>, bool>) {
+      if (std::forward<F>(change)()) {
+        result = ConfigManager::_save_locked(caller, replace_unreadable);
+      }
+    } else {
+      std::forward<F>(change)();
+      result = ConfigManager::_save_locked(caller, replace_unreadable);
+    }
     ConfigManager::_unlock();
     return result;
   }
