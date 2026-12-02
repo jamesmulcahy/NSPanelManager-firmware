@@ -7,8 +7,10 @@ replies). `LvglUi` starts a session at boot when the display runs such a TFT, an
 draws through it.
 
 `TerminalProtocol.hpp`, `TerminalStreamEngine.hpp` and `TerminalGapSplitter.hpp` are copied from
-nspanel-terminal's ESPHome component (MIT, see `LICENSE.nspanel-terminal`); only the namespace and
-include names differ. `NextionTerminal.cpp` is the ESP-IDF host: the session setup, and the pump
+nspanel-terminal's ESPHome component (MIT, see `LICENSE.nspanel-terminal`). Only the namespace and
+include names differ, and the idle reverse timeout: upstream fails an idle session after 1.8 s
+without a report, but the receiver owes a report only per ~256 bytes, so a host that pings slowly
+(during a flash erase, every ~300 ms) timed out with nothing wrong. See `reverse_timed_out()`. `NextionTerminal.cpp` is the ESP-IDF host: the session setup, and the pump
 loop that `nspanel_terminal.cpp` runs in ESPHome's main loop.
 
 ## Requirements

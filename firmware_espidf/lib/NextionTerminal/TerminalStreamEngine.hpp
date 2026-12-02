@@ -1,5 +1,6 @@
 // Ported from nspanel-terminal f0c1394 (components/nspanel_terminal/stream_engine.h), MIT licence,
-// Copyright (c) 2026 NSPanel public contributors. Changed: the namespace and include names only.
+// Copyright (c) 2026 NSPanel public contributors. Changed: the namespace and include names, and
+// the idle reverse timeout (reverse_timed_out()).
 // See lib/NextionTerminal/README.md.
 #pragma once
 #include <cstring>
@@ -92,7 +93,7 @@ class StreamEngine {
   // One bounded record per call. Progress resumes on the next main-loop pass.
   void prepare(uint32_t now) {
     if (failed() || stage_ == Stage::STOPPED) return;
-    if (uint32_t(now - last_report_) > (stage_ == Stage::IDLE ? 1800u : 1000u)) {
+    if (reverse_timed_out(now)) {
       fail("reverse timeout");
       return;
     }
@@ -192,6 +193,8 @@ class StreamEngine {
       fail("local credit overrun");
       return;
     }
+    if (sent_ - consumed_ <= IDLE_REPORT_BYTES && sent_ + uint32_t(n) - consumed_ > IDLE_REPORT_BYTES)
+      owed_since_ = now;
     at_ += n;
     sent_ += uint32_t(n);
     last_wire_ = now;
@@ -324,11 +327,25 @@ class StreamEngine {
   const char *error() const { return error_; }
 
  private:
+  // The receiver reports about every 256 consumed bytes, and otherwise only on record events
+  // (SYNC, final END, EXIT, errors, brightness) or a fresh touch: docs/PROTOCOL.md, "Flow control".
+  // A PING is none of those, so in IDLE a report is earned only by bytes: one per ~12 22-byte pings.
+  // That is ~1 s at the 80 ms ping rate, but ~3.5 s when the host can ping only every ~300 ms, as
+  // during a flash erase. Silence therefore proves a dead receiver only once a report is owed: in
+  // IDLE, give up when more than IDLE_REPORT_BYTES have been unacknowledged for over a second
+  // (about 2 s after the last report at the 80 ms rate). Other stages wait for a record event's
+  // report and keep the plain 1 s limit.
+  static constexpr uint32_t IDLE_REPORT_BYTES = 256;
+  bool reverse_timed_out(uint32_t now) const {
+    if (uint32_t(now - last_report_) <= 1000u) return false;
+    if (stage_ != Stage::IDLE) return true;
+    return sent_ - consumed_ > IDLE_REPORT_BYTES && uint32_t(now - owed_since_) > 1000u;
+  }
   Stage stage_ = Stage::STOPPED;
   unsigned session_ = 0, seq_ = 0, x_ = 0, y_ = 0, w_ = 0, h_ = 0, retries_ = 0, mask_ = 0;
   unsigned width_ = 454, height_ = 320, burst_rects_ = 0;
   uint16_t completed_ = 0;
-  uint32_t sent_ = 0, consumed_ = 0, last_wire_ = 0, last_report_ = 0;
+  uint32_t sent_ = 0, consumed_ = 0, last_wire_ = 0, last_report_ = 0, owed_since_ = 0;
   bool exit_ = false, final_ = true;
   bool live_brightness_ = false, brightness_pending_ = false;
   uint8_t brightness_percent_ = 100;
