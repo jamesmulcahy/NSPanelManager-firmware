@@ -174,33 +174,52 @@ esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
 }
 
 void Nextion::_connect_at_default_baud(uint16_t banner_wait_ms) {
-  // Wait for 'NSPM' flag, if we receive it. The event can be dropped (its post and its wait have short
-  // mutex timeouts on a busy loop), so the latch _has_received_nspm_flag, set by the UART handler itself,
-  // counts as well. It is sticky: a later wait that hears nothing (a power cycle for the baud fallback,
-  // recover_link()) does not take back a banner heard before.
-  if (Nextion::_wait_for_event(NEXTION_EVENT, nextion_event_t::RECEIVED_NSPM_FLAG, banner_wait_ms, 250) == ESP_OK) {
-    Nextion::_has_received_nspm_flag = true;
+  // The caller has just power-cycled the display, so it starts from a fresh parser and needs no reset
+  // string. Ask it to connect every 100 ms until it answers (comok) instead of sitting out a fixed banner
+  // window. Only NSPM's own TFT sends the 'NSPM' flag, so once the display identifies itself as a terminal
+  // TFT nothing more is waited for. The flag is latched by the UART handler (_has_received_nspm_flag), so a
+  // flag that arrives before comok, while this loop is polling, is not lost. The latch is sticky: a later
+  // wait that hears nothing (baud fallback, recover_link()) does not take back a banner heard before.
+  static constexpr uint32_t POLL_MS = 100;
+  const TickType_t start = xTaskGetTickCount();
+  auto elapsed_ms = [start]() -> uint32_t { return (xTaskGetTickCount() - start) * portTICK_PERIOD_MS; };
+  const uint32_t comok_deadline_ms = banner_wait_ms + 750; // what the fixed wait + reset + connect used to allow
+
+  portENTER_CRITICAL(&Nextion::_identity_lock);
+  Nextion::_identity[0] = '\0'; // Only a reply to this round counts.
+  portEXIT_CRITICAL(&Nextion::_identity_lock);
+
+  ESP_LOGI("Nextion", "Trying to connect to Nextion display.");
+  bool got_comok = false;
+  while (!got_comok && elapsed_ms() < comok_deadline_ms) {
+    if (Nextion::_write_command("connect") != ESP_OK) {
+      ESP_LOGE("Nextion", "Failed to send connect command to Nextion display.");
+    }
+    Nextion::_wait_for_event(NEXTION_EVENT, nextion_event_t::CONNECTED, POLL_MS, 32);
+    got_comok = !Nextion::identity().empty(); // The reply can land between two waits, so look at what it stored.
+  }
+
+  if (got_comok) {
+    ESP_LOGI("Nextion", "Connected to Nextion display, comok after %lu ms (%s).", (unsigned long)elapsed_ms(), Nextion::identity().c_str());
+  } else {
+    ESP_LOGW("Nextion", "Failed to receive 'comok' from Nextion display, will continue anyway.");
+  }
+
+  // A terminal TFT never sends the flag. Anything else (NSPM's TFT, or a display that did not answer) keeps
+  // the rest of the original window, counted from power-on.
+  if (!Nextion::_has_received_nspm_flag && !(got_comok && Nextion::_recognised != nullptr && Nextion::_recognised(Nextion::identity().c_str()))) {
+    uint32_t spent = elapsed_ms();
+    if (spent < banner_wait_ms &&
+        Nextion::_wait_for_event(NEXTION_EVENT, nextion_event_t::RECEIVED_NSPM_FLAG, banner_wait_ms - spent, 250) == ESP_OK) {
+      Nextion::_has_received_nspm_flag = true;
+    }
   }
   if (Nextion::_has_received_nspm_flag) {
     ESP_LOGI("Nextion", "Received 'NSPM'-flag. You are running the NSPanel Manager GUI/TFT.");
+  } else if (got_comok && Nextion::_recognised != nullptr && Nextion::_recognised(Nextion::identity().c_str())) {
+    ESP_LOGI("Nextion", "Terminal TFT identified, not waiting for the 'NSPM'-flag.");
   } else {
     ESP_LOGW("Nextion", "Did not receive the 'NSPM'-flag on screen startup. Are you running the NSPanel Manager GUI/TFT?");
-  }
-
-  ESP_LOGI("Nextion", "Trying to connect to Nextion display.");
-  Nextion::_write_command("DRAKJHSUYDGBNCJHGJKSHBDN"); // Send a bunch of jibberish to "reset" the Nextion display from any state it is in currently.
-  vTaskDelay(pdMS_TO_TICKS(250));                      // Wait for panel to process
-  Nextion::_flush_uart_input();                        // Clear UART buffers
-
-  ESP_LOGD("Nextion", "Sending connect command to panel.");
-  if (Nextion::_write_command("connect") != ESP_OK) {
-    ESP_LOGE("Nextion", "Failed to send connect command to Nextion display.");
-  }
-
-  if (Nextion::_wait_for_event(NEXTION_EVENT, nextion_event_t::CONNECTED, 500, 32) == ESP_OK) {
-    ESP_LOGI("Nextion", "Connected to Nextion display.");
-  } else {
-    ESP_LOGW("Nextion", "Failed to receive 'comok' from Nextion display, will continue anyway.");
   }
 
   // Set initial values in Nextion display:
