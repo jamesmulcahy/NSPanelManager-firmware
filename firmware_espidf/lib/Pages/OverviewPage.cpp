@@ -407,8 +407,8 @@ void OverviewPage::_action(int action, int32_t value, const Snapshot &snapshot) 
     const int affect = (OverviewView::Action)action == OverviewView::Action::BRIGHTNESS
                            ? NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL
                        : (OverviewView::Action)action == OverviewView::Action::GROUP_A_BRIGHTNESS
-                           ? NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__CEILING_LIGHTS  // Group A
-                           : NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__TABLE_LIGHTS;   // Group B
+                           ? NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_A
+                           : NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_B;
     OverviewPage::_send_lights_command(room, affect, true, brightness, false, 0);
     break;
   }

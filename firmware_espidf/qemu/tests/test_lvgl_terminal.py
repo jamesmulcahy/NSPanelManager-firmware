@@ -161,7 +161,7 @@ def test_room_with_only_table_lights_shows_only_group_b(lvgl_home):
     mark = lvgl_home.manager.command_mark()
     lvgl_home.nextion.tap_screen(200, 166)
     cmd = lvgl_home.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=mark)
-    assert cmd.first_page_turn_on.affect_lights == Cmd.TABLE_LIGHTS
+    assert cmd.first_page_turn_on.affect_lights == Cmd.GROUP_B
     assert not lvgl_home.nextion.terminal.faults
 
 
