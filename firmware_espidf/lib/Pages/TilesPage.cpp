@@ -97,6 +97,7 @@ void TilesPage::show(int tile_page) {
     };
     TilesView::is_swipe = []() { return LvglUi::swiping(); };
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
+    LvglUi::on_tick = []() { RoomPages::retry_dropped(); };
     RoomManager::request_room_names();
   }
   ESP_LOGD(TAG, "Showing tile page %d.", tile_page);
@@ -200,7 +201,7 @@ void TilesPage::_tile_updated(int32_t index) {
   const uint32_t generation = TilesPage::_gate.generation();
   if (!LvglRenderer::post([generation]() { TilesPage::_flush_tiles(generation); })) {
     TilesPage::_gate.post_failed(); // Dropped: the next update asks again
-    RoomPages::note_dropped("a tile redraw"); // ... and the next event or minute redraws the whole page
+    RoomPages::note_dropped("a tile redraw"); // ... and the next event or tick redraws the whole page
   }
 }
 

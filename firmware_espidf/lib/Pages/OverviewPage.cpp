@@ -50,6 +50,7 @@ void OverviewPage::show() {
       }
     };
     LvglUi::on_minute = []() { RoomPages::on_minute(); };
+    LvglUi::on_tick = []() { RoomPages::retry_dropped(); };
     // The room list needs every room's name; most arrive only once (ROOM_NAMES_UPDATED).
     RoomManager::request_room_names();
   }

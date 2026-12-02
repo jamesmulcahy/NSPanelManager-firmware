@@ -149,7 +149,7 @@ void LvglUi::show(View view, void (*build)(lv_obj_t *parent, bool landscape), st
     apply();
   });
   if (!posted) {
-    RoomPages::note_dropped("a page draw"); // The page will be drawn again on the next event or minute
+    RoomPages::note_dropped("a page draw"); // The page will be drawn again on the next event or tick
   }
   LvglRenderer::activate(LvglRenderer::Screen::PAGES);
 }
@@ -393,6 +393,9 @@ void LvglUi::_tick() {
     if (LvglUi::on_minute != nullptr) {
       LvglUi::on_minute();
     }
+  }
+  if (LvglUi::on_tick != nullptr) {
+    LvglUi::on_tick();
   }
 
   // The screensaver timeout, which the HMI's home.sleep_display timer kept.

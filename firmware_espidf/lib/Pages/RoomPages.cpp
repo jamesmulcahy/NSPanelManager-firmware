@@ -185,7 +185,7 @@ void RoomPages::request_reconcile() {
 
 void RoomPages::note_dropped(const char *what) {
   if (!RoomPages::_resync.exchange(true)) {
-    ESP_LOGW(TAG, "Dropped %s: the screen may be stale until the next event or minute.", what);
+    ESP_LOGW(TAG, "Dropped %s: the screen may be stale until the next event or tick.", what);
   }
 }
 
@@ -303,6 +303,19 @@ void RoomPages::handle_config_update(void *arg, esp_event_base_t event_base, int
   if (last >= 0 && config->default_room != last && RoomManager::get_current_room_id() == (uint32_t)last) {
     ESP_LOGD(TAG, "Default room page changed. Navigating to new default room.");
     RoomManager::go_to_room_id(config->default_room);
+  }
+}
+
+void RoomPages::retry_dropped() {
+  // Without this a dropped draw waited for the next event or the minute, up to a minute of a stale screen whose
+  // buttons act for what the page now holds (a burst of screen_cmd and default room changes left the overview
+  // drawn for the old room, and its taps were dropped as for a room no longer shown). By the next tick the burst
+  // that filled the queue has usually drained; if it has not, the reconcile's draw is dropped and noted again.
+  if (!RoomPages::showing() || (!RoomPages::_resync.load() && !RoomManager::dropped_events_pending())) {
+    return; // Nothing owed; or not on a room page, whose next show draws it whole (the flags wait for it)
+  }
+  if (RoomPages::take_resync()) {
+    RoomPages::reconcile();
   }
 }
 
