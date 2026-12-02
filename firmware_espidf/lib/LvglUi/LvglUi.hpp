@@ -101,6 +101,11 @@ public:
   static inline void (*on_minute)() = nullptr;
 
   /**
+   * Called on LvglUi's task about once a second, after on_minute (pages retry a draw a full queue dropped).
+   */
+  static inline void (*on_tick)() = nullptr;
+
+  /**
    * Whether a press plays the touch sound (off on the clean screen).
    */
   static inline std::atomic<bool> touch_sound = true;

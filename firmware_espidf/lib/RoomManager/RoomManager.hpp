@@ -134,6 +134,8 @@ public:
    * that missed it may be stale and should look at everything again. Any task.
    */
   static bool take_dropped_events() { return RoomManager::_events_dropped.exchange(false); }
+  // take_dropped_events() without clearing it. Any task.
+  static bool dropped_events_pending() { return RoomManager::_events_dropped.load(); }
 
   /**
    * @brief Navigate to the default room

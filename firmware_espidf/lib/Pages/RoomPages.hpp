@@ -79,8 +79,9 @@ public:
   static void request_reconcile();
 
   /**
-   * A draw or an event was dropped (a full queue): the screen may be stale. The next RoomManager event or the
-   * minute tick turns it into a full reconcile. Logs once at WARN until that happens. Any task.
+   * A draw or an event was dropped (a full queue): the screen may be stale. The next RoomManager event or
+   * LvglUi's next tick (retry_dropped(), within a second) turns it into a full reconcile. Logs once at WARN until
+   * that happens. Any task.
    */
   static void note_dropped(const char *what);
 
@@ -136,6 +137,8 @@ public:
    */
   static void handle_config_update(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
   static void on_minute();
+  // LvglUi's task, about once a second: a reconcile if a draw or event was dropped and a room page is showing.
+  static void retry_dropped();
 
   /**
    * The flat index of the page shown (0 is the first page of the room), for the dots.
