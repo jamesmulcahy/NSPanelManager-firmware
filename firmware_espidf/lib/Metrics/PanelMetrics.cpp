@@ -1,4 +1,5 @@
 #include <HeapMetrics.hpp>
+#include <atomic>
 #include <MqttManager.hpp>
 #include <MqttSubscriptions.hpp>
 #include <NextionWindow.hpp>
@@ -164,6 +165,29 @@ bool sample_uptime(int64_t *value) {
   return true;
 }
 
+// The last timed firmware update (see firmware_update_timed()). Set once per boot at most, and the flag
+// last, so a scrape that sees it sees the values too.
+std::atomic<uint32_t> firmware_phase_ms[FIRMWARE_PHASE_COUNT];
+std::atomic<uint32_t> firmware_image_bytes{0};
+std::atomic<bool> firmware_update_known{false};
+
+template <FirmwareUpdatePhase Phase>
+bool sample_firmware_phase_ms(int64_t *value) {
+  if (!firmware_update_known.load(std::memory_order_acquire)) {
+    return false;
+  }
+  *value = firmware_phase_ms[Phase].load(std::memory_order_relaxed);
+  return true;
+}
+
+bool sample_firmware_image_bytes(int64_t *value) {
+  if (!firmware_update_known.load(std::memory_order_acquire)) {
+    return false;
+  }
+  *value = firmware_image_bytes.load(std::memory_order_relaxed);
+  return true;
+}
+
 #define SUBSCRIBE_LATENCY(cause, cause_label, stage, stage_label) \
   metric("nspanel_mqtt_subscribe_latency_seconds", subscribe_latency[cause][stage], {"cause", cause_label}, {"stage", stage_label})
 
@@ -312,6 +336,12 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_clock_source", clock_source),
     metric("nspanel_clock_sets_total", clock_sets[CLOCK_SOURCE_SNTP], {"source", "sntp"}),
     metric("nspanel_clock_sets_total", clock_sets[CLOCK_SOURCE_MANAGER], {"source", "manager"}),
+    // The last firmware update, by phase. Kept across the reboot that ends it.
+    metric("nspanel_firmware_update_last_phase_milliseconds", sample_firmware_phase_ms<FIRMWARE_PHASE_CONNECT>, {"phase", "connect"}),
+    metric("nspanel_firmware_update_last_phase_milliseconds", sample_firmware_phase_ms<FIRMWARE_PHASE_ERASE>, {"phase", "erase"}),
+    metric("nspanel_firmware_update_last_phase_milliseconds", sample_firmware_phase_ms<FIRMWARE_PHASE_TRANSFER>, {"phase", "transfer"}),
+    metric("nspanel_firmware_update_last_phase_milliseconds", sample_firmware_phase_ms<FIRMWARE_PHASE_FINISH>, {"phase", "finish"}),
+    metric("nspanel_firmware_update_last_image_bytes", sample_firmware_image_bytes),
     metric("nspanel_log_queue_high_water", log_queue_high_water),
     // Time spent in each of our esp_timer callbacks. They share one task with every other timer,
     // Wi-Fi's included, so a slow one delays them all.
@@ -359,6 +389,14 @@ void init() {
   if (scrape_mutex == NULL) {
     scrape_mutex = xSemaphoreCreateMutex();
   }
+}
+
+void firmware_update_timed(const uint32_t phase_ms[FIRMWARE_PHASE_COUNT], uint32_t image_bytes) {
+  for (int i = 0; i < FIRMWARE_PHASE_COUNT; i++) {
+    firmware_phase_ms[i].store(phase_ms[i], std::memory_order_relaxed);
+  }
+  firmware_image_bytes.store(image_bytes, std::memory_order_relaxed);
+  firmware_update_known.store(true, std::memory_order_release);
 }
 
 esp_err_t write(Metrics::Sink sink, void *ctx) {

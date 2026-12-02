@@ -119,6 +119,19 @@ enum ClockSource { CLOCK_SOURCE_SNTP,
 extern Gauge clock_source;
 extern Counter clock_sets[CLOCK_SOURCE_COUNT];
 
+// The last firmware update this panel made, recorded by UpdateManager. A successful update reboots
+// the panel, so UpdateManager keeps the numbers in NVS and hands them over again at boot.
+// nspanel_firmware_update_last_phase_milliseconds{phase}, in the order they run: erase (the inactive
+// slot, before connecting), connect (open the download, read the headers), transfer (download and flash
+// writes), finish (image verification, boot partition switch). nspanel_firmware_update_last_image_bytes:
+// the image's size. Both are absent until the panel has timed an update.
+enum FirmwareUpdatePhase { FIRMWARE_PHASE_CONNECT,
+                           FIRMWARE_PHASE_ERASE,
+                           FIRMWARE_PHASE_TRANSFER,
+                           FIRMWARE_PHASE_FINISH,
+                           FIRMWARE_PHASE_COUNT };
+void firmware_update_timed(const uint32_t phase_ms[FIRMWARE_PHASE_COUNT], uint32_t image_bytes);
+
 #if defined(BOARD_CUSTOM)
 // The voice recorder (lib/VoiceRecorder, docs/VOICE_RECORDER.md section 8).
 // nspanel_voice_recordings_total{outcome}: how each recording ended.

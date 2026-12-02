@@ -517,7 +517,9 @@ void InterfaceManager::_update_manager_event_handler(void *arg, esp_event_base_t
       InterfaceManager::_screensaver_blocked.set(true);
     }
     LoadingPage::set_loading_text("Updating firmware.");
-    LoadingPage::set_secondary_text("0%");
+    // The flash is erased before any data arrives, which takes a few seconds. The first progress
+    // event replaces this with a percentage.
+    LoadingPage::set_secondary_text("Preparing...");
     break;
   }
 
