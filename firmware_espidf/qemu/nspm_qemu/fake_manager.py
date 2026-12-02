@@ -162,16 +162,8 @@ class Room:
             id=self.id,
             name=self.name,
             average_dim_level=sum(levels) // len(levels) if lights_on else 0,
-            ceiling_lights_dim_level=self.ceiling_lights_dim_level,
-            table_lights_dim_level=self.table_lights_dim_level,
             average_color_temperature=self.color_temperature,
-            ceiling_lights_color_temperature_value=self.color_temperature,
-            table_lights_color_temperature_value=self.color_temperature,
-            num_ceiling_lights=self.num_ceiling_lights,
-            num_table_lights=self.num_table_lights,
-            num_ceiling_lights_on=self.num_ceiling_lights_on,
-            num_table_lights_on=self.num_table_lights_on,
-            # The main-page lights by group (fields 16-25); group A is the ceiling lights and B the table's
+            # The lights by group (fields 16-25); this fake's "ceiling" lights are group A and its "table" lights group B
             num_lights=self.num_ceiling_lights + self.num_table_lights,
             num_lights_on=lights_on,
             num_group_a_lights=self.num_ceiling_lights,

@@ -22,8 +22,6 @@ typedef struct NSPanelConfig__ScreensaverCard NSPanelConfig__ScreensaverCard;
 typedef struct NSPanelWarning NSPanelWarning;
 typedef struct NSPanelStatusReport NSPanelStatusReport;
 typedef struct BuildInfo BuildInfo;
-typedef struct NSPanelRoomEntitiesPage NSPanelRoomEntitiesPage;
-typedef struct NSPanelRoomEntitiesPage__EntitySlot NSPanelRoomEntitiesPage__EntitySlot;
 typedef struct NSPanelRoomLayout NSPanelRoomLayout;
 typedef struct NSPanelRoomLayout__Tile NSPanelRoomLayout__Tile;
 typedef struct NSPanelRoomStatus NSPanelRoomStatus;
@@ -36,8 +34,6 @@ typedef struct NSPanelMQTTManagerCommand NSPanelMQTTManagerCommand;
 typedef struct NSPanelMQTTManagerCommand__FirstPageTurnLightOn NSPanelMQTTManagerCommand__FirstPageTurnLightOn;
 typedef struct NSPanelMQTTManagerCommand__FirstPageTurnLightOff NSPanelMQTTManagerCommand__FirstPageTurnLightOff;
 typedef struct NSPanelMQTTManagerCommand__LightCommand NSPanelMQTTManagerCommand__LightCommand;
-typedef struct NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage;
-typedef struct NSPanelMQTTManagerCommand__SaveSceneCommand NSPanelMQTTManagerCommand__SaveSceneCommand;
 typedef struct NSPanelMQTTManagerCommand__ButtonPressed NSPanelMQTTManagerCommand__ButtonPressed;
 typedef struct NSPanelMQTTManagerCommand__ThermostatTemperatureCommand NSPanelMQTTManagerCommand__ThermostatTemperatureCommand;
 typedef struct NSPanelMQTTManagerCommand__ThermostatCommand NSPanelMQTTManagerCommand__ThermostatCommand;
@@ -51,12 +47,6 @@ typedef struct NSPanelMQTTManagerCommand__LvglLook NSPanelMQTTManagerCommand__Lv
 
 /* --- enums --- */
 
-typedef enum _NSPanelConfig__NSPanelDefaultPage {
-  NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__HOME = 0,
-  NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__SCENES = 1,
-  NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__ENTITIES = 2
-    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE)
-} NSPanelConfig__NSPanelDefaultPage;
 /*
  * Make sure this is updated together with protobuf_mqttmanager
  */
@@ -98,7 +88,7 @@ typedef enum _NSPanelConfig__NSPanelSoundEvent {
    */
   NSPANEL_CONFIG__NSPANEL_SOUND_EVENT__SCENE_ACTIVATED = 1,
   /*
-   * A scene was saved from the panel
+   * A scene was saved from the panel (a hold on an NSPM scene tile)
    */
   NSPANEL_CONFIG__NSPANEL_SOUND_EVENT__SCENE_SAVED = 2,
   /*
@@ -157,17 +147,6 @@ typedef enum _NSPanelStatusReport__NSPanelDisplayMode {
   NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_TERMINAL_IDLE = 3
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE)
 } NSPanelStatusReport__NSPanelDisplayMode;
-typedef enum _NSPanelRoomEntitiesPage__EntitySlot__EntityType {
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_UNSPECIFIED = 0,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_LIGHT = 1,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_SWITCH = 2,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_BUTTON = 3,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_THERMOSTAT = 4,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_SCENE = 5,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_MEDIA_PLAYER = 6,
-  NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_COVER = 7
-    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE)
-} NSPanelRoomEntitiesPage__EntitySlot__EntityType;
 typedef enum _NSPanelRoomLayout__Tile__Kind {
   NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED = 0,
   NSPANEL_ROOM_LAYOUT__TILE__KIND__LIGHT = 1,
@@ -179,21 +158,6 @@ typedef enum _NSPanelRoomLayout__Tile__Kind {
   NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE = 7
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_LAYOUT__TILE__KIND)
 } NSPanelRoomLayout__Tile__Kind;
-/*
- * M4. Covers in the room and what they add up to.
- */
-typedef enum _NSPanelRoomStatus__RoomCoversState {
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_UNKNOWN = 0,
-  /*
-   * Aggregated by the manager (Room in MQTTManager)
-   */
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPEN = 1,
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSED = 2,
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_OPENING = 3,
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_CLOSING = 4,
-  NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_MIXED = 5
-    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE)
-} NSPanelRoomStatus__RoomCoversState;
 typedef enum _NSPanelEnergyUpdate__Availability {
   /*
    * Not set up in the manager: the card leaves this part out
@@ -224,10 +188,13 @@ typedef enum _NSPanelMQTTManagerCommand__CoverCommand__Action {
   NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION__STOP_TILT = 6
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_MQTTMANAGER_COMMAND__COVER_COMMAND__ACTION)
 } NSPanelMQTTManagerCommand__CoverCommand__Action;
+/*
+ * The numbers are the old TABLE_LIGHTS (1) and CEILING_LIGHTS (2), so a panel built before the rename still works.
+ */
 typedef enum _NSPanelMQTTManagerCommand__AffectLightsOptions {
   NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL = 0,
-  NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__TABLE_LIGHTS = 1,
-  NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__CEILING_LIGHTS = 2
+  NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_B = 1,
+  NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_A = 2
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS)
 } NSPanelMQTTManagerCommand__AffectLightsOptions;
 typedef enum _NSPanelWarningLevel {
@@ -246,14 +213,10 @@ struct  NSPanelConfig__RoomInfo
 {
   ProtobufCMessage base;
   int32_t room_id;
-  size_t n_entity_page_ids;
-  int32_t *entity_page_ids;
-  size_t n_scene_page_ids;
-  int32_t *scene_page_ids;
 };
 #define NSPANEL_CONFIG__ROOM_INFO__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_config__room_info__descriptor) \
-    , 0, 0,NULL, 0,NULL }
+    , 0 }
 
 
 struct  NSPanelConfig__Sound
@@ -289,7 +252,6 @@ struct  NSPanelConfig
   ProtobufCMessage base;
   char *name;
   int32_t default_room;
-  NSPanelConfig__NSPanelDefaultPage default_page;
   int32_t screensaver_activation_timeout;
   int32_t min_button_push_time;
   int32_t button_long_press_time;
@@ -314,8 +276,6 @@ struct  NSPanelConfig
   int32_t temperature_calibration;
   NSPanelConfig__NSPanelButtonMode button1_mode;
   NSPanelConfig__NSPanelButtonMode button2_mode;
-  size_t n_global_scene_entity_page_ids;
-  int32_t *global_scene_entity_page_ids;
   protobuf_c_boolean optimistic_mode;
   int32_t raise_light_level_to_100_above;
   int32_t nspanel_id;
@@ -386,7 +346,7 @@ struct  NSPanelConfig
 };
 #define NSPANEL_CONFIG__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_config__descriptor) \
-    , (char *)protobuf_c_empty_string, 0, NSPANEL_CONFIG__NSPANEL_DEFAULT_PAGE__HOME, 0, 0, 0, 0, 0, 0, 0, NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__WEATHER_WITH_BACKGROUND, 0, 0, 0, 0, 0, 0,NULL, 0, 0, 0, 0, NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT, NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT, 0,NULL, 0, 0, 0, 0,NULL, 0,NULL, 0, 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0,NULL, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0,NULL, 0, (char *)protobuf_c_empty_string }
+    , (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0, 0, 0, NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__WEATHER_WITH_BACKGROUND, 0, 0, 0, 0, 0, 0,NULL, 0, 0, 0, 0, NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT, NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT, 0, 0, 0, 0,NULL, 0,NULL, 0, 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0,NULL, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0,NULL, 0, (char *)protobuf_c_empty_string }
 
 
 struct  NSPanelWarning
@@ -494,48 +454,6 @@ struct  BuildInfo
     , (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string }
 
 
-struct  NSPanelRoomEntitiesPage__EntitySlot
-{
-  ProtobufCMessage base;
-  int32_t room_view_position;
-  char *name;
-  char *icon;
-  int32_t pco;
-  int32_t pco2;
-  protobuf_c_boolean can_save_scene;
-  /*
-   * MQTT topic where NSPanelEntityState is sent for control of individual entity. Empty if not controllable individually.
-   */
-  char *mqtt_state_topic;
-  NSPanelRoomEntitiesPage__EntitySlot__EntityType type;
-  int32_t id;
-};
-#define NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__INIT \
- { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_entities_page__entity_slot__descriptor) \
-    , 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0, 0, (char *)protobuf_c_empty_string, NSPANEL_ROOM_ENTITIES_PAGE__ENTITY_SLOT__ENTITY_TYPE__ENTITY_TYPE_UNSPECIFIED, 0 }
-
-
-/*
- * Container of data shown on the "Entities page".
- * When pressing the next or previous button on the panel it will request a new NSPanelRoomEnititesPage from the manager.
- */
-struct  NSPanelRoomEntitiesPage
-{
-  ProtobufCMessage base;
-  int32_t id;
-  /*
-   * 12, 8 or 4 entities shown?
-   */
-  int32_t page_type;
-  char *header_text;
-  size_t n_entities;
-  NSPanelRoomEntitiesPage__EntitySlot **entities;
-};
-#define NSPANEL_ROOM_ENTITIES_PAGE__INIT \
- { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_entities_page__descriptor) \
-    , 0, 0, (char *)protobuf_c_empty_string, 0,NULL }
-
-
 struct  NSPanelRoomLayout__Tile
 {
   ProtobufCMessage base;
@@ -601,24 +519,9 @@ struct  NSPanelRoomStatus
   int32_t id;
   char *name;
   int32_t average_dim_level;
-  int32_t ceiling_lights_dim_level;
-  int32_t table_lights_dim_level;
   int32_t average_color_temperature;
-  int32_t ceiling_lights_color_temperature_value;
-  int32_t table_lights_color_temperature_value;
   /*
-   * The lights controlled from the main page, in the room (or in every room, for "All rooms").
-   * A panel hides a group's control when its count is 0; every manager that sends this message
-   * sends these.
-   */
-  int32_t num_ceiling_lights;
-  int32_t num_table_lights;
-  int32_t num_ceiling_lights_on;
-  int32_t num_table_lights_on;
-  size_t n_entity_page_ids;
-  int32_t *entity_page_ids;
-  /*
-   * How many of the lights counted in num_ceiling_lights and num_table_lights can change colour
+   * How many of the main-page lights (num_lights) can change colour
    * temperature. The panel hides the colour-temperature slider when this is 0, but only if
    * color_temperature_lights_known is set: a manager from before these fields never sends either,
    * and a missing count must read as "not known" (show the slider, as panels always have), not as
@@ -639,16 +542,10 @@ struct  NSPanelRoomStatus
   int32_t num_group_b_lights_on;
   int32_t group_b_dim_level;
   int32_t group_b_color_temperature_value;
-  /*
-   * M4. The playing media player (else the room's first, in room order); 0 when the room has none.
-   */
-  int32_t active_media_player_id;
-  int32_t num_covers;
-  NSPanelRoomStatus__RoomCoversState covers_state;
 };
 #define NSPANEL_ROOM_STATUS__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_room_status__descriptor) \
-    , 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, NSPANEL_ROOM_STATUS__ROOM_COVERS_STATE__ROOM_COVERS_UNKNOWN }
+    , 0, (char *)protobuf_c_empty_string, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 
 
 struct  NSPanelWeatherUpdate__ForecastItem
@@ -781,8 +678,7 @@ struct  NSPanelEnergyUpdate
 
 
 /*
- * The group sliders on the room overview reuse FirstPageTurnLightOn/Off: CEILING_LIGHTS means
- * light group A and TABLE_LIGHTS means light group B (the names change at cleanup).
+ * The group sliders on the room overview use FirstPageTurnLightOn/Off.
  */
 struct  NSPanelMQTTManagerCommand__FirstPageTurnLightOn
 {
@@ -838,28 +734,6 @@ struct  NSPanelMQTTManagerCommand__LightCommand
 #define NSPANEL_MQTTMANAGER_COMMAND__LIGHT_COMMAND__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__light_command__descriptor) \
     , 0,NULL, 0, 0, 0, 0, 0, 0, 0, 0 }
-
-
-struct  NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage
-{
-  ProtobufCMessage base;
-  int32_t entity_page_id;
-  int32_t entity_slot;
-};
-#define NSPANEL_MQTTMANAGER_COMMAND__TOGGLE_ENTITY_FROM_ENTITIES_PAGE__INIT \
- { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__toggle_entity_from_entities_page__descriptor) \
-    , 0, 0 }
-
-
-struct  NSPanelMQTTManagerCommand__SaveSceneCommand
-{
-  ProtobufCMessage base;
-  int32_t entity_page_id;
-  int32_t entity_slot;
-};
-#define NSPANEL_MQTTMANAGER_COMMAND__SAVE_SCENE_COMMAND__INIT \
- { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__save_scene_command__descriptor) \
-    , 0, 0 }
 
 
 struct  NSPanelMQTTManagerCommand__ButtonPressed
@@ -1016,8 +890,6 @@ typedef enum {
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_FIRST_PAGE_TURN_ON = 1,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_FIRST_PAGE_TURN_OFF = 2,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_LIGHT_COMMAND = 3,
-  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TOGGLE_ENTITY_FROM_ENTITIES_PAGE = 4,
-  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE_COMMAND = 5,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_BUTTON_PRESSED = 6,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_THERMOSTAT_TEMPERATURE_COMMAND = 7,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_THERMOSTAT_COMMAND = 8,
@@ -1042,8 +914,6 @@ struct  NSPanelMQTTManagerCommand
     NSPanelMQTTManagerCommand__FirstPageTurnLightOn *first_page_turn_on;
     NSPanelMQTTManagerCommand__FirstPageTurnLightOff *first_page_turn_off;
     NSPanelMQTTManagerCommand__LightCommand *light_command;
-    NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage *toggle_entity_from_entities_page;
-    NSPanelMQTTManagerCommand__SaveSceneCommand *save_scene_command;
     NSPanelMQTTManagerCommand__ButtonPressed *button_pressed;
     NSPanelMQTTManagerCommand__ThermostatTemperatureCommand *thermostat_temperature_command;
     NSPanelMQTTManagerCommand__ThermostatCommand *thermostat_command;
@@ -1144,28 +1014,6 @@ BuildInfo *
                       const uint8_t       *data);
 void   build_info__free_unpacked
                      (BuildInfo *message,
-                      ProtobufCAllocator *allocator);
-/* NSPanelRoomEntitiesPage__EntitySlot methods */
-void   nspanel_room_entities_page__entity_slot__init
-                     (NSPanelRoomEntitiesPage__EntitySlot         *message);
-/* NSPanelRoomEntitiesPage methods */
-void   nspanel_room_entities_page__init
-                     (NSPanelRoomEntitiesPage         *message);
-size_t nspanel_room_entities_page__get_packed_size
-                     (const NSPanelRoomEntitiesPage   *message);
-size_t nspanel_room_entities_page__pack
-                     (const NSPanelRoomEntitiesPage   *message,
-                      uint8_t             *out);
-size_t nspanel_room_entities_page__pack_to_buffer
-                     (const NSPanelRoomEntitiesPage   *message,
-                      ProtobufCBuffer     *buffer);
-NSPanelRoomEntitiesPage *
-       nspanel_room_entities_page__unpack
-                     (ProtobufCAllocator  *allocator,
-                      size_t               len,
-                      const uint8_t       *data);
-void   nspanel_room_entities_page__free_unpacked
-                     (NSPanelRoomEntitiesPage *message,
                       ProtobufCAllocator *allocator);
 /* NSPanelRoomLayout__Tile methods */
 void   nspanel_room_layout__tile__init
@@ -1280,12 +1128,6 @@ void   nspanel_mqttmanager_command__first_page_turn_light_off__init
 /* NSPanelMQTTManagerCommand__LightCommand methods */
 void   nspanel_mqttmanager_command__light_command__init
                      (NSPanelMQTTManagerCommand__LightCommand         *message);
-/* NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage methods */
-void   nspanel_mqttmanager_command__toggle_entity_from_entities_page__init
-                     (NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage         *message);
-/* NSPanelMQTTManagerCommand__SaveSceneCommand methods */
-void   nspanel_mqttmanager_command__save_scene_command__init
-                     (NSPanelMQTTManagerCommand__SaveSceneCommand         *message);
 /* NSPanelMQTTManagerCommand__ButtonPressed methods */
 void   nspanel_mqttmanager_command__button_pressed__init
                      (NSPanelMQTTManagerCommand__ButtonPressed         *message);
@@ -1355,12 +1197,6 @@ typedef void (*NSPanelStatusReport_Closure)
 typedef void (*BuildInfo_Closure)
                  (const BuildInfo *message,
                   void *closure_data);
-typedef void (*NSPanelRoomEntitiesPage__EntitySlot_Closure)
-                 (const NSPanelRoomEntitiesPage__EntitySlot *message,
-                  void *closure_data);
-typedef void (*NSPanelRoomEntitiesPage_Closure)
-                 (const NSPanelRoomEntitiesPage *message,
-                  void *closure_data);
 typedef void (*NSPanelRoomLayout__Tile_Closure)
                  (const NSPanelRoomLayout__Tile *message,
                   void *closure_data);
@@ -1393,12 +1229,6 @@ typedef void (*NSPanelMQTTManagerCommand__FirstPageTurnLightOff_Closure)
                   void *closure_data);
 typedef void (*NSPanelMQTTManagerCommand__LightCommand_Closure)
                  (const NSPanelMQTTManagerCommand__LightCommand *message,
-                  void *closure_data);
-typedef void (*NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage_Closure)
-                 (const NSPanelMQTTManagerCommand__ToggleEntityFromEntitiesPage *message,
-                  void *closure_data);
-typedef void (*NSPanelMQTTManagerCommand__SaveSceneCommand_Closure)
-                 (const NSPanelMQTTManagerCommand__SaveSceneCommand *message,
                   void *closure_data);
 typedef void (*NSPanelMQTTManagerCommand__ButtonPressed_Closure)
                  (const NSPanelMQTTManagerCommand__ButtonPressed *message,
@@ -1441,7 +1271,6 @@ extern const ProtobufCMessageDescriptor nspanel_config__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_config__room_info__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_config__sound__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_config__screensaver_card__descriptor;
-extern const ProtobufCEnumDescriptor    nspanel_config__nspanel_default_page__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_config__nspanel_screensaver_mode__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_config__nspanel_button_mode__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_config__nspanel_sound_event__descriptor;
@@ -1451,14 +1280,10 @@ extern const ProtobufCMessageDescriptor nspanel_status_report__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_status_report__state__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_status_report__nspanel_display_mode__descriptor;
 extern const ProtobufCMessageDescriptor build_info__descriptor;
-extern const ProtobufCMessageDescriptor nspanel_room_entities_page__descriptor;
-extern const ProtobufCMessageDescriptor nspanel_room_entities_page__entity_slot__descriptor;
-extern const ProtobufCEnumDescriptor    nspanel_room_entities_page__entity_slot__entity_type__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_layout__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_room_layout__tile__kind__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_status__descriptor;
-extern const ProtobufCEnumDescriptor    nspanel_room_status__room_covers_state__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_weather_update__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_weather_update__forecast_item__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_calendar_update__descriptor;
@@ -1469,8 +1294,6 @@ extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__first_page_turn_light_on__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__first_page_turn_light_off__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__light_command__descriptor;
-extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__toggle_entity_from_entities_page__descriptor;
-extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__save_scene_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__button_pressed__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__thermostat_temperature_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__thermostat_command__descriptor;

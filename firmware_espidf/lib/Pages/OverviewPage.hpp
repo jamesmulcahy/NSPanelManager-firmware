@@ -18,8 +18,8 @@ struct OverviewState; // LvglRenderer/OverviewView.hpp
  * RoomPages'; this fills the view's state and handles its taps.
  *
  * Lights: the master toggle and level, the colour temperature and the two light groups' levels, from the room's
- * status. They send FirstPageTurnLightOn/Off (ALL for the master, CEILING_LIGHTS for
- * group A, TABLE_LIGHTS for group B). A scene chip sends TileTap{SCENE, id}.
+ * status. They send FirstPageTurnLightOn/Off (ALL for the master, GROUP_A for
+ * group A, GROUP_B for group B). A scene chip sends TileTap{SCENE, id}.
  *
  * The three rows below are derived from the room's tile states (RoomRows.hpp), and redrawn when one of those
  * tiles changes: the media player that is playing (else the first), the covers as one, and the first
@@ -71,7 +71,7 @@ private:
    */
   static void _action(int action, int32_t value, const Snapshot &snapshot);
 
-  // `affect` is NSPanelMQTTManagerCommand.AffectLightsOptions: ALL, CEILING_LIGHTS (group A) or TABLE_LIGHTS (group B).
+  // `affect` is NSPanelMQTTManagerCommand.AffectLightsOptions: ALL, GROUP_A or GROUP_B.
   static void _send_lights_command(uint32_t room, int affect, bool has_brightness, int32_t brightness, bool has_kelvin, int32_t kelvin);
   static void _toggle_lights(uint32_t room);
 
