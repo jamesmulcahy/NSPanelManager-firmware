@@ -116,7 +116,9 @@ void LvglLook::_report() {
     ESP_LOGE(TAG, "Failed to pack the look report.");
     return;
   }
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), buffer.size(), false) == ESP_OK) {
+  // Queued, not sent: _last_report_us means "queued". That is enough, because the report repeats every
+  // REPORT_INTERVAL_US until the manager confirms the look.
+  if (MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), buffer.size(), false, 0, 0)) {
     LvglLook::_last_report_us = esp_timer_get_time();
     ESP_LOGI(TAG, "Reported look %s/%s to the manager.", background.c_str(), theme.c_str());
   }

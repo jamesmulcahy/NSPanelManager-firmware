@@ -232,7 +232,7 @@ void OverviewPage::_publish_command(NSPanelMQTTManagerCommand &cmd, const char *
     ESP_LOGE(TAG, "Failed to pack the %s command.", what);
     return;
   }
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+  if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) {
     ESP_LOGE(TAG, "Failed to send the %s command.", what);
   }
 }
@@ -361,7 +361,7 @@ void OverviewPage::_send_lights_command(uint32_t room, int affect, bool has_brig
     ESP_LOGE(TAG, "Failed to pack the light command.");
     return;
   }
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+  if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) {
     ESP_LOGE(TAG, "Failed to send the light command.");
   }
 }

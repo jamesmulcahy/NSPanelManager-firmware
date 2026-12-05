@@ -109,7 +109,7 @@ void CoverPage::_send_command(NSPanelMQTTManagerCommand__CoverCommand *cover_com
     return;
   }
 
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+  if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) {
     ESP_LOGE("CoverPage", "Failed to send cover command.");
   }
 }

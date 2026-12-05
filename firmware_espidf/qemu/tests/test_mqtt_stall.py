@@ -5,10 +5,10 @@ host does not acknowledge, and esp-mqtt's publish waits (up to network.timeout_m
 Anything that publishes from the UI or the default event loop then waits too. QemuPanel.stall_uplink() makes
 that happen: QEMU holds back every packet the panel sends until resume_uplink() lets them go, in order.
 
-- test_stall_blocks_publishes proves the harness: with the uplink stalled, publishes take seconds. It is not
-  an xfail, so a stall that does nothing fails here instead of hiding behind the strict xfails below.
-- The UI and event-loop cases fail until the UI's publishes go through publish_async (#121). They are strict
-  xfails until then, and the marks come off in that change.
+- test_stall_blocks_publishes proves the harness: with the uplink stalled, publishes take seconds (in the
+  mqtt_out sender task, which is allowed to wait). A stall that does nothing fails here.
+- The UI and event-loop cases check that the UI's publishes go through publish_async (#121): taps, swipes and
+  the default loop keep working during a stall, and taps made during it are dropped, not replayed.
 
 While stalled, /metrics cannot be read (its reply is a packet the panel sends), so tests read it before and
 after. Packets to the panel still arrive, so the manager can still send config and commands for a short
@@ -32,7 +32,6 @@ LEFT = (270, 415, 50, 415)
 RIGHT = (50, 415, 270, 415)
 # The overview's media row play/pause button: a tap publishes a command that is not a master toggle, and stays on the page.
 US_MEDIA_PLAY = (232, 257)
-UI_PUBLISH_BLOCKS = pytest.mark.xfail(strict=True, reason="#121: UI publishes block until publish_async call sites move")
 
 
 @contextlib.contextmanager
@@ -132,14 +131,12 @@ def test_ui_sequence_works_when_the_link_is_fine(quick_sleep):
     ui_still_works(quick_sleep)
 
 
-@UI_PUBLISH_BLOCKS
 def test_ui_and_default_loop_keep_working_while_stalled(quick_sleep):
     with stalled(quick_sleep):
         fill_uplink(quick_sleep, taps=8)
         ui_still_works(quick_sleep)
 
 
-@UI_PUBLISH_BLOCKS
 def test_taps_made_during_a_stall_are_not_delivered_afterwards(awake):
     rig = awake
     settle(rig.nextion)

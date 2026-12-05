@@ -391,7 +391,7 @@ void EntityPage::_send_thermostat_option_command() {
     std::vector<uint8_t> buffer(packed_length); // Use vector for automatic cleanup of data when going out of scope
     size_t packed_data_size = nspanel_mqttmanager_command__pack(&cmd, buffer.data());
     if (packed_data_size == packed_length) [[likely]] {
-      if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) [[unlikely]] {
+      if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) [[unlikely]] {
         ESP_LOGE("EntityPage", "Failed to send MQTT message with command payload.");
       }
     } else {
@@ -417,7 +417,7 @@ void EntityPage::_send_thermostat_setpoint_command() {
     std::vector<uint8_t> buffer(packed_length); // Use vector for automatic cleanup of data when going out of scope
     size_t packed_data_size = nspanel_mqttmanager_command__pack(&cmd, buffer.data());
     if (packed_data_size == packed_length) [[likely]] {
-      if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) [[unlikely]] {
+      if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) [[unlikely]] {
         ESP_LOGE("EntityPage", "Failed to send MQTT message with command payload.");
       }
     } else {
@@ -510,7 +510,7 @@ static void send_light_command(const std::shared_ptr<NSPanelEntityState> &state,
     ESP_LOGE("EntityPage", "Failed to pack protobuf command.");
     return;
   }
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) [[unlikely]] {
+  if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) [[unlikely]] {
     ESP_LOGE("EntityPage", "Failed to send MQTT message with command payload.");
   }
 }

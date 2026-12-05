@@ -181,9 +181,16 @@ Measure instead: the panel's `/metrics` has a histogram per MQTT callback
 `mqtt::subscribe`, and new timers are created with `timed_esp_timer_create<…>` (`lib/Metrics/TimedEspTimer.hpp`),
 so they are measured too.
 
-Known breakers, still open (`FIXES_PENDING.md`): `StatusUpdateManager::_send_status_update` publishes from an
-`esp_timer` callback (blocked 7.2 s once); UI actions publish from `lvgl_ui`, which a stalled publish holds for
-up to 10 s.
+Publishing: `MqttManager::publish()` blocks its caller for up to `network.timeout_ms` (10 s) on a stalled link,
+so it is only for a dedicated task that may wait on the network (`mqtt_subs`, `save_scene`). Every other
+context uses `MqttManager::publish_async()`, which copies the message into a queue and returns at once; the
+`mqtt_out` task sends it. Pass `max_age_ms = 0` for state that must still go out (screen, brightness, relay,
+the look report) and about 2000 for UI commands (taps, light, cover and media commands), which are dropped
+rather than replayed late. A `false` return means the message was dropped (queue full, not connected, no
+memory).
+
+Known breaker, still open (`FIXES_PENDING.md`): `StatusUpdateManager::_send_status_update` publishes from an
+`esp_timer` callback (blocked 7.2 s once).
 
 #### 2. Hand work to a task: store the newest state, then notify
 
@@ -299,7 +306,7 @@ Current map (2026-12-04, Sonoff build; `configMAX_PRIORITIES` = 25, `CONFIG_FREE
 | 6 | `page_transitions`, `unshow_task`, `display_init` | 1 | `InterfaceManager` |
 | 5 | `lvgl_ui`, `httpd` | 1, — | `LvglUi::defer()` work; the web UI and `/metrics` |
 | 4 | `terminal`, `roommanager_event_loop`, `mqtt_subs` | 0, 1, 1 | `terminal` encodes and sends frames while LVGL renders the next band |
-| 3 | `nextion_window`, `pub_mqtt_log` | 1 | Write-window monitor; MQTT log publisher |
+| 3 | `nextion_window`, `mqtt_out` | 1 | Write-window monitor; MQTT outbound sender (`publish_async` messages, then log lines) |
 | 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `buttons` (ButtonManager's event queue, blocked when idle) | 1 (`bg_art` 0) | Drawing and background work |
 | 1 | `save_scene`, `measure_temp`, `start_ap_fallback` | 1 | |
 
@@ -322,9 +329,9 @@ A tap on the Sonoff panel: display → `uart_event_task` → `terminal` (touch i
 input read on `lvgl` → `LvglUi::_touch()` (gestures) → the view's action → `LvglUi::defer()` → the controller on
 `lvgl_ui`, which updates the view and publishes. Keep it short:
 
-- **Nothing on the touch path waits on the network.** A controller that publishes waits for `MQTT_API_LOCK` and
-  the socket; on weak Wi-Fi that is up to 10 s, during which `lvgl_ui` handles nothing else. Update the view
-  first, then publish. A non-blocking `publish_async` is proposed in `FIXES_PENDING.md`.
+- **Nothing on the touch path waits on the network.** A controller publishes with `publish_async()`
+  (`max_age_ms` about 2000), never `publish()`: a blocking publish waits for `MQTT_API_LOCK` and the socket,
+  up to 10 s on weak Wi-Fi, during which `lvgl_ui` handles nothing else. Update the view first, then publish.
 - **Don't block the GUI task.** View actions and `post()`ed work run between refreshes. A full repaint over the
   terminal takes about 100 ms; anything that waits there delays every frame.
 - **Draw what the user looks at first, and drop stale work.** A burst of state updates should cost one redraw
