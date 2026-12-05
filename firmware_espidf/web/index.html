@@ -148,6 +148,30 @@
       doConnectionCheck = true;
     }
 
+    // Show only the display settings that apply. Fields that are hidden are also disabled so the
+    // browser leaves them out of the POST and the panel keeps their stored values. A missing or
+    // unrecognised value (older firmware, legacy TFT, display not initialised) shows everything.
+    function apply_display_context(display) {
+      const set_shown = (id, shown) => document.getElementById(id).classList.toggle("hidden", !shown);
+      const set_enabled = (ids, enabled) => ids.forEach(id => document.getElementById(id).disabled = !enabled);
+      const protocol_ids = ["nextion_legacy_protocol", "nextion_latest_protocol", "upload_baud_rate"];
+      const terminal = display === "nextion_terminal";
+      const dsi = display === "dsi";
+
+      set_shown("display_dsi_note", dsi);
+      set_shown("display_nextion_settings", !dsi);
+      set_enabled(protocol_ids, !dsi);
+      set_enabled(["communication_baud_rate"], !dsi);
+      set_enabled(["operating_baud_rate"], !dsi && !terminal);
+
+      set_shown("tft_update_heading", terminal);
+      set_shown("advanced_summary", terminal);
+      set_shown("comm_baud_terminal_help", terminal);
+      set_shown("comm_baud_full_help", !terminal);
+      set_shown("operating_baud_group", !terminal);
+      document.getElementById("communication_baud_group").open = !terminal;
+    }
+
     // Fetch config data from the NSPanel and updates values on page
     function get_config_data() {
       fetch('/config_data', { signal: AbortSignal.timeout(10000) }).then(response => {
@@ -185,7 +209,8 @@
         document.getElementById("upload_baud_rate").value = data.nextion_upload_baudrate;
         document.getElementById("communication_baud_rate").value = data.communication_baud_rate;
         document.getElementById("operating_baud_rate").value = data.operating_baud_rate;
-        document.getElementById("nextion_link_baud").innerText = data.nextion_link_baud;
+        document.getElementById("nextion_link_baud").innerText = (data.link_baud !== undefined) ? data.link_baud : data.nextion_link_baud;
+        apply_display_context(data.display);
         document.getElementById("block_access_wait_for_data_modal").classList.add("hidden");
       }).catch(error => {
         alert('There was a problem with the fetch operation:', error);
@@ -683,8 +708,14 @@
         </div>
 
         <div class="bg-gray-50 rounded-md p-4 mt-4">
-          <h5 class="text-xl">GUI Settings</h5>
+          <h5 class="text-xl">Display</h5>
 
+          <div id="display_dsi_note" class="hidden mt-4 text-sm text-gray-500">
+            This board drives its own DSI display; there are no display link settings.
+          </div>
+
+          <div id="display_nextion_settings">
+          <h6 id="tft_update_heading" class="hidden mt-4 text-lg font-medium">TFT update</h6>
 
           <div class="mt-4">
             <h3 class="block mb-2 text-sm font-medium">Protocol</h3>
@@ -760,6 +791,8 @@
             </div>
           </div>
 
+          <details id="communication_baud_group" open class="mt-4">
+          <summary id="advanced_summary" class="hidden cursor-pointer text-lg font-medium">Advanced</summary>
           <div class="mt-4">
             <label for="communication_baud_rate" class="block mb-2 text-sm font-medium text-gray-900">Communication baud
               rate (display default)</label>
@@ -792,7 +825,14 @@
               </select>
             </div>
 
-            <div class="bg-yellow-300 rounded-md p-4 is-warning mt-2">
+            <div id="comm_baud_terminal_help" class="hidden bg-blue-300 rounded-md p-4 is-warning mt-2">
+              <div class="text-lg font-medium">Info.</div>
+              Terminal TFTs start at 9600 baud. This value only decides which rate the panel tries first when it
+              connects, and the rate it starts from again after it restarts the display. Once connected, the
+              data stream runs at 4 Mbaud regardless of this setting. It rarely needs changing.
+            </div>
+
+            <div id="comm_baud_full_help" class="bg-yellow-300 rounded-md p-4 is-warning mt-2">
               <div class="text-lg font-medium">Warning.</div>
               <p>
                 This is the baud rate that will be used to communicate with the panel. This may be necessary to change
@@ -814,8 +854,9 @@
               </p>
             </div>
           </div>
+          </details>
 
-          <div class="mt-4">
+          <div id="operating_baud_group" class="mt-4">
             <label for="operating_baud_rate" class="block mb-2 text-sm font-medium text-gray-900">Operating baud
               rate (experimental)</label>
             <div class="flex">
@@ -836,8 +877,10 @@
               as it stays powered on. The display's stored default is never changed: it returns to it whenever it is
               restarted. If the display does not answer at the new rate, the panel restarts the display and carries
               on at the communication baud rate.
-              <p class="mt-2">The display is running at <span id="nextion_link_baud" class="font-bold">?</span> baud.</p>
             </div>
+          </div>
+
+          <p id="link_baud_readout" class="mt-4 text-sm">The display is running at <span id="nextion_link_baud" class="font-bold">?</span> baud.</p>
           </div>
         </div>
 
