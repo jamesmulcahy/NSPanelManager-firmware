@@ -23,6 +23,7 @@
 
 #if defined(BOARD_CUSTOM)
 #include <LvglRenderer.hpp>
+#include <Speaker.hpp>
 #include <VoiceRecorder.hpp>
 #endif
 
@@ -35,7 +36,13 @@ namespace {
 // A press started a recording and neither its release, a cancel nor the recorder's own 15 s send has ended it.
 std::atomic<bool> mic_held = false;
 
+// The toast, and for "Sent" (OK) and "Failed" (ERROR) their earcon: the toast is often under the thumb.
 void mic_toast(const char *text, RoomChrome::Toast kind) {
+  if (kind == RoomChrome::Toast::OK) {
+    Speaker::play(Speaker::Earcon::SENT);
+  } else if (kind == RoomChrome::Toast::ERROR) {
+    Speaker::play(Speaker::Earcon::FAILED);
+  }
   std::string message = text;
   LvglRenderer::post([message, kind]() { RoomChrome::show_toast(message, kind); });
 }
@@ -85,6 +92,9 @@ void mic_action(RoomChrome::MicAction action) {
       VoiceRecorder::cancel();
       mic_idle();
     } else {
+      // The microphones are open: start talking now. start() can take up to about 1 s, and the button's own
+      // change is under the thumb.
+      Speaker::play(Speaker::Earcon::RECORDING_STARTED);
       VoiceRecorder::hold(); // The lease starts now: the meter's timer (which renews it) is created by the post below
       LvglRenderer::post([]() { RoomChrome::show_mic_recording(true); });
     }

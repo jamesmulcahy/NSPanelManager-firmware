@@ -23,7 +23,8 @@ the Sonoff firmware slot, which this board cannot run); update the manager first
 | SoC | ESP32-P4 (rev 3.x, RISC-V, 400 MHz), 32 MB QIO flash, 32 MB PSRAM (hex, 200 MHz) |
 | Wi-Fi | ESP32-C6 co-processor over SDIO (ESP-Hosted 3.0.10 + esp_wifi_remote 1.6.5, the versions of Waveshare's factory app). SDIO CLK 18, CMD 19, D0-D3 14-17, C6 reset 54 (`ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD`) |
 | Display | 4" 720x720 MIPI-DSI, 2 lanes at 480 Mbps (D-PHY on LDO VO3, 2.5 V), reset GPIO 27; ST7703 or JD9365DA depending on the unit, probed at boot. Backlight GPIO 26 (PWM, inverted). GT911 touch on I2C port 1 (SDA 7, SCL 8), reset GPIO 23, INT not wired (polled) |
-| Microphones | ES7210 ADC (I2C 0x40, the same bus as touch: `lib/BoardI2c`), I2S 0 TDM RX at 16 kHz, MCLK 13, BCLK 12, WS 10, DIN 11. Slots: MIC1, MIC3 (the ES8311's output looped back, the echo reference), MIC2, MIC4 (not connected). Started on first use (`lib/VoiceCapture`); used by the voice recorder (`lib/VoiceRecorder`, `docs/VOICE_RECORDER.md`) and by the test endpoint `GET /rec/test.wav`, off by default (see "Microphones: processing and tuning" below). The ES8311 (0x18) and the speaker amplifier (enable GPIO 53) are not driven |
+| Microphones | ES7210 ADC (I2C 0x40, the same bus as touch: `lib/BoardI2c`), I2S 0 TDM RX at 16 kHz, MCLK 13, BCLK 12, WS 10, DIN 11. Slots: MIC1, MIC3 (the ES8311's output looped back, the echo reference), MIC2, MIC4 (not connected). Started on first use (`lib/VoiceCapture`); used by the voice recorder (`lib/VoiceRecorder`, `docs/VOICE_RECORDER.md`) and by the test endpoint `GET /rec/test.wav`, off by default (see "Microphones: processing and tuning" below) |
+| Speaker | ES8311 codec (I2C 0x18, DAC only), I2S 0 TX (DOUT GPIO 9, the microphones' clocks), amplifier enable GPIO 53 (high = on). Short sounds only: tones, the mic button's earcons, PCM clips (`lib/Speaker`; see "Speaker" below) |
 | Buttons, relays | No buttons. The bottom board's two low-voltage relays (GPIO 32 and 46, per Waveshare; not yet checked against the schematic) are not driven: the relays are state only, kept and reported over MQTT as on the Sonoff |
 | Ethernet | IP101GRI PHY (on the core board) on the P4's EMAC (RMII), RJ45 on the bottom board. Preferred over Wi-Fi when it has an IP, with Wi-Fi as the hot standby ([#84](https://github.com/jamesmulcahy/NSPanelManager-firmware/issues/84); see "Ethernet" below) |
 | RS485 | On the bottom board. Not supported |
@@ -279,6 +280,60 @@ partly in some players: split it first. The INFO log lines need the manager's lo
 Debug, read on the USB-UART port.
 
 Different recordings are different audio; only `mode=cmp` and `mode=stages` compare on the same input.
+
+## Speaker
+
+`lib/Speaker` plays short sounds on the ES8311: generated tones, the mic button's earcons ("started" once
+`VoiceRecorder::start()` returns, then "sent" or "failed" with the toast), and 16 kHz mono PCM clips held in
+memory. It is non-blocking from any task: the sound plays on the `speaker` task (priority 6, like
+`voice_capture`), and a newer sound cuts the one playing short with a 5 ms fade. Volume is the codec's, 0-100
+(`Speaker::set_volume()`, default 70, not saved). Nothing starts at boot: the task, the codec and the I2S
+channels come up on the first sound. The tones are rendered by `EarconSynth.hpp` (plain C++, host-tested in
+`test/host/earcon_synth`): each note fades in and out, so none starts or ends with a step.
+
+**One I2S bus for both chips.** The ES7210 and the ES8311 share MCLK, BCLK and WS, so the speaker cannot have
+a clock of its own: both run at the microphones' 16 kHz, 4 slots of 16 bits (p4-games' synthesiser ran at
+22.05 kHz; here 8 kHz is the highest tone). `lib/BoardAudio` owns I2S 0 as a full-duplex pair. TX is the clock
+master and RX (the microphones) takes BCLK and WS looped back from it, so the microphones only get clocks while
+TX runs. Hence one owner: TX runs while either side uses the bus, RX while the microphones do, and nothing else
+enables, disables or reconfigures a channel. The ES8311, a plain I2S slave, reads 16 bits after each WS edge:
+TDM slots 0 and 2 are its left and right, and the speaker writes each sample into both. TX sends silence when
+nothing is written (`auto_clear`).
+
+esp_codec_dev's own I2S data interface is not used for either chip: when one direction opens, it disables and
+reconfigures the other's channel, TX included, which would stop the microphones' clocks each time a sound
+starts. `BoardAudio::new_capture_data_if()` / `new_playback_data_if()` are small esp_codec_dev data interfaces
+over the shared channels instead (the format is checked, not set; enable is acquire/release).
+
+**Pops.** The amplifier is on only around a sound: the codec opens and settles 20 ms, the amp goes on (and
+10 ms more) with silence going out, the sound is written, then 60 ms of silence (more than TX's 40 ms of DMA, so
+the sound has left) before the amp goes off. The codec stays powered for 3 s after the last sound, so earcons
+in quick succession don't power-cycle the DAC, then goes to standby and the bus is released. A sound reaches the
+speaker 10-40 ms after it is written (TX DMA: 4 x 10 ms); the first one after the codec closed takes about
+30 ms more.
+
+**What the microphones hear.** The ES8311's output is looped back into the ES7210 as MIC3, the echo reference.
+Nothing cancels it yet: the "started" earcon plays as the recording begins, and VoiceCapture drops only the
+first 100 ms, so part of the chirp can be in the message.
+
+Test trigger, on `nspanel/<mac>/command` (logged at INFO, tag `Speaker`):
+
+```
+{"command": "speaker", "earcon": "started"}            # or "sent", "failed"
+{"command": "speaker", "hz": 1000, "ms": 300, "level": 50, "volume": 60}
+{"command": "speaker", "action": "stop"}
+```
+
+To check on hardware:
+
+- No pop when the amp goes on or off: play an earcon, then wait 3 s for the codec to close, in a quiet room.
+- No glitch in a recording when a sound starts or stops: record `GET /rec/test.wav?mode=raw&secs=8` (needs
+  `-DNSPM_VOICE_TEST_ENDPOINT`) while sending tones; MIC1/MIC2 should have no dropouts or clicks at the tone's
+  edges, and the tone should show on REF (MIC3). The slots must still be in their order (MIC1, REF, MIC2): RX
+  now starts on TX's running clocks.
+- The boot log, on the first recording or sound: `BoardAudio: I2S 0 full duplex: ...` (and the I2S driver's
+  warning that it switched RX from master to slave: expected); on the first sound,
+  `Speaker: ES8311 ready on I2C 0x18, amp GPIO 53; N bytes of internal RAM.`
 
 ## Build and flash
 

@@ -29,6 +29,7 @@
 #include <nvs.h>
 #include <nlohmann/json.hpp>
 #if defined(BOARD_CUSTOM)
+#include <Speaker.hpp>
 #include <VoiceRecorder.hpp>
 #endif
 
@@ -720,6 +721,13 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       const std::string action = json.contains("action") && json["action"].is_string() ? json["action"].get<std::string>() : "";
       const int seconds = json.contains("seconds") && json["seconds"].is_number_integer() ? json["seconds"].get<int>() : 0;
       VoiceRecorder::handle_command(action.c_str(), seconds);
+    } else if (command_string.compare("speaker") == 0) {
+      // {"command": "speaker", "earcon": "started"|"sent"|"failed"}, {"command": "speaker", "hz": 1000, "ms": 300,
+      // "level": 50} or {"command": "speaker", "action": "stop"}, each with an optional "volume" (0-100): the
+      // speaker's test trigger (docs/CUSTOM_PCB.md, "Speaker").
+      auto text = [&json](const char *key) { return json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : std::string(); };
+      auto number = [&json](const char *key, int otherwise) { return json.contains(key) && json[key].is_number_integer() ? json[key].get<int>() : otherwise; };
+      Speaker::handle_command(text("earcon").c_str(), number("hz", 0), number("ms", 0), number("level", 0), number("volume", -1), text("action").c_str());
 #endif
     } else if (command_string.compare("lvgl_repaint") == 0) {
       // {"command": "lvgl_repaint"}: send the whole screen to the display again, rebuilding nothing.
