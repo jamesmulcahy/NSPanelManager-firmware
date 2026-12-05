@@ -1,3 +1,4 @@
+#include <AllocFailMonitor.hpp>
 #include <HeapMetrics.hpp>
 #include <atomic>
 #include <MqttManager.hpp>
@@ -22,6 +23,9 @@ FastHistogram log_call_duration;
 FastHistogram log_serial_write_duration;
 Counter log_lines_dropped;
 Gauge log_queue_high_water;
+Counter heap_alloc_failures[POOL_COUNT];
+Gauge heap_alloc_failure_last_size;
+Gauge boot_after_alloc_failure;
 FastHistogram esp_timer_callback_duration[TIMER_COUNT];
 FastHistogram mqtt_handler_duration[HANDLER_COUNT];
 Gauge mqtt_handler_stack_peak[HANDLER_COUNT];
@@ -357,6 +361,12 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_heap_min_free_bytes", sample_heap_min_free<HEAP_INTERNAL>, {"pool", "internal"}),
     metric("nspanel_heap_min_free_bytes", sample_heap_min_free<HEAP_PSRAM>, {"pool", "psram"}),
     metric("nspanel_heap_largest_free_block_bytes", sample_heap_largest_free_block<HEAP_INTERNAL>, {"pool", "internal"}),
+    // Failed heap allocations (the callback in AllocFailMonitor.cpp), by the pool the request was for.
+    metric("nspanel_heap_alloc_failures_total", heap_alloc_failures[POOL_INTERNAL], {"pool", "internal"}),
+    metric("nspanel_heap_alloc_failures_total", heap_alloc_failures[POOL_PSRAM], {"pool", "psram"}),
+    metric("nspanel_heap_alloc_failures_total", heap_alloc_failures[POOL_OTHER], {"pool", "other"}),
+    metric("nspanel_heap_alloc_failure_last_size_bytes", heap_alloc_failure_last_size),
+    metric("nspanel_boot_after_alloc_failure", boot_after_alloc_failure),
     metric("nspanel_uptime_seconds", sample_uptime),
 #if defined(BOARD_CUSTOM)
     metric("nspanel_voice_recordings_total", voice_recordings[VOICE_SENT], {"outcome", "sent"}),
@@ -412,6 +422,7 @@ esp_err_t write(Metrics::Sink sink, void *ctx) {
   if (ok) {
     Metrics::TextWriter extra(sink, ctx);
     HeapMetrics::write(extra);
+    AllocFailMonitor::write_reset_reason(extra);
     ok = extra.flush();
   }
   xSemaphoreGive(scrape_mutex);

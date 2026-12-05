@@ -30,7 +30,8 @@ struct MetricLabel {
 
 class Counter {
 public:
-  void add(uint32_t n = 1) { _value.fetch_add(n, std::memory_order_relaxed); }
+  // always_inline: the failed-allocation callback (AllocFailMonitor) runs in IRAM, maybe with the flash cache off.
+  __attribute__((always_inline)) void add(uint32_t n = 1) { _value.fetch_add(n, std::memory_order_relaxed); }
   uint32_t value() const { return _value.load(std::memory_order_relaxed); }
 
 private:
@@ -45,7 +46,7 @@ public:
    * and the gauge is then left out of that scrape.
    */
   using Sampler = bool (*)(int64_t *value);
-  void set(int32_t value) { _value.store(value, std::memory_order_relaxed); }
+  __attribute__((always_inline)) void set(int32_t value) { _value.store(value, std::memory_order_relaxed); }
   // Raise the gauge to @param value if it is higher, e.g. for a high-water mark.
   void set_max(int32_t value);
   int32_t value() const { return _value.load(std::memory_order_relaxed); }

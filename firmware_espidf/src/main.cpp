@@ -13,6 +13,7 @@
 #include "NoTlsStack.hpp"
 #include <Nextion.hpp>
 #include <PanelClock.hpp>
+#include <AllocFailMonitor.hpp>
 #include <PanelMetrics.hpp>
 #include <RoomManager.hpp>
 #include <StatusUpdateManager.hpp>
@@ -129,6 +130,7 @@ static_assert(INCLUDE_vTaskSuspend == 1, "portMAX_DELAY is not an indefinite blo
 
 extern "C" void app_main() {
   const uint32_t app_main_ms = esp_log_timestamp();
+  AllocFailMonitor::init(); // First, before Wi-Fi and anything else that allocates: see AllocFailMonitor.hpp.
   ESP_LOGI("Main", "Starting NSPanel Manager firmware. Version " NSPM_VERSION ". Marking boot as successful.");
   register_no_tls_stack();
   UpdateManager::mark_boot_successful();
@@ -270,6 +272,9 @@ extern "C" void app_main() {
   // Only after an update installed by a firmware that recorded no checksum:
   // ask the manager for it and reboot.
   UpdateManager::update_internal_firmware_checksum();
+
+  // The reset reason, and whether the previous boot ended in a failed allocation, for the same reason.
+  AllocFailMonitor::log_boot_report();
 
   // Nextion::init() logged how the display link came up before panel logs reached MQTT; repeat it now.
   Nextion::log_link_baud();
