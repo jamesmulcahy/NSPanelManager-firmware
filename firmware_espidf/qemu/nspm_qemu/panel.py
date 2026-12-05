@@ -171,6 +171,7 @@ class QemuPanel:
         else:
             self.nextion = FakeNextion()
         self.web_port = _free_port()
+        self.monitor_port = _free_port()  # QEMU's monitor, for stall_uplink()
         # A port of its own, so suites can run side by side with the stub on. `wait` is for a
         # person attaching by hand, so it keeps the well-known :3333.
         mode = gdb_mode()
@@ -227,6 +228,7 @@ class QemuPanel:
                 return
             log.warning("QEMU could not bind its ports (attempt %d); trying fresh ones", attempt)
             self.web_port = _free_port()
+            self.monitor_port = _free_port()
             if self.gdb_port is not None and gdb_mode() != "wait":
                 self.gdb_port = _free_port()
 
@@ -253,7 +255,7 @@ class QemuPanel:
             "-M", "esp32",
             "-m", "4M",  # PSRAM; CONFIG_SPIRAM_BOOT_INIT fails without it
             "-display", "none",
-            "-monitor", "none",
+            "-monitor", "tcp:127.0.0.1:%d,server=on,wait=off" % self.monitor_port,
             "-serial", "stdio",
             "-serial", "null",
             "-serial", "tcp:127.0.0.1:%d" % self.nextion.port,
@@ -261,7 +263,10 @@ class QemuPanel:
             "-drive", "file=%s,if=none,format=raw,id=efuse" % self._efuse,
             "-global", "driver=nvram.esp32.efuse,property=drive,value=efuse",
             "-global", "driver=timer.esp32.timg,property=wdt_disable,value=true",
-            "-nic", "user,model=open_eth,hostfwd=tcp:127.0.0.1:%d-:80" % self.web_port,
+            "-nic", "user,id=net0,model=open_eth,hostfwd=tcp:127.0.0.1:%d-:80" % self.web_port,
+            # Holds everything the panel sends (queue=tx) while switched on, and lets it go, in order, when
+            # switched off: stall_uplink() and resume_uplink(). Off from the start.
+            "-object", "filter-buffer,id=%s,netdev=net0,queue=tx,interval=%d,status=off" % (self.UPLINK_FILTER, 3600 * 10**6),
             # QEMU's in-place reset leaves interrupt state from the previous boot
             # behind, and the next boot can take an interrupt with no handler
             # (InstrFetchProhibited at PC 0 in esp_timer_init). Exit instead, and
@@ -281,6 +286,43 @@ class QemuPanel:
         # stdin must stay open: EOF on QEMU's stdio chardev stalls UART0, and
         # with it every task that logs.
         self._proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    UPLINK_FILTER = "uplink"
+
+    def stall_uplink(self) -> None:
+        """Holds back everything the panel sends, below its TCP stack, so no segment of the panel's reaches the
+        host and none of its data is acknowledged: as on a link that carries nothing the panel says. What the
+        panel sends after its (small) send buffer fills blocks in send(), as it does on a weak link. Packets
+        to the panel still arrive (acks cannot get back, so the host side retransmits).
+
+        This is not done in the MQTT proxy (broker.FaultProxy) because QEMU's user-mode network acks the
+        panel's data whether or not the host socket takes it: a proxy that stops reading only delays delivery.
+
+        resume_uplink() releases what was held, in order. Keep it shorter than network.timeout_ms (10 s),
+        after which the firmware abandons the connection."""
+        self._monitor("qom-set /objects/%s status on" % self.UPLINK_FILTER)
+
+    def resume_uplink(self) -> None:
+        self._monitor("qom-set /objects/%s status off" % self.UPLINK_FILTER)
+
+    def _monitor(self, command: str) -> str:
+        with socket.create_connection(("127.0.0.1", self.monitor_port), timeout=10) as s:
+            s.settimeout(0.5)
+            time.sleep(0.2)
+            s.sendall(command.encode() + b"\n")
+            out = b""
+            try:
+                while True:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    out += chunk
+            except socket.timeout:
+                pass
+        text = out.decode(errors="replace")
+        if "rror" in text.split(command)[-1]:
+            raise RuntimeError("QEMU monitor %r: %s" % (command, text))
+        return text
 
     def dump_cpus(self, path: str, timeout: float = 60) -> Optional[str]:
         """With NSPM_QEMU_GDB set, attach gdb to the running guest and write what each CPU is doing,
