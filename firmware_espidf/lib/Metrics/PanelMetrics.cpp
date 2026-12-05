@@ -2,6 +2,7 @@
 #include <HeapMetrics.hpp>
 #include <atomic>
 #include <MqttManager.hpp>
+#include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
 #include <NextionWindow.hpp>
 #include <PanelMetrics.hpp>
@@ -19,6 +20,7 @@ Counter mqtt_disconnects;
 FastHistogram publish_duration;
 Counter publish_failures_error;
 Counter publish_failures_disconnected;
+LatencyHistogram publish_async_wait;
 FastHistogram log_call_duration;
 FastHistogram log_serial_write_duration;
 Counter log_lines_dropped;
@@ -158,6 +160,19 @@ bool sample_nextion_window_inflight(int64_t *value) {
 // The MQTT subscriptions' stats, taken once per scrape in write() so every series in it is from the
 // same moment. Only touched under scrape_mutex.
 mqtt::Stats mqtt_stats;
+// Likewise publish_async()'s.
+mqtt::OutboundStats outbound_stats;
+
+template <mqtt::DropReason Reason>
+bool sample_outbound_dropped(int64_t *value) {
+  *value = outbound_stats.dropped[static_cast<size_t>(Reason)];
+  return true;
+}
+
+bool sample_outbound_high_water(int64_t *value) {
+  *value = outbound_stats.high_water;
+  return true;
+}
 
 template <uint32_t mqtt::Stats::*Field>
 bool sample_mqtt_stat(int64_t *value) {
@@ -313,6 +328,15 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_mqtt_publish_duration_seconds", publish_duration),
     metric("nspanel_mqtt_publish_failures_total", publish_failures_error, {"reason", "error"}),
     metric("nspanel_mqtt_publish_failures_total", publish_failures_disconnected, {"reason", "disconnected"}),
+    // MqttManager::publish_async(): messages not sent, by why. stale = queued longer than its deadline.
+    sampled_counter("nspanel_mqtt_publish_async_dropped_total", sample_outbound_dropped<mqtt::DropReason::FULL>, {"reason", "full"}),
+    sampled_counter("nspanel_mqtt_publish_async_dropped_total", sample_outbound_dropped<mqtt::DropReason::DISCONNECTED>, {"reason", "disconnected"}),
+    sampled_counter("nspanel_mqtt_publish_async_dropped_total", sample_outbound_dropped<mqtt::DropReason::NOMEM>, {"reason", "nomem"}),
+    sampled_counter("nspanel_mqtt_publish_async_dropped_total", sample_outbound_dropped<mqtt::DropReason::STALE>, {"reason", "stale"}),
+    // Most messages ever queued for the mqtt_out sender at once (the queue holds 16).
+    metric("nspanel_mqtt_publish_async_queue_high_water", sample_outbound_high_water),
+    // Queued to the publish returning: the delay publish_async() takes off its callers' tasks.
+    metric("nspanel_mqtt_publish_async_wait_seconds", publish_async_wait),
     // Cost of a log call to whichever task logs, and of its serial echo when there is one.
     metric("nspanel_log_call_duration_seconds", log_call_duration),
     metric("nspanel_log_serial_write_duration_seconds", log_serial_write_duration),
@@ -421,6 +445,7 @@ esp_err_t write(Metrics::Sink sink, void *ctx) {
   // First: the heap low-point window must close before this scrape allocates anything.
   HeapMetrics::scrape_begin();
   mqtt_stats = MqttManager::subscription_stats();
+  outbound_stats = MqttManager::outbound_stats();
   bool ok = Metrics::write_text(registry, sizeof(registry) / sizeof(registry[0]), totals, sink, ctx);
   if (ok) {
     Metrics::TextWriter extra(sink, ctx);

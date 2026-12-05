@@ -27,6 +27,9 @@ extern Counter mqtt_disconnects;
 extern FastHistogram publish_duration;
 extern Counter publish_failures_error;
 extern Counter publish_failures_disconnected;
+// nspanel_mqtt_publish_async_wait_seconds: MqttManager::publish_async(), from queued to the publish returning. The drop
+// counts and the queue high-water mark are in mqtt::OutboundStats.
+extern LatencyHistogram publish_async_wait;
 
 // custom_log_vprintf() in main.cpp.
 extern FastHistogram log_call_duration;

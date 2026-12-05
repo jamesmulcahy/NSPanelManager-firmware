@@ -6,17 +6,22 @@
 #include <mqtt_client.h>
 #include <atomic>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace mqtt {
 struct Stats;
+struct OutboundStats;
 }
 
 class MqttManager {
 public:
   /** Size and traffic counters of the MQTT subscriptions, for the metrics. Any task. */
   static mqtt::Stats subscription_stats();
+
+  /** Drop counts and queue high-water mark of publish_async(), for the metrics. Any task. */
+  static mqtt::OutboundStats outbound_stats();
 
   /**
    * @brief Start the MQTT client and try to connecto to @param server with given port, username and password
@@ -43,6 +48,36 @@ public:
    * @return ESP_OK in case it was successful or ESP_ERR_NOT_FINISHED in case publish failed.
    */
   static esp_err_t publish(std::string topic, const char *data, size_t data_length, bool retain, int qos = 0);
+
+  /**
+   * @brief Queue a message for the mqtt_out task to publish, and return at once. The rule: use
+   * publish_async() from any task that is not a dedicated one, and publish() only from a task whose
+   * only job is to wait on the network. publish() blocks its caller for up to network.timeout_ms
+   * (10 s) on a stalled link, and holds up everything queued behind that caller (the UI, the
+   * default event loop, mqtt_dispatch); this does not.
+   *
+   * Never blocks and may be called from any task. The topic and payload are copied (PSRAM first, then
+   * internal RAM), so the caller keeps its buffers. The queue holds 16 messages. Messages are published
+   * in order, ahead of any log lines.
+   *
+   * A message is dropped, not retried, if MQTT is not connected (when queued, and again when it comes
+   * up for sending), the queue is full, there is no memory for the copy, or it waited longer than
+   * max_age_ms. Drops are counted in nspanel_mqtt_publish_async_dropped_total{reason} and logged at
+   * most once a minute. Whether the publish itself succeeded is not reported: it is logged by publish().
+   *
+   * @param max_age_ms: Drop the message as stale if it is still queued after this long, because
+   * replaying a tap seconds late is worse than losing it. 0 = no deadline, for state that must go out.
+   * @return false if the message was dropped here (queue full, not connected, no memory).
+   */
+  static bool publish_async(std::string_view topic, const void *data, size_t length, bool retain, int qos = 0, uint32_t max_age_ms = 0);
+
+  /**
+   * @brief Queue a log line for the mqtt_out task to publish on the panel's log topic. Takes ownership
+   * of @param line (heap, NUL-terminated, freed with free()), whether or not it is queued. Never blocks:
+   * it runs on whichever task logs. If the queue (16 lines) is full the line is dropped and counted, and
+   * mqtt_out reports the count to the manager.
+   */
+  static void queue_log_line(char *line);
 
   /**
    * @brief Be told when the broker connection comes up or goes down. Called on the MQTT client task, after
@@ -113,6 +148,16 @@ private:
    * for it, so a failing publish does not hold up the SUBSCRIBE traffic.
    */
   static void _send_online_update(OnlineUpdate &online);
+
+  /**
+   * The sender task (mqtt_out): publishes what publish_async() queued, then the log lines queued by
+   * queue_log_line(). It drains publish_async() messages first on every wake, and again after every
+   * log line, so a tap never waits behind a burst of logs (only behind the one line in flight). Woken
+   * by a task notification, sent after each message is queued. Created once in start() and never
+   * deleted, for the same reason as mqtt_subs: esp-mqtt can deliver MQTT_EVENT_DISCONNECTED to
+   * _mqtt_event_handler on this task from inside a publish.
+   */
+  static void _task_outbound(void *param);
 
   /**
    * The delivery task (mqtt_dispatch): runs the callbacks of mqtt::Subscription holders, through
