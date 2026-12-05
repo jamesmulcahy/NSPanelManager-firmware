@@ -33,6 +33,9 @@ void InterfaceManager::start_display() {
   // RoomManager's loop and the page tasks, which do not exist yet. Nextion::init() needs only the
   // loaded config, the default event loop (its replies arrive as NEXTION_EVENTs) and its own tasks,
   // and nothing else calls into Nextion before init() has waited for it.
+  if constexpr (!Nextion::present()) {
+    return; // Nothing to wait for: Nextion::init() returns at once, so _wait_for_display() calls it directly.
+  }
   InterfaceManager::_display_ready = xSemaphoreCreateBinary();
   if (InterfaceManager::_display_ready == NULL) {
     ESP_LOGE("InterfaceManager", "Failed to create the display bring-up semaphore; the display will start later, in init().");
