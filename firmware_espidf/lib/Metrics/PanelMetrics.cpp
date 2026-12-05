@@ -4,6 +4,7 @@
 #include <MqttManager.hpp>
 #include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
+#include <NetworkManager.hpp>
 #include <NextionWindow.hpp>
 #include <PanelMetrics.hpp>
 #include <esp_err.h>
@@ -34,6 +35,7 @@ FastHistogram mqtt_handler_duration[HANDLER_COUNT];
 Gauge mqtt_handler_stack_peak[HANDLER_COUNT];
 FastHistogram nextion_window_wait[NEXTION_WRITE_COUNT];
 Counter wifi_disconnects[WIFI_DISCONNECT_COUNT];
+Counter eth_link_downs;
 Counter config_saves[CONFIG_SAVE_CALLER_COUNT][CONFIG_SAVE_OUTCOME_COUNT];
 LatencyHistogram config_write_duration;
 Counter config_written_bytes;
@@ -71,6 +73,11 @@ void power_save_switch(int64_t now_us, uint8_t mode, bool known) {
   power_save_mode = mode;
   power_save_mode_known = known;
   taskEXIT_CRITICAL(&power_save_lock);
+}
+
+bool sample_network_interface(int64_t *value) {
+  *value = static_cast<int64_t>(NetworkManager::active_interface()); // NONE 0, WIFI 1, ETHERNET 2
+  return true;
 }
 
 bool sample_power_save_mode(int64_t *value) {
@@ -288,6 +295,8 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_AP_DISASSOC], {"reason", "ap_disassoc"}),
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_CONNECTION_FAIL], {"reason", "connection_fail"}),
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_OTHER], {"reason", "other"}),
+    metric("nspanel_eth_link_downs_total", eth_link_downs),
+    metric("nspanel_network_interface", sample_network_interface),
     metric("nspanel_wifi_power_save_mode", sample_power_save_mode),
     sampled_counter("nspanel_wifi_power_save_seconds_total", sample_power_save_seconds<0>, {"mode", "none"}),
     sampled_counter("nspanel_wifi_power_save_seconds_total", sample_power_save_seconds<1>, {"mode", "modem_sleep"}),

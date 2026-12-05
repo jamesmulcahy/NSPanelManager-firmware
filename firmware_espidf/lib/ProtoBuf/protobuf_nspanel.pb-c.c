@@ -1547,7 +1547,69 @@ const ProtobufCEnumDescriptor nspanel_status_report__nspanel_display_mode__descr
   nspanel_status_report__nspanel_display_mode__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_status_report__field_descriptors[21] =
+static const ProtobufCEnumValue nspanel_status_report__network_interface__enum_values_by_number[3] =
+{
+  { "NETWORK_INTERFACE_UNKNOWN", "NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_UNKNOWN", 0 },
+  { "NETWORK_INTERFACE_WIFI", "NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_WIFI", 1 },
+  { "NETWORK_INTERFACE_ETHERNET", "NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_ETHERNET", 2 },
+};
+static const ProtobufCIntRange nspanel_status_report__network_interface__value_ranges[] = {
+{0, 0},{0, 3}
+};
+static const ProtobufCEnumValueIndex nspanel_status_report__network_interface__enum_values_by_name[3] =
+{
+  { "NETWORK_INTERFACE_ETHERNET", 2 },
+  { "NETWORK_INTERFACE_UNKNOWN", 0 },
+  { "NETWORK_INTERFACE_WIFI", 1 },
+};
+const ProtobufCEnumDescriptor nspanel_status_report__network_interface__descriptor =
+{
+  PROTOBUF_C__ENUM_DESCRIPTOR_MAGIC,
+  "NSPanelStatusReport.NetworkInterface",
+  "NetworkInterface",
+  "NSPanelStatusReport__NetworkInterface",
+  "",
+  3,
+  nspanel_status_report__network_interface__enum_values_by_number,
+  3,
+  nspanel_status_report__network_interface__enum_values_by_name,
+  1,
+  nspanel_status_report__network_interface__value_ranges,
+  NULL,NULL,NULL,NULL   /* reserved[1234] */
+};
+static const ProtobufCEnumValue nspanel_status_report__wifi_state__enum_values_by_number[4] =
+{
+  { "WIFI_STATE_UNKNOWN", "NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_UNKNOWN", 0 },
+  { "WIFI_STATE_NOT_CONFIGURED", "NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_NOT_CONFIGURED", 1 },
+  { "WIFI_STATE_DISCONNECTED", "NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_DISCONNECTED", 2 },
+  { "WIFI_STATE_CONNECTED", "NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_CONNECTED", 3 },
+};
+static const ProtobufCIntRange nspanel_status_report__wifi_state__value_ranges[] = {
+{0, 0},{0, 4}
+};
+static const ProtobufCEnumValueIndex nspanel_status_report__wifi_state__enum_values_by_name[4] =
+{
+  { "WIFI_STATE_CONNECTED", 3 },
+  { "WIFI_STATE_DISCONNECTED", 2 },
+  { "WIFI_STATE_NOT_CONFIGURED", 1 },
+  { "WIFI_STATE_UNKNOWN", 0 },
+};
+const ProtobufCEnumDescriptor nspanel_status_report__wifi_state__descriptor =
+{
+  PROTOBUF_C__ENUM_DESCRIPTOR_MAGIC,
+  "NSPanelStatusReport.WifiState",
+  "WifiState",
+  "NSPanelStatusReport__WifiState",
+  "",
+  4,
+  nspanel_status_report__wifi_state__enum_values_by_number,
+  4,
+  nspanel_status_report__wifi_state__enum_values_by_name,
+  1,
+  nspanel_status_report__wifi_state__value_ranges,
+  NULL,NULL,NULL,NULL   /* reserved[1234] */
+};
+static const ProtobufCFieldDescriptor nspanel_status_report__field_descriptors[23] =
 {
   {
     "nspanel_state",
@@ -1801,8 +1863,33 @@ static const ProtobufCFieldDescriptor nspanel_status_report__field_descriptors[2
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "active_interface",
+    22,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelStatusReport, active_interface),
+    &nspanel_status_report__network_interface__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "wifi_state",
+    23,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_ENUM,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelStatusReport, wifi_state),
+    &nspanel_status_report__wifi_state__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_status_report__field_indices_by_name[] = {
+  21,   /* field[21] = active_interface */
   20,   /* field[20] = build */
   15,   /* field[15] = display_mode */
   11,   /* field[11] = has_humidity */
@@ -1824,11 +1911,12 @@ static const unsigned nspanel_status_report__field_indices_by_name[] = {
   5,   /* field[5] = temperature */
   1,   /* field[1] = update_progress */
   7,   /* field[7] = warnings */
+  22,   /* field[22] = wifi_state */
 };
 static const ProtobufCIntRange nspanel_status_report__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 21 }
+  { 0, 23 }
 };
 const ProtobufCMessageDescriptor nspanel_status_report__descriptor =
 {
@@ -1838,7 +1926,7 @@ const ProtobufCMessageDescriptor nspanel_status_report__descriptor =
   "NSPanelStatusReport",
   "",
   sizeof(NSPanelStatusReport),
-  21,
+  23,
   nspanel_status_report__field_descriptors,
   nspanel_status_report__field_indices_by_name,
   1,  nspanel_status_report__number_ranges,

@@ -51,7 +51,10 @@ def test_publishes_status_report(booted):
 
     assert report.mac_address == booted.mac
     assert report.ip_address == "10.0.2.15"
-    assert report.rssi == -50  # the QEMU build's stand-in for esp_wifi_sta_get_rssi()
+    # QEMU has no Wi-Fi radio: the network is the emulated Ethernet, and Wi-Fi honestly reports not configured, rssi 0.
+    assert report.active_interface == pb.NSPanelStatusReport.NETWORK_INTERFACE_ETHERNET
+    assert report.wifi_state == pb.NSPanelStatusReport.WIFI_STATE_NOT_CONFIGURED
+    assert report.rssi == 0
 
 
 def test_web_ui_is_served(booted):

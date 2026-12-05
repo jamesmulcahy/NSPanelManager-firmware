@@ -100,6 +100,10 @@ enum WifiDisconnectReason { WIFI_DISCONNECT_BEACON_TIMEOUT,
                             WIFI_DISCONNECT_COUNT };
 extern Counter wifi_disconnects[WIFI_DISCONNECT_COUNT];
 
+// nspanel_eth_link_downs_total: Ethernet link losses, counted by EthernetManager. nspanel_network_interface: the
+// interface carrying the panel's traffic, from NetworkManager::active_interface(): 0 none, 1 Wi-Fi, 2 Ethernet.
+extern Counter eth_link_downs;
+
 // Wi-Fi power save, recorded by WiFiManager::_apply_power_save() (under its _power_save_mutex):
 // nspanel_wifi_power_save_mode (0 none, 1 modem sleep; absent until a mode has been applied, and
 // after a failed esp_wifi_set_ps()), nspanel_wifi_power_save_seconds_total{mode} and

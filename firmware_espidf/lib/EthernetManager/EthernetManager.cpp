@@ -1,5 +1,6 @@
 #if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
 #include "EthernetManager.hpp"
+#include <PanelMetrics.hpp>
 
 #include <esp_eth_phy.h>
 #include <esp_log.h>
@@ -151,6 +152,7 @@ void EthernetManager::_event_handler(void *arg, esp_event_base_t event_base, int
     }
     case ETHERNET_EVENT_DISCONNECTED:
       _link_up = false;
+      PanelMetrics::eth_link_downs.add();
       ESP_LOGI(TAG, "Link down.");
       break;
     default:
