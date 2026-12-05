@@ -20,6 +20,9 @@
 #include <UpdateManager.hpp>
 #include <WebManager.hpp>
 #include <WiFiManager.hpp>
+#if defined(BOARD_CUSTOM) && !defined(NSPM_QEMU)
+#include <EthernetManager.hpp>
+#endif
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <algorithm>
@@ -154,6 +157,11 @@ extern "C" void app_main() {
 
   ConfigManager::create_default(); // Set default values on all config entities
   esp_err_t config_load_result = ConfigManager::load_config();
+#if defined(BOARD_CUSTOM) && !defined(NSPM_QEMU)
+  // Bring-up only: logs link and DHCP. Wi-Fi stays the default route. After WiFiManager::init() (esp_netif_init)
+  // and the config load (hostname).
+  EthernetManager::init();
+#endif
   switch (ConfigManager::boot_action(config_load_result)) {
   case ConfigFileState::BootAction::CONNECT:
     // The first boot after a firmware update stores its checksum now, before anything reports it.
