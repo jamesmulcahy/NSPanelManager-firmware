@@ -1,4 +1,6 @@
 #pragma once
+#include <NetworkManager.hpp>
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -117,6 +119,14 @@ private:
    * now rather than at the end of esp-mqtt's reconnect wait.
    */
   static void _got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+
+  /**
+   * NetworkManager's interface change listener (default event loop): the default route moved between Ethernet and
+   * Wi-Fi, so the connection is dropped and re-made at once on the new path.
+   */
+  static void _network_path_changed_handler(NetworkManager::Interface from, NetworkManager::Interface to);
+  // Set when _network_path_changed_handler() dropped the connection: the DISCONNECTED event then skips the reconnect wait.
+  static inline std::atomic<bool> _reconnect_on_disconnect = false;
 
   /**
    * The broker housekeeping task (mqtt_subs): on every pass it first publishes the "online"

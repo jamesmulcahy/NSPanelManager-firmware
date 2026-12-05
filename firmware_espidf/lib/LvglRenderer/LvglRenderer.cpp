@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <Background.hpp>
 #include <BootScreen.hpp>
 #include <ConfigManager.hpp>
@@ -288,9 +289,9 @@ void LvglRenderer::_show_status() {
   } else {
     return; // Next tick.
   }
-  bool wifi = WiFiManager::connected();
+  bool wifi = NetworkManager::connected();
   status.wifi = wifi ? ConfigManager::wifi_ssid : "Connecting to " + ConfigManager::wifi_ssid;
-  status.ip = wifi ? WiFiManager::ip_string() : "No address yet";
+  status.ip = wifi ? NetworkManager::ip_string() : "No address yet";
   status.mqtt = MqttManager::connected() ? "MQTT connected" : "MQTT not connected";
   status.version = "Firmware " NSPM_VERSION;
 

@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include "NSPM_ConfigManager.hpp"
 #include <BuildIdentity.hpp>
 #include <ConfigManager.hpp>
@@ -31,7 +32,7 @@ void NSPM_ConfigManager::init() {
   // Subscribe to the topic the manager answers register_request on. It is keyed on the MAC,
   // so it survives the manager renaming the panel.
   NSPM_ConfigManager::_mqtt_command_topic = "nspanel/";
-  NSPM_ConfigManager::_mqtt_command_topic.append(WiFiManager::mac_string());
+  NSPM_ConfigManager::_mqtt_command_topic.append(NetworkManager::mac_string());
   NSPM_ConfigManager::_mqtt_command_topic.append("/command");
   // Wait until subscribe is successful. A COMMAND hold: every message is delivered once and never replayed.
   for (;;) {
@@ -361,11 +362,11 @@ bool NSPM_ConfigManager::get_manager_online() {
 
 void NSPM_ConfigManager::_task_send_register_request(void *arg) {
   // Get MAC address string
-  const char *mac_str = WiFiManager::mac_string(); // Format: AA:BB:CC:DD:EE:FF
+  const char *mac_str = NetworkManager::mac_string(); // Format: AA:BB:CC:DD:EE:FF
 
   // Get IP address string
   char ip_address_str[IP4ADDR_STRLEN_MAX];
-  esp_netif_ip_info_t ip_info = WiFiManager::ip_info();
+  esp_netif_ip_info_t ip_info = NetworkManager::ip_info();
   sprintf(ip_address_str, IPSTR, IP2STR(&ip_info.ip));
 
   nlohmann::json json;

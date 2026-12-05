@@ -25,16 +25,23 @@ the Sonoff firmware slot, which this board cannot run); update the manager first
 | Display | 4" 720x720 MIPI-DSI, 2 lanes at 480 Mbps (D-PHY on LDO VO3, 2.5 V), reset GPIO 27; ST7703 or JD9365DA depending on the unit, probed at boot. Backlight GPIO 26 (PWM, inverted). GT911 touch on I2C port 1 (SDA 7, SCL 8), reset GPIO 23, INT not wired (polled) |
 | Microphones | ES7210 ADC (I2C 0x40, the same bus as touch: `lib/BoardI2c`), I2S 0 TDM RX at 16 kHz, MCLK 13, BCLK 12, WS 10, DIN 11. Slots: MIC1, MIC3 (the ES8311's output looped back, the echo reference), MIC2, MIC4 (not connected). Started on first use (`lib/VoiceCapture`); used by the voice recorder (`lib/VoiceRecorder`, `docs/VOICE_RECORDER.md`) and by the test endpoint `GET /rec/test.wav`, off by default (see "Microphones: processing and tuning" below). The ES8311 (0x18) and the speaker amplifier (enable GPIO 53) are not driven |
 | Buttons, relays | No buttons. The bottom board's two low-voltage relays (GPIO 32 and 46, per Waveshare; not yet checked against the schematic) are not driven: the relays are state only, kept and reported over MQTT as on the Sonoff |
-| Ethernet | IP101GRI PHY (on the core board) on the P4's EMAC (RMII), RJ45 on the bottom board. Bring-up only ([#84](https://github.com/jamesmulcahy/NSPanelManager-firmware/issues/84)): `lib/EthernetManager` starts it and logs the link and the DHCP lease, but Wi-Fi is still what the panel uses (see "Ethernet" below) |
+| Ethernet | IP101GRI PHY (on the core board) on the P4's EMAC (RMII), RJ45 on the bottom board. Preferred over Wi-Fi when it has an IP, with Wi-Fi as the hot standby ([#84](https://github.com/jamesmulcahy/NSPanelManager-firmware/issues/84); see "Ethernet" below) |
 | RS485 | On the bottom board. Not supported |
 | Temperature | None reported (the P4's die sensor is not room temperature) |
 | Console | UART0, on the board's USB-UART USB-C port, 115200 |
 
 ## Ethernet
 
-`lib/EthernetManager` is compiled for this board only (not the Sonoff, not QEMU) and started from `app_main()` after
-the config is loaded. For now it only brings the port up: Wi-Fi remains the default route, MQTT, the boot screen
-and the status report are unchanged, and a failure to start Ethernet is logged without stopping the boot.
+`lib/EthernetManager` is compiled for this board (and, with QEMU's emulated MAC, for the QEMU build; not the Sonoff)
+and started from `app_main()` on a task of its own after the config is loaded, so its 2 to 4 s start never delays
+Wi-Fi. A failure to start Ethernet is logged without stopping the boot.
+
+`lib/NetworkManager` decides which interface the panel uses: Ethernet whenever it holds an IP (its netif has route
+priority 200 against Wi-Fi's 100), otherwise Wi-Fi, which stays associated as a hot standby. The panel's identity
+stays the Wi-Fi (C6) MAC. Every change of interface is logged (`NetworkManager: Active interface ETHERNET (ip) (cause)`,
+or `No active interface`), and MQTT then drops its connection and reconnects at once on the new path. Pull the cable
+and expect `EthernetManager: Link down.`, `NetworkManager: Active interface WIFI`, and MQTT back within seconds;
+replug and it returns to ETHERNET. Serial logging stops once MQTT connects, so read `nspanel/<mac>/log`.
 
 | | |
 |---|---|

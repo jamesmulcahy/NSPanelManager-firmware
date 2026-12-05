@@ -21,7 +21,8 @@
 #include <UpdateManager.hpp>
 #include <WebManager.hpp>
 #include <WiFiManager.hpp>
-#if defined(BOARD_CUSTOM) && !defined(NSPM_QEMU)
+#include <NetworkManager.hpp>
+#if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
 #include <EthernetManager.hpp>
 #endif
 #include <esp_log.h>
@@ -111,15 +112,11 @@ extern "C" void app_main() {
 
   // Wi-Fi first: the default hostname is made from the Wi-Fi MAC, which on the custom PCB is the ESP32-C6's,
   // read over ESP-Hosted once the Wi-Fi driver is up.
+  NetworkManager::init(); // esp_netif_init() and the interface watchers, before any interface exists
   WiFiManager::init();
 
   ConfigManager::create_default(); // Set default values on all config entities
   esp_err_t config_load_result = ConfigManager::load_config();
-#if defined(BOARD_CUSTOM) && !defined(NSPM_QEMU)
-  // Bring-up only: logs link and DHCP. Wi-Fi stays the default route. After WiFiManager::init() (esp_netif_init)
-  // and the config load (hostname).
-  EthernetManager::init();
-#endif
   switch (ConfigManager::boot_action(config_load_result)) {
   case ConfigFileState::BootAction::CONNECT:
     // The first boot after a firmware update stores its checksum now, before anything reports it.
@@ -149,6 +146,12 @@ extern "C" void app_main() {
     WiFiManager::start_ap(&ConfigManager::wifi_hostname);
     break;
   }
+
+#if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
+  // The wired port, on a task of its own so that its 2 to 4 s start does not hold up Wi-Fi or the rest of the boot.
+  // After the config load (hostname) and after PanelClock::start_sntp() (lwIP takes the NTP server from the lease).
+  EthernetManager::start(ConfigManager::wifi_hostname);
+#endif
 
   // Power-cycle the display and connect to it now, on a task of its own, so that the TFT boots while
   // the rest is set up: it takes ~3 s, mostly waiting for the TFT. It needs only the loaded config.

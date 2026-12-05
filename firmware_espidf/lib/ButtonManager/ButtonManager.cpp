@@ -1,4 +1,5 @@
 
+#include <NetworkManager.hpp>
 #include <ButtonManager.hpp>
 #include <ConfigManager.hpp>
 #include <InterfaceManager.hpp>
@@ -22,7 +23,7 @@
 void ButtonManager::init() {
   esp_log_level_set("ButtonManager", ConfigManager::log_level);
 
-  std::string topic_base = std::string("nspanel/") + WiFiManager::mac_string();
+  std::string topic_base = std::string("nspanel/") + NetworkManager::mac_string();
   ButtonManager::_relay1_cmd_topic = topic_base + "/relay1_cmd";
   ButtonManager::_relay2_cmd_topic = topic_base + "/relay2_cmd";
   ButtonManager::_relay1_state_topic = topic_base + "/relay1_state";

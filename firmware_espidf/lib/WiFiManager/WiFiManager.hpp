@@ -37,8 +37,9 @@ public:
   static std::vector<wifi_ap_record_t> search_available_networks();
 
   /**
-   * @brief Check if WiFi is connected.
-   * @return True if connected, otherwise false.
+   * @brief Check if the Wi-Fi station has an IP (set on got-IP, cleared on lost-IP and disconnect).
+   * Use NetworkManager::connected() for "is there a network".
+   * @return True if the station is addressable, otherwise false.
    */
   static bool connected();
 
@@ -101,11 +102,6 @@ private:
   // This callback is run if the WiFi has not been connected within set limit and start the AP as a "backup"
   // to get back into the NSPanel.
   static void _fallback_timer_callback(TimerHandle_t timer);
-
-#if defined(NSPM_QEMU)
-  static void _start_qemu_ethernet(std::string *hostname);
-  static void _qemu_ethernet_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
-#endif
 
   // Timer to start the fallback AP if wifi is not connected within WIFI_TIMEOUT_MS threshold
   static inline TimerHandle_t _fallback_timer;

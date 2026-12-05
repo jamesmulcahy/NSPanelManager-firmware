@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <BuildIdentity.hpp>
 #include <PanelRestart.hpp>
 #include <ConfigManager.hpp>
@@ -45,7 +46,7 @@ void StatusUpdateManager::init() {
   StatusUpdateManager::_status_report.rssi = 0;
   StatusUpdateManager::_status_report.temperature = 0;
   StatusUpdateManager::_status_report.has_temperature = false; // Until the first average exists.
-  StatusUpdateManager::_status_report.mac_address = (char *)WiFiManager::mac_string();
+  StatusUpdateManager::_status_report.mac_address = (char *)NetworkManager::mac_string();
   StatusUpdateManager::_status_report.md5_firmware = (char *)ConfigManager::md5_firmware.c_str();
   StatusUpdateManager::_status_report.md5_littlefs = (char *)NSPM_WEB_UI_EMBEDDED;
   StatusUpdateManager::_status_report.md5_tft_gui = (char *)ConfigManager::md5_gui.c_str();
@@ -217,7 +218,7 @@ void StatusUpdateManager::_send_status_update(void *arg) {
     StatusUpdateManager::_status_report.heap_used_pct = heap_used_pct;
     // Kept in a member: ip_string() returns a temporary, which would be freed before the report is
     // packed below (it read as an empty address once built -Os).
-    StatusUpdateManager::_ip_address_text = WiFiManager::ip_string();
+    StatusUpdateManager::_ip_address_text = NetworkManager::ip_string();
     StatusUpdateManager::_status_report.ip_address = (char *)StatusUpdateManager::_ip_address_text.c_str();
     // What the display shows, and the look in LVGL mode (docs/LVGL.md). The enum's values are the proto's.
     StatusUpdateManager::_status_report.display_mode = (NSPanelStatusReport__NSPanelDisplayMode)LvglUi::display_mode();
@@ -253,7 +254,7 @@ void StatusUpdateManager::_send_status_update(void *arg) {
   if (packed_data_size > 0) {
     // Build MQTT topic to publish status report on:
     std::string status_report_topic = "nspanel/";
-    status_report_topic.append(WiFiManager::mac_string());
+    status_report_topic.append(NetworkManager::mac_string());
     status_report_topic.append("/status_report");
 
     if (MqttManager::publish(status_report_topic, (const char *)buffer.data(), packed_data_size, false) != ESP_OK) {

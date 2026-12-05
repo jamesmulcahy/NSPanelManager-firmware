@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <PanelMetrics.hpp>
 #ifdef NSPM_HEAP_DIAG
 #include <HeapDiag.hpp>

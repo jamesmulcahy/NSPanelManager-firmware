@@ -308,8 +308,8 @@ Each `NSPM_QEMU` block in the source exists because QEMU does not emulate someth
 
 | Where | Hardware | Under QEMU | Why |
 |---|---|---|---|
-| `WiFiManager::init` | `esp_wifi_init()`, Wi-Fi STA and AP netifs | Only `esp_netif_init()` and the MAC | No Wi-Fi radio in QEMU |
-| `WiFiManager::start_client` | Wi-Fi STA, fallback AP after a timeout | OpenCores Ethernet + DHCP, reported through the same `connected()` / `ip_info()`; no fallback AP | No Wi-Fi radio in QEMU |
+| `WiFiManager::init` | `esp_wifi_init()`, Wi-Fi STA and AP netifs | Only the MAC | No Wi-Fi radio in QEMU |
+| `WiFiManager::start_client` | Wi-Fi STA, fallback AP after a timeout | Nothing. `EthernetManager::start()` brings up the OpenCores Ethernet + DHCP (the same code as the board's port, with the openeth MAC), reported through `NetworkManager::connected()` / `ip_info()`; no fallback AP | No Wi-Fi radio in QEMU |
 | `Nextion::_task_uart_event` | On `UART_PATTERN_DET`, reads everything buffered and splits it with `_post_received_frames()` | The same read and split, on `UART_DATA` | QEMU's UART has no AT_CMD_CHAR detection, so `UART_PATTERN_DET` never fires |
 | `Nextion::init` | Enables pattern detection | Skipped | Not emulated. Also, QEMU's DPORT model doesn't reflect the UART clock-enable bits, so under IDF 6 `uart_get_baudrate()` fails and the setup divides by zero |
 | `StatusUpdateManager::init` / `_measure_temperature` | NTC via ADC1 (`adc_oneshot` + calibration) | No ADC setup; fixed 1680 mV (≈22 °C) | The ADC is unimplemented; a conversion spins forever with a spinlock held and freezes core 0 |
