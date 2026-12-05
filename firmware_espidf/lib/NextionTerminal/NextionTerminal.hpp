@@ -49,6 +49,9 @@ class NextionTerminal {
 public:
   using Options = NextionTerminalOptions;
 
+  // The rate the UART runs at once a session is up.
+  static constexpr uint32_t STREAM_BAUD = 4000000;
+
   /**
    * Start a session with `options`, from any task. Returns at once; streaming() says when it is up.
    */

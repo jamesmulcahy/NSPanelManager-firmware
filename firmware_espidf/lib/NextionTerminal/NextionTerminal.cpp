@@ -40,7 +40,6 @@ static int width_for(const NextionTerminalOptions &o) {
 static int crop_for(const NextionTerminalOptions &o) {
   return screen_long_for(o) - width_for(o);
 }
-static constexpr uint32_t STREAM_BAUD = 4000000;
 // How long draw() waits for one rectangle before giving up on the session.
 static constexpr uint32_t JOB_TIMEOUT_MS = 3000;
 // Failed sessions in a row before start() has to be asked again.

@@ -10,6 +10,7 @@
 #include <MqttManager.hpp>
 #include <NSPM_ConfigManager.hpp>
 #include <Nextion.hpp>
+#include <NextionTerminal.hpp>
 #include <NSPM_version.hpp>
 #include <WebManager.hpp>
 #if defined(BOARD_CUSTOM)
@@ -181,11 +182,35 @@ esp_err_t WebManager::_handle_uri_config_data(httpd_req_t *req) {
   json["mqtt_port"] = ConfigManager::mqtt_port;
   json["mqtt_username"] = ConfigManager::mqtt_username.c_str();
   json["mqtt_psk_set"] = !ConfigManager::mqtt_password.empty();
+#if defined(BOARD_CUSTOM)
+  json["board"] = "custom_pcb";
+  json["display"] = "dsi";
+#else
+  json["board"] = "original_sonoff";
+  const char *display = "unknown";
+  switch (LvglUi::display_mode()) {
+  case LvglUi::DisplayMode::LVGL:
+    display = "nextion_terminal";
+    break;
+  case LvglUi::DisplayMode::NEXTION:
+    display = "nextion_legacy";
+    break;
+  case LvglUi::DisplayMode::TERMINAL_IDLE:
+    display = "nextion_unknown";
+    break;
+  case LvglUi::DisplayMode::UNKNOWN:
+    break;
+  }
+  json["display"] = display;
+  // The Nextion settings only mean something with a Nextion display.
   json["use_latest_nextion_upload_protocol"] = ConfigManager::use_latest_nextion_upload_protocol;
   json["nextion_upload_baudrate"] = ConfigManager::nextion_upload_baudrate;
   json["communication_baud_rate"] = ConfigManager::communication_baud_rate;
   json["operating_baud_rate"] = ConfigManager::operating_baud_rate;
+  json["link_baud"] = LvglUi::display_mode() == LvglUi::DisplayMode::LVGL ? NextionTerminal::STREAM_BAUD : Nextion::get_link_baud();
+  // Kept for one release, for a page cached in a tab from before link_baud.
   json["nextion_link_baud"] = Nextion::get_link_baud();
+#endif
 
   if (httpd_resp_set_type(req, "application/json") != ESP_OK) {
     ESP_LOGE("Web", "Failed to set content type for response!");
@@ -310,29 +335,32 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
     ESP_LOGE("WebManager", "Could not find field name 'mqtt_psk' while saving config from web post request!");
   }
 
+#if !defined(BOARD_CUSTOM)
+  // A page for this display may not show these fields; a missing one keeps its stored value.
   if (result.find("upload_protocol") != result.end()) {
     use_latest_nextion_upload_protocol = result["upload_protocol"].compare("latest") == 0;
   } else {
-    ESP_LOGE("WebManager", "Could not find field name 'upload_protocol' while saving config from web post request!");
+    ESP_LOGD("WebManager", "No 'upload_protocol' field in web post request, keeping current setting.");
   }
 
   if (result.find("upload_baud_rate") != result.end()) {
     nextion_upload_baudrate = atoi(result["upload_baud_rate"].c_str());
   } else {
-    ESP_LOGE("WebManager", "Could not find field name 'upload_baud_rate' while saving config from web post request!");
+    ESP_LOGD("WebManager", "No 'upload_baud_rate' field in web post request, keeping current setting.");
   }
 
   if (result.find("communication_baud_rate") != result.end()) {
     communication_baud_rate = atoi(result["communication_baud_rate"].c_str());
   } else {
-    ESP_LOGE("WebManager", "Could not find field name 'communication_baud_rate' while saving config from web post request!");
+    ESP_LOGD("WebManager", "No 'communication_baud_rate' field in web post request, keeping current setting.");
   }
 
   if (result.find("operating_baud_rate") != result.end()) {
     operating_baud_rate = atoi(result["operating_baud_rate"].c_str());
   } else {
-    ESP_LOGE("WebManager", "Could not find field name 'operating_baud_rate' while saving config from web post request!");
+    ESP_LOGD("WebManager", "No 'operating_baud_rate' field in web post request, keeping current setting.");
   }
+#endif
 
   // Assign what differs, under the config lock (the manager renames the panel from the MQTT task). Saved only if
   // something changed, and then even if config.json could not be read at boot: this is the user's own save.
@@ -360,10 +388,12 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
         set_if(ConfigManager::wifi_psk, wifi_psk);
         set_if(ConfigManager::mqtt_username, mqtt_username);
         set_if(ConfigManager::mqtt_password, mqtt_password);
+#if !defined(BOARD_CUSTOM)
         set_if(ConfigManager::use_latest_nextion_upload_protocol, use_latest_nextion_upload_protocol);
         set_if(ConfigManager::nextion_upload_baudrate, nextion_upload_baudrate);
         set_if(ConfigManager::communication_baud_rate, communication_baud_rate);
         set_if(ConfigManager::operating_baud_rate, operating_baud_rate);
+#endif
         return changed;
       },
       true);
