@@ -71,7 +71,7 @@ as `run_tests.sh`, and keeps the console log, broker log and screenshots in
 | Piece | File | Role |
 |---|---|---|
 | `Rig` | `nspm_qemu/rig.py` | One panel and its world. `boot()`, `http_get()`. |
-| `QemuPanel` | `nspm_qemu/panel.py` | Builds the flash and eFuse images, runs QEMU, gives `wait_for_log()`, detects panics. |
+| `QemuPanel` | `nspm_qemu/panel.py` | Builds the flash and eFuse images, runs QEMU, gives `wait_for_log()`, detects panics. `stall_uplink()` / `resume_uplink()` hold back everything the panel sends (a QEMU net filter), so its publishes block as on a weak link. |
 | `FakeNextion` | `nspm_qemu/fake_nextion.py` | The display emulator ([nextion-tools](https://github.com/jamesmulcahy/nextion-tools)' `nextion_tools.emu`, pinned in `requirements.txt`) as the terminal TFT (LVGL's pixels, touch samples), or as NSPM's legacy TFT (the "NSPM" banner and the boot screen's page and texts). |
 | `FakeManager` | `nspm_qemu/fake_manager.py` | Registration handshake, config, room and entity-page state, decoded commands. |
 | `UpdateServer` | `nspm_qemu/update_server.py` | The manager's HTTP side of an update: the firmware and the TFT (and a LittleFS image, which tests stage to prove the panel never fetches it) (with Django's Range quirks: 200 with `data[a:b]`, never 206). Records every request and injects faults at a file offset, aimed at one file with `target=`. |
