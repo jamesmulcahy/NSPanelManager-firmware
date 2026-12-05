@@ -14,6 +14,9 @@
 
 void WiFiManager::init() {
   WiFiManager::_power_save_mutex = xSemaphoreCreateMutex();
+  WiFiManager::_ap_mutex = xSemaphoreCreateMutex();
+  WiFiManager::_fallback_timer = xTimerCreate("wifi_fallback", pdMS_TO_TICKS(WIFI_TIMEOUT_MS), pdFALSE, NULL, WiFiManager::_fallback_timer_callback);
+  WiFiManager::_reconnect_timer = xTimerCreate("wifi_reconnect", pdMS_TO_TICKS(1000), pdFALSE, NULL, WiFiManager::_reconnect_timer_callback);
   // NetworkManager::init() has called esp_netif_init().
 
 #if defined(NSPM_QEMU)
@@ -103,7 +106,7 @@ void WiFiManager::start_client(std::string *ssid, std::string *psk, std::string 
     return;
   }
   psk->copy((char *)WiFiManager::_config.sta.password, psk->size(), 0);
-  WiFiManager::_has_wifi_config = true;
+  WiFiManager::_has_wifi_config = !ssid->empty(); // No SSID: nothing to connect to (a wired panel needs none).
 
   // Join the strongest AP broadcasting this SSID, not the first one found. The IDF default,
   // WIFI_FAST_SCAN, scans channel by channel and connects to the first match, so sort_method never
@@ -123,9 +126,12 @@ void WiFiManager::start_client(std::string *ssid, std::string *psk, std::string 
   WiFiManager::set_low_latency(true);
 
   // Start fallback timer and start an AP if we have not connected to WiFi within threshold
-  ESP_LOGI("WiFiManager", "Starting fallback WiFi AP timeout.");
-  WiFiManager::_fallback_timer = xTimerCreate("wifi_fallback", pdMS_TO_TICKS(WIFI_TIMEOUT_MS), pdFALSE, NULL, WiFiManager::_fallback_timer_callback);
-  xTimerStart(WiFiManager::_fallback_timer, 0);
+  if (WiFiManager::_wired_active) {
+    ESP_LOGI("WiFiManager", "Ethernet is up, not arming the fallback WiFi AP timeout.");
+  } else {
+    ESP_LOGI("WiFiManager", "Starting fallback WiFi AP timeout.");
+    xTimerStart(WiFiManager::_fallback_timer, 0);
+  }
 }
 
 void WiFiManager::start_ap(std::string *ssid) {
@@ -138,6 +144,25 @@ void WiFiManager::start_ap(std::string *ssid) {
   // panel without settings can be reached (and tested) in QEMU.
   return;
 #endif
+
+  // The AP's start and stop are serialized, and the wired check is made under the lock: whichever of
+  // set_wired_active(true) and this runs first, the AP does not stay up on a panel that is online over Ethernet.
+  struct ApLock {
+    bool held;
+    ApLock() : held(xSemaphoreTake(WiFiManager::_ap_mutex, pdMS_TO_TICKS(10000)) == pdTRUE) {}
+    ~ApLock() {
+      if (held) {
+        xSemaphoreGive(WiFiManager::_ap_mutex);
+      }
+    }
+  } lock;
+  if (WiFiManager::_wired_active) {
+    ESP_LOGI("WiFiManager", "Ethernet holds an IP, not starting the setup AP.");
+    return;
+  }
+  if (WiFiManager::_ap_active) {
+    return;
+  }
 
   esp_wifi_stop();
 
@@ -191,8 +216,11 @@ void WiFiManager::start_ap(std::string *ssid) {
     };
 
     WiFiManager::_dns_server = new espp::DnsServer(dns_config);
+  }
+  if (!WiFiManager::_dns_running) {
     std::error_code ec;
     if (WiFiManager::_dns_server->start(ec)) {
+      WiFiManager::_dns_running = true;
       ESP_LOGI("WiFiManager", "DNS Server for captive portal popup started.");
     } else {
       ESP_LOGE("WiFiManager", "Failed to start DNS server. Captive portal popup will not work in client device. Error code: %d", ec.value());
@@ -213,6 +241,89 @@ void WiFiManager::start_ap(std::string *ssid) {
   }
 
   WiFiManager::_ap_active = true;
+}
+
+void WiFiManager::_stop_ap() {
+  if (WiFiManager::_ap_mutex == NULL || xSemaphoreTake(WiFiManager::_ap_mutex, pdMS_TO_TICKS(10000)) != pdTRUE) {
+    ESP_LOGW("WiFiManager", "Failed to take the AP lock; not stopping the AP.");
+    return;
+  }
+  WiFiManager::_stop_ap_locked();
+  xSemaphoreGive(WiFiManager::_ap_mutex);
+}
+
+void WiFiManager::_stop_ap_locked() {
+  if (!WiFiManager::_ap_active) {
+    return;
+  }
+  if (WiFiManager::_dns_server != nullptr && WiFiManager::_dns_running) {
+    WiFiManager::_dns_server->stop();
+    WiFiManager::_dns_running = false;
+  }
+  if (WiFiManager::_has_wifi_config) {
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config);
+    esp_wifi_connect();
+  } else {
+    esp_wifi_stop(); // Nothing to connect to: the radio has no more use.
+  }
+  WiFiManager::_ap_active = false;
+}
+
+void WiFiManager::set_wired_active(bool active) {
+#if defined(NSPM_QEMU)
+  (void)active; // No radio, no AP and no fallback timer.
+  return;
+#else
+  if (WiFiManager::_wired_active.exchange(active) == active) {
+    return;
+  }
+  if (active) {
+    if (WiFiManager::_fallback_timer != NULL) {
+      xTimerStop(WiFiManager::_fallback_timer, 0);
+    }
+    if (WiFiManager::_ap_active) {
+      ESP_LOGI("WiFiManager", "Ethernet got an IP. Closing the setup AP.");
+      WiFiManager::_stop_ap();
+    }
+    return;
+  }
+  // The wire is gone: back to fast Wi-Fi retries, and the usual fallback if Wi-Fi is not up either.
+  WiFiManager::_wired_retries = 0;
+  if (!WiFiManager::_connected && WiFiManager::_has_wifi_config) {
+    if (WiFiManager::_reconnect_timer != NULL) {
+      xTimerStop(WiFiManager::_reconnect_timer, 0);
+    }
+    esp_wifi_connect();
+  }
+  if (!WiFiManager::_connected && !WiFiManager::_ap_active && WiFiManager::_fallback_timer != NULL) {
+    ESP_LOGI("WiFiManager", "Ethernet lost its IP and Wi-Fi is not connected. Re-arming the fallback WiFi AP timeout.");
+    xTimerReset(WiFiManager::_fallback_timer, 0);
+  }
+#endif
+}
+
+void WiFiManager::_schedule_reconnect() {
+  if (!WiFiManager::_has_wifi_config) {
+    return; // No SSID configured: there is nothing to connect to.
+  }
+  if (!WiFiManager::_wired_active || WiFiManager::_reconnect_timer == NULL) {
+    ESP_LOGI("WiFiManager", "Lost connection to Wifi, will try to reconnect.");
+    esp_wifi_connect();
+    return;
+  }
+  // Ethernet carries the panel and Wi-Fi is a standby: 5 s, 10 s, 20 s, 40 s, then every 60 s.
+  uint32_t retries = WiFiManager::_wired_retries.fetch_add(1);
+  uint32_t delay_ms = retries >= 4 ? 60000 : (5000u << retries);
+  esp_log_level_t level = retries == 0 ? ESP_LOG_INFO : ESP_LOG_DEBUG;
+  ESP_LOG_LEVEL_LOCAL(level, "WiFiManager", "Wi-Fi is not connected and Ethernet is active, retrying in %lu s.", (unsigned long)(delay_ms / 1000));
+  xTimerChangePeriod(WiFiManager::_reconnect_timer, pdMS_TO_TICKS(delay_ms), 0); // Starts the timer.
+}
+
+void WiFiManager::_reconnect_timer_callback(TimerHandle_t timer) {
+  if (!WiFiManager::_connected && !WiFiManager::_ap_active) {
+    esp_wifi_connect();
+  }
 }
 
 // Bucket a wifi_err_reason_t (IDF 5.5 esp_wifi_types_generic.h) for nspanel_wifi_disconnects_total.
@@ -290,21 +401,23 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
   if (event_base == WIFI_EVENT) {
     switch (event_id) {
     case WIFI_EVENT_STA_START:
-      esp_wifi_connect(); // WiFi station started, start trying to connect to configured wifi.
+      if (WiFiManager::_has_wifi_config) {
+        esp_wifi_connect(); // WiFi station started, start trying to connect to configured wifi.
+      }
       break;
     case WIFI_EVENT_STA_DISCONNECTED:
       // One relaxed atomic add: this runs on the default loop, ahead of the esp_wifi_connect() below.
       PanelMetrics::wifi_disconnects[wifi_disconnect_reason(((wifi_event_sta_disconnected_t *)event_data)->reason)].add();
-      ESP_LOGI("WiFiManager", "Lost connection to Wifi, will try to reconnect.");
       WiFiManager::_connected = false;
-      esp_wifi_connect(); // We lost connection, try to reconnect.
+      WiFiManager::_schedule_reconnect(); // We lost connection, try to reconnect.
       break;
     case WIFI_EVENT_STA_CONNECTED: {
       wifi_event_sta_connected_t *connected = (wifi_event_sta_connected_t *)event_data;
       ESP_LOGI("WiFiManager", "Connected to WiFi, AP " MACSTR " on channel %d.", MAC2STR(connected->bssid), connected->channel);
       // Associated, not yet addressable: connected() follows the IP (STA_GOT_IP).
-      if (WiFiManager::_dns_server != nullptr) {
+      if (WiFiManager::_dns_server != nullptr && WiFiManager::_dns_running) {
         WiFiManager::_dns_server->stop();
+        WiFiManager::_dns_running = false;
       }
       break;
     }
@@ -318,6 +431,7 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
       ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
       WiFiManager::_ip_info.set(event->ip_info);
       WiFiManager::_connected = true;
+      WiFiManager::_wired_retries = 0;
       ESP_LOGI("WiFiManager", "Got IP: " IPSTR ", Netmask: " IPSTR ", Gateway: " IPSTR, IP2STR(&event->ip_info.ip), IP2STR(&event->ip_info.netmask), IP2STR(&event->ip_info.gw));
 
       if (!WiFiManager::_ap_active) {
@@ -325,11 +439,7 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
         xTimerStop(WiFiManager::_fallback_timer, 0); // Stop fallback timer as we connected successfully
       } else {
         ESP_LOGI("WiFiManager", "Connected to WiFi. Closing fallback AP.");
-        esp_wifi_set_mode(WIFI_MODE_STA);
-        esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config);
-        esp_wifi_connect();
-
-        WiFiManager::_ap_active = false;
+        WiFiManager::_stop_ap();
       }
       break;
     }
@@ -346,10 +456,14 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
 }
 
 void WiFiManager::_fallback_timer_callback(TimerHandle_t timer) {
-  ESP_LOGE("WiFiManager", "Fallback WiFi AP callback called. Starting fallback AP.");
   if (WiFiManager::_ap_active) {
     return;
   }
+  if (WiFiManager::_wired_active) {
+    ESP_LOGI("WiFiManager", "Fallback WiFi AP timeout expired, but Ethernet holds an IP. Not starting the AP.");
+    return;
+  }
+  ESP_LOGE("WiFiManager", "Fallback WiFi AP callback called. Starting fallback AP.");
 
   // Start AP in task a to handle a higher requirement of stack depth.
   if (xTaskCreate([](void *arg) {

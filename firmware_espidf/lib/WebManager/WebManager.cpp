@@ -525,6 +525,13 @@ esp_err_t WebManager::_handle_uri_status_data(httpd_req_t *req) {
     json["wifi_status"] = "Failed to get mode!";
   }
 
+  // Which interface carries the panel, and its address (the Wi-Fi station's address when only Wi-Fi is up).
+  NetworkManager::Interface active = NetworkManager::active_interface();
+  json["network_interface"] = active == NetworkManager::Interface::ETHERNET ? "ethernet" : (active == NetworkManager::Interface::WIFI ? "wifi" : "none");
+  json["network_status"] = active == NetworkManager::Interface::NONE ? "Disconnected" : (active == NetworkManager::Interface::ETHERNET ? "Connected (Ethernet)" : "Connected (Wi-Fi)");
+  json["ip_address"] = NetworkManager::ip_string();
+  json["ethernet_link"] = NetworkManager::ethernet_link_up();
+
   if (MqttManager::connected()) {
     json["mqtt_status"] = "Connected";
   } else {

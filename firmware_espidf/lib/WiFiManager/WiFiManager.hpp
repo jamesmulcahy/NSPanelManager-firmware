@@ -49,6 +49,14 @@ public:
   static bool ap_active() { return _ap_active; }
 
   /**
+   * @brief Tell the Wi-Fi manager whether Ethernet holds an IP (NetworkManager does, on every change).
+   * While it does: the setup/fallback AP is not started (and is stopped if it is up), and failed station
+   * connects are retried at a growing interval instead of every few seconds, as the station is only a hot standby.
+   * When it stops, fast retries resume, and the fallback timer is re-armed if Wi-Fi is not connected either.
+   */
+  static void set_wired_active(bool active);
+
+  /**
    * @brief Get the last esp_netif_ip_info_t that was handed to the ESP32
    * @return Latest network IP information handed to the ESP32.
    */
@@ -94,6 +102,14 @@ public:
   static void set_update_in_progress(bool in_progress);
 
 private:
+  // Stop the setup/fallback AP and go back to station mode. No-op when it is not up.
+  static void _stop_ap();
+  // Close the AP with _ap_mutex held.
+  static void _stop_ap_locked();
+  // Retry connecting to the configured Wi-Fi after a failure, at once or (while wired) after a growing delay.
+  static void _schedule_reconnect();
+  static void _reconnect_timer_callback(TimerHandle_t timer);
+
   // Apply the power save mode that the page and any update in progress call for.
   static void _apply_power_save();
 
@@ -102,6 +118,16 @@ private:
   // This callback is run if the WiFi has not been connected within set limit and start the AP as a "backup"
   // to get back into the NSPanel.
   static void _fallback_timer_callback(TimerHandle_t timer);
+
+  // Does Ethernet hold an IP (set_wired_active())?
+  static inline std::atomic<bool> _wired_active = false;
+  // Consecutive failed station connects while wired; sets the retry interval.
+  static inline std::atomic<uint32_t> _wired_retries = 0;
+  static inline TimerHandle_t _reconnect_timer = NULL;
+  // Serializes the AP's start and stop: they run on the fallback task, the default event loop and app_main.
+  static inline SemaphoreHandle_t _ap_mutex = NULL;
+  // Is the captive portal DNS server running? (The object is kept once created.)
+  static inline bool _dns_running = false;
 
   // Timer to start the fallback AP if wifi is not connected within WIFI_TIMEOUT_MS threshold
   static inline TimerHandle_t _fallback_timer;

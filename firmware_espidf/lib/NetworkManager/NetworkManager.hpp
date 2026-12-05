@@ -27,6 +27,11 @@ public:
   // True while any interface holds an IP.
   static bool connected();
 
+  // True while the Ethernet PHY reports a link (always false on boards without Ethernet).
+  static bool ethernet_link_up();
+  // True while Ethernet has a link but no lease yet: a lease is likely to follow within seconds.
+  static bool ethernet_pending();
+
   // The interface that carries the default route: Ethernet if it holds an IP, else Wi-Fi if it does, else NONE.
   static Interface active_interface();
   static const char *interface_name(Interface interface);
