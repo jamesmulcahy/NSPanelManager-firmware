@@ -1,7 +1,6 @@
 #ifndef BUTTON_MANAGER_HPP
 #define BUTTON_MANAGER_HPP
 
-#include <InterruptButton.h>
 #include <MqttSubscriptions.hpp>
 #include <atomic>
 #include <driver/gpio.h>
@@ -13,6 +12,7 @@
 #include <memory>
 #include <protobuf_nspanel.pb-c.h>
 #include <string>
+#include <stdint.h>
 
 class ButtonManager {
 public:
@@ -21,17 +21,40 @@ public:
   static void init_mqtt();
 
 #if defined(NSPM_QEMU)
-  /** QEMU builds only: the press of physical button 1 or 2, as the button handler gets it (the rig has no buttons). */
-  static void press_for_test(uint8_t button) {
-    if (button == 1) {
-      ButtonManager::_button1_press();
-    } else if (button == 2) {
-      ButtonManager::_button2_press();
-    }
-  }
+  /**
+   * QEMU builds only (the rig has no buttons): the press of physical button 1 or 2. Enqueues a PRESS_DOWN and a PRESS_UP
+   * on the queue the GPIO callbacks use, so the buttons task handles them as it does a real press. The UP carries a
+   * timestamp hold_ms after the DOWN (both are queued at once, so the task handles them back to back). edge 'd' or 'u'
+   * queues only the DOWN or only the UP, for a test that holds the button for real time between them.
+   */
+  static void press_for_test(uint8_t button, uint32_t hold_ms = 100, char edge = 0);
 #endif
 
 private:
+  /** What the queue carries from the iot_button callbacks (esp_timer) to the buttons task. */
+  enum ButtonEventKind : uint8_t { BUTTON_EVENT_DOWN,
+                                   BUTTON_EVENT_UP };
+  struct ButtonEvent {
+    uint8_t button;    // 1 or 2
+    uint8_t kind;      // ButtonEventKind
+    int64_t t_us;      // esp_timer_get_time() at the edge; UP minus DOWN is how long the press lasted
+  };
+
+  /** Queue an event for the buttons task without waiting. Counts and logs (rate limited) if the queue is full. */
+  static void _enqueue_event(uint8_t button, ButtonEventKind kind, int64_t t_us);
+
+#if defined(BOARD_SONOFF)
+  static uint16_t _clamp_ms(uint32_t ms);
+  static void _iot_button_down_cb(void *button_handle, void *number);
+  static void _iot_button_up_cb(void *button_handle, void *number);
+#endif
+
+  /** The task that handles queued events; blocks until one arrives. */
+  static void _buttons_task(void *arg);
+
+  /** Handle one event: DOWN -> key_down; UP -> key_up, then press. */
+  static void _handle_event(const ButtonEvent &event);
+
   /**
    * Handle key down event. This is only used for "Follow mode".
    */
@@ -125,8 +148,10 @@ private:
   static inline NSPanelConfig__NSPanelButtonMode _button1_mode = NSPanelConfig__NSPanelButtonMode::NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT; // Start by using default direct mode
   static inline NSPanelConfig__NSPanelButtonMode _button2_mode = NSPanelConfig__NSPanelButtonMode::NSPANEL_CONFIG__NSPANEL_BUTTON_MODE__DIRECT; // Start by using default direct mode;
 
-  // Queue of interrupt events to handle
-  static inline QueueHandle_t _interrupt_queue;
+  // Queue of ButtonEvent from the iot_button callbacks (and the QEMU hook) to the buttons task.
+  static constexpr size_t _event_queue_length = 16;
+  static inline QueueHandle_t _event_queue = nullptr;
+  static inline std::atomic<int64_t> _last_drop_log_us = 0;
 
   // Button data
   static inline std::atomic<uint32_t> _min_button_push_time;
@@ -144,8 +169,8 @@ private:
   static constexpr const gpio_num_t _button2_pin = gpio_num_t::GPIO_NUM_NC;
 #endif
 
-  static inline InterruptButton *_button1 = nullptr;
-  static inline InterruptButton *_button2 = nullptr;
+  // iot_button handles (button_handle_t), index 0 for button 1. Null on a board without buttons.
+  static inline void *_buttons[2] = {nullptr, nullptr};
 
   // Relay data
   static inline gpio_config_t _relay_io_config;

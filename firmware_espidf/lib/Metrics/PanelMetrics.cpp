@@ -23,6 +23,7 @@ FastHistogram log_call_duration;
 FastHistogram log_serial_write_duration;
 Counter log_lines_dropped;
 Gauge log_queue_high_water;
+Counter button_events_dropped;
 Counter heap_alloc_failures[POOL_COUNT];
 Gauge heap_alloc_failure_last_size;
 Gauge boot_after_alloc_failure;
@@ -317,6 +318,8 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_log_serial_write_duration_seconds", log_serial_write_duration),
     // Lines lost because the queue to the MQTT log publisher was full.
     metric("nspanel_log_lines_dropped_total", log_lines_dropped),
+    // Button edges the queue to the buttons task had no room for (a press or release lost).
+    metric("nspanel_button_events_dropped_total", button_events_dropped),
     // config.json saves by what asked for them and outcome; "unchanged" is a save skipped because nothing
     // changed. Writes only in the duration histogram, so its _count is writes attempted and its buckets the
     // flash cost.
