@@ -183,8 +183,7 @@ so they are measured too.
 
 Known breakers, still open (`FIXES_PENDING.md`): `StatusUpdateManager::_send_status_update` publishes from an
 `esp_timer` callback (blocked 7.2 s once); UI actions publish from `lvgl_ui`, which a stalled publish holds for
-up to 10 s; `NSPM_ConfigManager` posts `MANAGER_STATE_CHANGE` with a 250 ms timeout from `mqtt_dispatch` and the
-MQTT client task.
+up to 10 s.
 
 #### 2. Hand work to a task: store the newest state, then notify
 
@@ -206,7 +205,7 @@ for (;;) {
 A notification is pending at most once, so ten updates during one slow redraw cost one more redraw, not ten.
 Prefer it to a queue whenever only the newest state matters, which is nearly always for display state. Built this
 way: `MqttManager::_task_manage_subscriptions`, `MqttManager::_task_dispatch`,
-`NSPM_ConfigManager::_task_post_config_loaded`, `MediaPlayerPage::_task_position`. On the UI side the same
+`NSPM_ConfigManager::_task_post_events`, `MediaPlayerPage::_task_position`. On the UI side the same
 idea is `LvglUi::defer()` / `LvglRenderer::post()`: `EntityPage`'s MQTT callback stores the state and defers
 the render.
 
@@ -239,9 +238,10 @@ unrecoverable).
 
 **Coalesce events that carry no payload.** `CONFIG_LOADED` means "re-read the config", and
 `NSPM_ConfigManager::_config` already holds the newest one, so collapsing a burst into one post is correct, not
-lossy (`_task_post_config_loaded` does this). Prefer that to byte-comparing payloads to suppress duplicates: a
-dedup check that decides *not* to post is a single point of failure, because nothing redelivers (see "Nothing
-redelivers an MQTT message" below).
+lossy. `MANAGER_STATE_CHANGE` is the same: its handler reads `_manager_online`. `_task_post_events` posts both,
+one notification bit each. Prefer that to byte-comparing payloads to suppress duplicates: a dedup check that
+decides *not* to post is a single point of failure, because nothing redelivers (see "Nothing redelivers an MQTT
+message" below).
 
 **Give high-traffic events their own loop.** `esp_event_loop_create()` + `esp_event_post_to()` gives an event
 base its own queue and task, sharing nothing with Wi-Fi: see `RoomManager::_local_event_loop` (queue 128) and
@@ -300,7 +300,7 @@ Current map (2026-12-04, Sonoff build; `configMAX_PRIORITIES` = 25, `CONFIG_FREE
 | 5 | `lvgl_ui`, `httpd` | 1, — | `LvglUi::defer()` work; the web UI and `/metrics` |
 | 4 | `terminal`, `roommanager_event_loop`, `mqtt_subs` | 0, 1, 1 | `terminal` encodes and sends frames while LVGL renders the next band |
 | 3 | `nextion_window`, `pub_mqtt_log` | 1 | Write-window monitor; MQTT log publisher |
-| 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `post_cfg_loaded`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `InterruptButton`'s `BTN_ACTN` | 1 (`bg_art` 0) | Drawing and background work |
+| 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `InterruptButton`'s `BTN_ACTN` | 1 (`bg_art` 0) | Drawing and background work |
 | 1 | `save_scene`, `measure_temp`, `start_ap_fallback` | 1 | |
 
 Rules:

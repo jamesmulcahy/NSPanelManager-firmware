@@ -76,3 +76,38 @@ def test_resubscribes_and_reregisters_after_connection_drop_on_lvgl(awake):
     # Still usable afterwards: the display is up again, a tap wakes it, and the next one reaches the manager.
     wake_to_home(home)
     assert tap_lights(home).selected_room == 1
+
+
+ONLINE_SHOWN = r"Manager became online and valid config exists"
+OFFLINE_SHOWN = r"Manager is offline\. Showing"
+
+
+@lvgl_only
+def test_manager_status_flapping_ends_on_the_screensaver(awake):
+    """The manager's status flips offline and online again faster than the UI follows.
+
+    MANAGER_STATE_CHANGE carries no state: it is posted from NSPM_ConfigManager's own task, coalesced, and its
+    handler reads the current state. However the flips are merged, the last one handled must be "online", so the
+    panel ends on its screensaver rather than stuck on "Lost connection to manager."
+    """
+    home = awake
+    mark = home.panel.mark()
+
+    # Each status is published only once the panel has taken the previous one, or the subscription core would
+    # merge them into the last value and the panel would see no change at all.
+    for _ in range(2):
+        flip = home.panel.mark()
+        home.manager.publish_online(False)
+        home.panel.wait_for_log(r"NSPM_ConfigManager: Manager is offline!", since=flip, timeout=30)
+        flip = home.panel.mark()
+        home.manager.publish_online(True)
+        home.panel.wait_for_log(r"NSPM_ConfigManager: Manager is online!", since=flip, timeout=30)
+
+    home.panel.wait_for_log(ONLINE_SHOWN, since=mark, timeout=30)
+    time.sleep(2)  # room for one more, late MANAGER_STATE_CHANGE, if anything were still pending
+    shown = home.panel.log_lines("%s|%s" % (ONLINE_SHOWN, OFFLINE_SHOWN), since=mark)
+    assert re.search(ONLINE_SHOWN, shown[-1]), "last manager state handled was offline:\n%s" % "\n".join(shown)
+    assert not home.panel.log_lines(r"No task to post MANAGER_STATE_CHANGE")
+
+    # Usable afterwards: a tap wakes the screensaver to the home page.
+    wake_to_home(home)

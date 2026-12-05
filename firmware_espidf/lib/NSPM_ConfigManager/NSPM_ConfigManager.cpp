@@ -22,9 +22,9 @@ void NSPM_ConfigManager::init() {
   ESP_LOGI("NSPM_ConfigManager", "Initializing NSPM_ConfigManager.");
   NSPM_ConfigManager::_config_mutex = xSemaphoreCreateMutex();
   NSPM_ConfigManager::_register_request_task_mutex = xSemaphoreCreateMutex();
-  if (xTaskCreatePinnedToCore(NSPM_ConfigManager::_task_post_config_loaded, "post_cfg_loaded", 2048, NULL, 2, &NSPM_ConfigManager::_task_post_config_loaded_handle, 1) != pdPASS) {
-    ESP_LOGE("NSPM_ConfigManager", "Failed to create task to post CONFIG_LOADED. Will post inline instead.");
-    NSPM_ConfigManager::_task_post_config_loaded_handle = NULL;
+  if (xTaskCreatePinnedToCore(NSPM_ConfigManager::_task_post_events, "nspm_cfg_events", 2048, NULL, 2, &NSPM_ConfigManager::_task_post_events_handle, 1) != pdPASS) {
+    ESP_LOGE("NSPM_ConfigManager", "Failed to create task to post NSPM_ConfigManager events. CONFIG_LOADED will be posted inline, MANAGER_STATE_CHANGE not at all.");
+    NSPM_ConfigManager::_task_post_events_handle = NULL;
   }
   MqttManager::add_connection_listener(&NSPM_ConfigManager::_mqtt_connection_listener, PanelMetrics::HANDLER_NSPM_CONFIG_MANAGER);
 
@@ -77,11 +77,11 @@ void NSPM_ConfigManager::_mqtt_manager_status_handler(const mqtt::Message &messa
   if (!NSPM_ConfigManager::_manager_online && strncmp("online", data, data_length) == 0) {
     ESP_LOGI("NSPM_ConfigManager", "Manager is online!");
     NSPM_ConfigManager::_manager_online = true;
-    esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::MANAGER_STATE_CHANGE, NULL, 0, pdMS_TO_TICKS(250));
+    NSPM_ConfigManager::_notify_manager_state_change();
   } else if (NSPM_ConfigManager::_manager_online && strncmp("offline", data, data_length) == 0) {
     ESP_LOGE("NSPM_ConfigManager", "Manager is offline!");
     NSPM_ConfigManager::_manager_online = false;
-    esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::MANAGER_STATE_CHANGE, NULL, 0, pdMS_TO_TICKS(250));
+    NSPM_ConfigManager::_notify_manager_state_change();
   }
 }
 
@@ -96,7 +96,7 @@ void NSPM_ConfigManager::_mqtt_connection_listener(bool connected) {
     // differs (the manager went offline meanwhile) is delivered and overrides it. Repeated disconnects without a
     // connect in between keep the first saved value.
     if (NSPM_ConfigManager::_manager_online_before_disconnect && !NSPM_ConfigManager::_manager_online.exchange(true)) {
-      esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::MANAGER_STATE_CHANGE, NULL, 0, pdMS_TO_TICKS(250));
+      NSPM_ConfigManager::_notify_manager_state_change();
     }
 
     // Re-announce ourselves to any manager listening. Covers the case where
@@ -111,7 +111,8 @@ void NSPM_ConfigManager::_mqtt_connection_listener(bool connected) {
       NSPM_ConfigManager::_manager_online_before_disconnect = NSPM_ConfigManager::_manager_online.exchange(false);
       NSPM_ConfigManager::_mqtt_connected = false;
     }
-    esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::MANAGER_STATE_CHANGE, NULL, 0, pdMS_TO_TICKS(250));
+    // _manager_online is already false here (cleared above, or by an earlier disconnect).
+    NSPM_ConfigManager::_notify_manager_state_change();
   }
 }
 
@@ -225,24 +226,35 @@ void NSPM_ConfigManager::_handle_new_config_data(const char *data, size_t data_l
   }
 }
 
-void NSPM_ConfigManager::_task_post_config_loaded(void *arg) {
+void NSPM_ConfigManager::_task_post_events(void *arg) {
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    // Zero timeout: never wait on the default event loop queue, it is shared with the
-    // Wi-Fi events that drive reconnection. Back off here instead.
-    while (esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, NULL, 0, 0) != ESP_OK) {
-      ESP_LOGW("NSPM_ConfigManager", "Default event loop full, could not post CONFIG_LOADED. Will retry in 500ms.");
-      vTaskDelay(pdMS_TO_TICKS(500));
+    uint32_t pending = 0;
+    // Take and clear every pending bit at once. Bits set while a post below is in flight stay
+    // pending, so the task always posts again after the most recent change.
+    xTaskNotifyWait(0, UINT32_MAX, &pending, portMAX_DELAY);
+    // CONFIG_LOADED first: the MANAGER_STATE_CHANGE handler reads the config when the manager is online.
+    if (pending & NSPM_ConfigManager::POST_BIT_CONFIG_LOADED) {
+      NSPM_ConfigManager::_post_until_accepted(nspm_configmanager_event::CONFIG_LOADED, "CONFIG_LOADED");
     }
-    ESP_LOGD("NSPM_ConfigManager", "Posted CONFIG_LOADED.");
+    if (pending & NSPM_ConfigManager::POST_BIT_MANAGER_STATE_CHANGE) {
+      NSPM_ConfigManager::_post_until_accepted(nspm_configmanager_event::MANAGER_STATE_CHANGE, "MANAGER_STATE_CHANGE");
+    }
   }
 }
 
+void NSPM_ConfigManager::_post_until_accepted(int32_t event_id, const char *name) {
+  // Zero timeout: never wait on the default event loop queue, it is shared with the
+  // Wi-Fi events that drive reconnection. Back off here instead.
+  while (esp_event_post(NSPM_CONFIGMANAGER_EVENT, event_id, NULL, 0, 0) != ESP_OK) {
+    ESP_LOGW("NSPM_ConfigManager", "Default event loop full, could not post %s. Will retry in 500ms.", name);
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+  ESP_LOGD("NSPM_ConfigManager", "Posted %s.", name);
+}
+
 void NSPM_ConfigManager::_notify_config_loaded() {
-  if (NSPM_ConfigManager::_task_post_config_loaded_handle != NULL) [[likely]] {
-    // Notifications that land while a post is in flight are kept by the notification
-    // counter, so the task always posts again after the most recent config.
-    xTaskNotifyGive(NSPM_ConfigManager::_task_post_config_loaded_handle);
+  if (NSPM_ConfigManager::_task_post_events_handle != NULL) [[likely]] {
+    xTaskNotify(NSPM_ConfigManager::_task_post_events_handle, NSPM_ConfigManager::POST_BIT_CONFIG_LOADED, eSetBits);
     return;
   }
 
@@ -250,6 +262,20 @@ void NSPM_ConfigManager::_notify_config_loaded() {
   // this blocks the caller on the shared queue.
   if (esp_event_post(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, NULL, 0, pdMS_TO_TICKS(250)) != ESP_OK) {
     ESP_LOGE("NSPM_ConfigManager", "Failed to post CONFIG_LOADED inline. Components still hold the previous config.");
+  }
+}
+
+void NSPM_ConfigManager::_notify_manager_state_change() {
+  if (NSPM_ConfigManager::_task_post_events_handle != NULL) [[likely]] {
+    xTaskNotify(NSPM_ConfigManager::_task_post_events_handle, NSPM_ConfigManager::POST_BIT_MANAGER_STATE_CHANGE, eSetBits);
+    return;
+  }
+
+  // The task could not be created at init. Callers run on MQTT tasks, where a blocking post is
+  // not safe (see _task_post_events), so drop the event rather than post inline.
+  static std::atomic<bool> logged = false;
+  if (!logged.exchange(true)) {
+    ESP_LOGE("NSPM_ConfigManager", "No task to post MANAGER_STATE_CHANGE. Manager online/offline changes will not reach the UI.");
   }
 }
 
