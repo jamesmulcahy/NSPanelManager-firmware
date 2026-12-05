@@ -34,6 +34,9 @@ extern FastHistogram log_serial_write_duration;
 extern Counter log_lines_dropped;
 extern Gauge log_queue_high_water;
 
+// nspanel_button_events_dropped_total: a button press/release the ButtonManager queue had no room for.
+extern Counter button_events_dropped;
+
 // nspanel_heap_alloc_failures_total{pool}, nspanel_heap_alloc_failure_last_size_bytes and
 // nspanel_boot_after_alloc_failure: see AllocFailMonitor.hpp.
 enum AllocFailurePool { POOL_INTERNAL,
@@ -48,7 +51,7 @@ extern Gauge boot_after_alloc_failure;
 // which all run one after another on the esp_timer task (see TimedEspTimer.hpp).
 enum EspTimerCallback { TIMER_STATUS_UPDATE,
                         TIMER_BUZZER_STEP,
-                        TIMER_BUTTON, // Every InterruptButton timer: debounce, long press, repeat, double click.
+                        TIMER_BUTTON, // ButtonManager's iot_button callbacks (they only queue an event).
                         TIMER_SPECIAL_MODE,
                         TIMER_SPECIAL_MODE_TIMEOUT,
                         TIMER_COUNT };
