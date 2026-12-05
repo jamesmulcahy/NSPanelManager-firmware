@@ -1,3 +1,4 @@
+#include <AllocFailMonitor.hpp>
 #include <PanelRestart.hpp>
 #include <ButtonManager.hpp>
 #include <ConfigManager.hpp>
@@ -698,6 +699,12 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       if (LvglRenderer::is_active() && !LvglRenderer::post([ms]() { vTaskDelay(pdMS_TO_TICKS(ms)); })) {
         ESP_LOGW("UpdateManager", "lvgl_stall dropped: the GUI task's queue is full.");
       }
+    } else if (command_string.compare("alloc_fail") == 0) {
+      // {"command": "alloc_fail", "size": 4194304}: one internal allocation of that size, which fails (QEMU builds only:
+      // the alloc failure test checks the counters). The caps are MALLOC_CAP_INTERNAL, or MALLOC_CAP_SPIRAM with "psram": true.
+      const size_t size = json.contains("size") && json["size"].is_number_unsigned() ? json["size"].get<size_t>() : 0;
+      const bool psram = json.contains("psram") && json["psram"].is_boolean() && json["psram"].get<bool>();
+      AllocFailMonitor::force_failure_for_test(size, psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
     } else if (command_string.compare("button_press") == 0) {
       // {"command": "button_press", "button": 1|2}: the press of that physical button (QEMU builds only: the rig has none).
       ButtonManager::press_for_test(json.contains("button") && json["button"].is_number_integer() ? (uint8_t)json["button"].get<int>() : 0);

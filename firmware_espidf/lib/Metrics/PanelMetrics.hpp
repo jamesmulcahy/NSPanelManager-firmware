@@ -34,6 +34,16 @@ extern FastHistogram log_serial_write_duration;
 extern Counter log_lines_dropped;
 extern Gauge log_queue_high_water;
 
+// nspanel_heap_alloc_failures_total{pool}, nspanel_heap_alloc_failure_last_size_bytes and
+// nspanel_boot_after_alloc_failure: see AllocFailMonitor.hpp.
+enum AllocFailurePool { POOL_INTERNAL,
+                        POOL_PSRAM,
+                        POOL_OTHER,
+                        POOL_COUNT };
+extern Counter heap_alloc_failures[POOL_COUNT];
+extern Gauge heap_alloc_failure_last_size;
+extern Gauge boot_after_alloc_failure;
+
 // nspanel_esp_timer_callback_duration_seconds{callback}: time spent in our own esp_timer callbacks,
 // which all run one after another on the esp_timer task (see TimedEspTimer.hpp).
 enum EspTimerCallback { TIMER_STATUS_UPDATE,
