@@ -84,13 +84,61 @@ def test_notify_manager_mode_reaches_the_manager(panel):
     assert relay_states(rig, relay_mark, settle=1) == []
 
 
+def set_timings(rig, mode, min_push_ms, long_press_ms=None):
+    config = pb.NSPanelConfig()
+    config.CopyFrom(rig.manager.config)
+    config.button1_mode = mode
+    config.button2_mode = mode
+    config.min_button_push_time = min_push_ms
+    if long_press_ms is not None:
+        config.button_long_press_time = long_press_ms
+    rig.manager.publish_config(config)
+    time.sleep(3)
+
+
+def test_direct_mode_ignores_a_press_shorter_than_the_minimum_push_time(panel):
+    rig = panel
+    set_timings(rig, pb.NSPanelConfig.DIRECT, 200)
+    mark = rig.broker.mark()
+    press(rig, hold_ms=50)
+    assert relay_states(rig, mark) == []
+    rig.panel.wait_for_log(r"ButtonManager: Button 1 released after \d+ ms, shorter than the minimum push time of 200 ms", timeout=10)
+
+    time.sleep(SPACING)
+    mark = rig.broker.mark()
+    press(rig, hold_ms=300)
+    assert len(relay_states(rig, mark)) == 1
+
+
+def test_follow_mode_ignores_the_minimum_push_time(panel):
+    rig = panel
+    set_timings(rig, pb.NSPanelConfig.FOLLOW, 200)
+    mark = rig.broker.mark()
+    press(rig, hold_ms=50)  # DOWN, then UP 50 ms later: the relay's 250 ms limit swallows the second change
+    states = relay_states(rig, mark)
+    assert len(states) >= 1, states
+    mark = rig.broker.mark()
+    press(rig, edge="down")
+    time.sleep(SPACING)
+    press(rig, edge="up")
+    assert len(relay_states(rig, mark)) == 2
+
+
+def test_an_up_with_no_down_counts_as_long_enough(panel):
+    rig = panel
+    set_timings(rig, pb.NSPanelConfig.DIRECT, 200)
+    mark = rig.broker.mark()
+    press(rig, edge="up")
+    assert len(relay_states(rig, mark)) == 1
+
+
 @pytest.mark.parametrize("presses", [8])
 def test_n_rapid_presses_toggle_the_relay_exactly_n_times(panel, presses):
     rig = panel
     set_modes(rig, pb.NSPanelConfig.DIRECT)
     mark = rig.broker.mark()
     for _ in range(presses):
-        press(rig, hold_ms=20)
+        press(rig, hold_ms=100)
         time.sleep(SPACING)
     states = relay_states(rig, mark)
     assert len(states) == presses and alternates(states), states
