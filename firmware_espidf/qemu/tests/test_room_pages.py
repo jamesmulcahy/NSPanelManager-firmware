@@ -12,7 +12,8 @@ import pytest
 
 from nspm_qemu.fake_manager import Room, TileKind, button_tile, media_tile, switch_tile
 from nspm_qemu.proto import nspanel as pb
-from shared_behaviour import (HOME, SCREENSAVER, TILE_PAGE, US_HEADER_NEXT, US_HOME_GAP, US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, awake,  # noqa: F401
+from shared_behaviour import (HOME, SCREENSAVER, TILE_PAGE, US_GROUP_A_Y, US_GROUP_B_Y, US_HEADER_NEXT, US_HOME_GAP, US_MASTER_TOGGLE,  # noqa: F401
+                              US_MASTER_X0, US_MASTER_X1, US_MASTER_Y, awake,
                               lvgl_only, lvgl_us_only, region, settle, swipe, tile_box, tile_xy, wait_until_quiet)
 
 Cmd = pb.NSPanelMQTTManagerCommand
@@ -111,6 +112,25 @@ def test_a_swipe_that_starts_on_a_slider_moves_the_slider_not_the_page(awake):
     assert cmd.first_page_turn_on.brightness_slider_value > 50
     time.sleep(3)
     assert shown_pages(rig, log) == []
+
+
+def test_a_group_name_toggles_that_group(rig):
+    """Ceiling and Table are toggles, as the master: a group with a light on goes off, one with none on comes on."""
+    room = rig.manager.rooms[1]
+    room.num_ceiling_lights_on, room.ceiling_lights_dim_level = 1, 80
+    rig.boot()
+    mark = rig.panel.mark()
+    rig.nextion.wake()
+    rig.panel.wait_for_log(HOME, since=mark, timeout=60)
+    settle(rig.nextion)
+    rig.nextion.screenshot("group_toggles")
+    for y, group, expect_on in ((US_GROUP_A_Y, Cmd.GROUP_A, False), (US_GROUP_B_Y, Cmd.GROUP_B, True)):
+        cmd_mark = rig.manager.command_mark()
+        rig.nextion.tap_screen(US_MASTER_TOGGLE[0], y)
+        cmd = rig.manager.wait_for_command(lambda c: c.WhichOneof("CommandData") == "first_page_turn_on", since=cmd_mark, timeout=30)
+        assert cmd.first_page_turn_on.affect_lights == group
+        assert (cmd.first_page_turn_on.brightness_slider_value > 0) == expect_on
+        settle(rig.nextion)
 
 
 def test_a_swipe_over_a_tile_turns_the_page_and_taps_nothing(awake):

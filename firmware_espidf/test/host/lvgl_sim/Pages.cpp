@@ -689,8 +689,8 @@ static void overview_full() {
   overview.lights.brightness = 70;
   overview.lights.has_color_temperature = true;
   overview.lights.color_temperature = 40;
-  overview.lights.groups[0] = {true, "Ceiling", 80};
-  overview.lights.groups[1] = {true, "Table", 55};
+  overview.lights.groups[0] = {true, "Ceiling", 80, true};
+  overview.lights.groups[1] = {true, "Table", 0, false}; // Off: the two toggles side by side
   overview.media = {true, "Kitchen Sonos", "Harvest Moon", "Neil Young", true, true, true};
   overview.covers = {true, 3, OverviewCovers::State::MIXED};
   overview.climate = {true, "Kitchen", "71\xC2\xB0", "68\xC2\xB0", NSPM_ICON_FIRE};
@@ -705,7 +705,7 @@ static void overview_living() {
   overview.lights.brightness = 50;
   overview.lights.has_color_temperature = true;
   overview.lights.color_temperature = 30;
-  overview.lights.groups[1] = {true, "Table", 50};
+  overview.lights.groups[1] = {true, "Table", 50, true};
   overview.media = {true, "Living Room Sonos", "Harvest Moon", "Neil Young", true, true, true};
   overview.covers = {true, 2, OverviewCovers::State::OPEN};
   overview.scene_chips = {"Dinner", "Movie", "Relax", "Off"};
@@ -760,8 +760,10 @@ static void build_room_overview_full_mic(lv_obj_t *root, bool landscape) {
   build_overview(root, landscape, "room-overview-full-mic", overview_full);
   fixture_has_mic = false;
 }
-// Held: the meter at 60%, the icon red. Then released and sent: the toast under the header.
+// Held: the meter at 60%, the icon red, the header a recording strip counting down from 15 s, the screen's
+// edges lit. Then released and sent: the toast under the header.
 static void update_mic_recording() {
+  RoomChrome::mic_limit_ms = 15000;
   RoomChrome::show_mic_recording(true);
   RoomChrome::show_mic_level(60);
 }

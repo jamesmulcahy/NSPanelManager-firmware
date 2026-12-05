@@ -20,6 +20,7 @@ from nspm_qemu.ota_update import read_littlefs
 from nspm_qemu.proto import nspanel as pb
 
 SAVED = r"ConfigManager: Saved \d+ bytes to /littlefs/config\.json"
+BOOT_WAIT = 180
 UNCHANGED = r"ConfigManager: config\.json unchanged, not written"
 
 
@@ -225,6 +226,35 @@ def test_identical_config_deliveries_write_config_json_once(booted):
         rig.panel.wait_for_log(UNCHANGED, since=mark, timeout=60)
         assert not rig.panel.log_lines(SAVED, since=mark), "an identical config was written again"
     rig.panel.check_alive()
+
+
+def test_button_timings_are_saved_and_loaded_at_boot(booted):
+    """The manager's button timings go into config.json, and the next boot starts with them (ButtonManager logs
+    what it starts with, before any config arrives), so a config that already matches saves nothing."""
+    rig = booted
+    config = pb.NSPanelConfig()
+    config.CopyFrom(rig.manager.config)
+    config.min_button_push_time = 123
+    config.button_long_press_time = 777
+    mark = rig.panel.mark()
+    rig.manager.publish_config(config)
+    rig.panel.wait_for_log(SAVED, since=mark, timeout=120)
+
+    mark = rig.panel.mark()
+    reboot_from_web_ui(rig)
+    rig.panel.wait_for_log(r"ButtonManager: Button timings: minimum push 123 ms, long press 777 ms\.", since=mark, timeout=120)
+    rig.panel.wait_for_log(r"ButtonManager: Config handled; nothing to save\.", since=mark, timeout=BOOT_WAIT)
+    assert not rig.panel.log_lines(SAVED, since=mark), "the persisted timings were written again"
+
+    files = read_littlefs(rig)
+    saved = json.loads(files["config.json"])
+    assert saved["min_button_push_time"] == 123 and saved["button_long_press_time"] == 777
+
+
+def test_a_config_json_without_button_timings_still_loads(rig):
+    """Files written before the timings were persisted have none: the defaults (50 / 300 ms) apply."""
+    rig.start()
+    rig.panel.wait_for_log(r"ButtonManager: Button timings: minimum push 50 ms, long press 300 ms\.", timeout=120)
 
 
 NEXTION_FIELDS = ["use_latest_nextion_upload_protocol", "nextion_upload_baudrate", "communication_baud_rate", "operating_baud_rate"]

@@ -34,7 +34,7 @@ SCREENSAVER = r"ScreensaverPage: Showing screensaver page"
 
 US_MASTER_TOGGLE = (49, 86)
 US_MASTER_X0, US_MASTER_X1, US_MASTER_Y = 114, 260, 86
-US_GROUP_A_Y, US_GROUP_B_Y, US_CT_Y = 166, 203, 129
+US_GROUP_A_Y, US_GROUP_B_Y, US_CT_Y = 168, 208, 129  # The groups' rows; their names are toggles at US_MASTER_TOGGLE's x
 US_HEADER_PREV, US_HEADER_NEXT, US_HEADER_MENU = (30, 31), (221, 31), (291, 31)
 US_ROOM_LIST = (280, 449)
 US_ROOM_NAME_BOX = (60, 12, 200, 50)  # x0, y0, x1, y1: the room's name in the header

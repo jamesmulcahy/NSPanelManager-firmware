@@ -144,25 +144,40 @@ static void show_percent(lv_obj_t *label, int value) {
   Ui::set_text(label, text);
 }
 
+// An on/off button in the lights' left column: the master's, or a group's name. On, its icon and text turn
+// amber on the track colour (not white on an amber fill, which hardly shows); its children take the
+// button's text colour.
+static lv_obj_t *light_toggle(lv_obj_t *parent, int32_t height, Action action) {
+  lv_obj_t *b = lv_button_create(parent);
+  lv_obj_remove_style_all(b);
+  lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(b, Theme::px(left_cell()), height);
+  lv_obj_set_style_radius(b, Theme::RADIUS_CONTROL, 0);
+  lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(b, Theme::track(), 0);
+  lv_obj_set_style_bg_color(b, Theme::pressed(), LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(b, Theme::text(), 0);
+  lv_obj_set_style_text_color(b, Theme::on(), LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(b, Theme::on(), LV_STATE_PRESSED);
+  Theme::bottom_lip(b);
+  Ui::reach_screen_edges(b, Theme::px(24), Theme::SPACE_S);
+  on_click(b, action);
+  return b;
+}
+
 void OverviewView::_build_lights(lv_obj_t *parent) {
   _lights = section(parent, false);
 
   // The master toggle and the room's level.
   lv_obj_t *master = row(_lights);
-  _toggle = Ui::icon_button(master, NSPM_ICON_LIGHTBULB_OUTLINE, 24);
-  lv_obj_set_size(_toggle, Theme::px(left_cell()), Theme::px(BUTTON_H));
-  lv_obj_set_flex_flow(_toggle, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(_toggle, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  _toggle = light_toggle(master, Theme::px(BUTTON_H), Action::LIGHTS_TOGGLE);
   lv_obj_set_style_pad_gap(_toggle, Theme::SPACE_S, 0);
-  lv_obj_set_style_bg_opa(_toggle, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(_toggle, Theme::track(), 0);
-  lv_obj_set_style_bg_color(_toggle, Theme::on(), LV_STATE_CHECKED);
-  lv_obj_set_style_text_color(_toggle, Theme::background(), LV_STATE_CHECKED);
-  Theme::bottom_lip(_toggle);
+  Ui::icon(_toggle, NSPM_ICON_LIGHTBULB_OUTLINE, 24, Theme::text());
+  lv_obj_remove_local_style_prop(lv_obj_get_child(_toggle, 0), LV_STYLE_TEXT_COLOR, 0); // The button's colour: amber when on
   _toggle_text = Theme::label(_toggle, "Off", Theme::body_font(), Theme::text());
-  lv_obj_set_style_text_color(_toggle_text, Theme::text(), 0);
-  Ui::reach_screen_edges(_toggle, Theme::px(24), Theme::SPACE_S);
-  on_click(_toggle, Action::LIGHTS_TOGGLE);
+  lv_obj_remove_local_style_prop(_toggle_text, LV_STYLE_TEXT_COLOR, 0);
   _brightness = slider(master, Action::BRIGHTNESS);
   _brightness_value = value_label(master);
 
@@ -185,9 +200,14 @@ void OverviewView::_build_lights(lv_obj_t *parent) {
   for (int i = 0; i < 2; i++) {
     lv_obj_t *cell = row(_groups);
     _group[i] = cell;
-    lv_obj_t *name = Theme::label(cell, "", Theme::body_font(), Theme::muted());
-    lv_obj_set_width(name, Theme::px(left_cell()));
+    // The group's name is its toggle, as the master's.
+    _group_toggle[i] = light_toggle(cell, Theme::px(row_height()), i == 0 ? Action::GROUP_A_TOGGLE : Action::GROUP_B_TOGGLE);
+    lv_obj_set_style_pad_hor(_group_toggle[i], Theme::SPACE_S, 0);
+    lv_obj_t *name = Theme::label(_group_toggle[i], "", Theme::body_font(), Theme::text());
+    lv_obj_remove_local_style_prop(name, LV_STYLE_TEXT_COLOR, 0);
+    lv_obj_set_width(name, lv_pct(100));
     lv_obj_set_height(name, lv_font_get_line_height(Theme::body_font()));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     _group_name[i] = name;
     _group_slider[i] = slider(cell, i == 0 ? Action::GROUP_A_BRIGHTNESS : Action::GROUP_B_BRIGHTNESS);
@@ -346,6 +366,7 @@ void OverviewView::show(const OverviewState &state) {
   for (int i = 0; i < 2; i++) {
     const OverviewLightGroup &group = lights.groups[i];
     Ui::set_visible(_group[i], group.shown);
+    Ui::set_checked(_group_toggle[i], group.on);
     Ui::set_text(_group_name[i], group.name);
     show_slider(_group_slider[i], group.brightness);
     show_percent(_group_value[i], group.brightness);

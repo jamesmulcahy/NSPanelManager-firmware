@@ -37,6 +37,13 @@ def test_announces_online_with_retained_state(booted):
     assert msg.retain
 
 
+def test_forwards_log_lines_to_mqtt(booted):
+    # The panel's log reaches the manager (and the MCP) only through mqtt_out. The other tests read the serial
+    # console, so without this one a sender that never started would go unnoticed.
+    msg = booted.broker.wait_for_message("nspanel/%s/log" % booted.mac, timeout=60)
+    assert msg.payload
+
+
 def test_publishes_status_report(booted):
     msg = booted.broker.wait_for_message("nspanel/%s/status_report" % booted.mac, timeout=60)
     report = pb.NSPanelStatusReport()
