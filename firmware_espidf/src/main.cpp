@@ -31,13 +31,6 @@
 #include <nvs_flash.h>
 #include <string>
 
-// Topic on MQTT to send log messages to
-std::string mqtt_log_topic;
-TaskHandle_t task_publish_mqtt_log_message_handle = NULL;
-QueueHandle_t publish_mqtt_log_messages_queue = NULL;
-// Log lines dropped because the queue to task_publish_mqtt_log_message was full. Reported and reset by that task.
-std::atomic<uint32_t> dropped_log_lines = 0;
-
 void task_print_mem_usage(void *param) {
   TaskStatus_t *taskStatusArray;
   UBaseType_t taskCount = 0;
@@ -66,35 +59,6 @@ void task_print_mem_usage(void *param) {
   }
 }
 
-void task_publish_mqtt_log_message(void *param) {
-  char *log_message;
-  uint16_t message_len = 0;
-
-  for (;;) {
-    if (xQueueReceive(publish_mqtt_log_messages_queue, &log_message, portMAX_DELAY) == pdTRUE) {
-      message_len = strlen(log_message);
-      if (message_len <= 0) [[unlikely]] {
-        continue;
-      }
-
-      if (publish_mqtt_log_messages_queue != NULL && task_publish_mqtt_log_message_handle != NULL && MqttManager::connected()) {
-        // Report lines lost to a full queue in the same format as an ESP_LOGW line. Published
-        // directly rather than logged, which would only queue it behind the overflow it reports.
-        uint32_t dropped = dropped_log_lines.exchange(0);
-        if (dropped > 0) {
-          char dropped_message[96];
-          int dropped_len = snprintf(dropped_message, sizeof(dropped_message), "W (%lu) Main: %lu log lines dropped (log queue full)\n", esp_log_timestamp(), dropped);
-          if (dropped_len > 0) {
-            MqttManager::publish(mqtt_log_topic, dropped_message, std::min<size_t>(dropped_len, sizeof(dropped_message) - 1), false);
-          }
-        }
-        MqttManager::publish(mqtt_log_topic, log_message, message_len, false);
-      }
-      free(log_message);
-    }
-  }
-}
-
 int custom_log_vprintf(const char *fmt, va_list args) {
   // vprintf(fmt, args); // Keep default behavior, print to UART
 
@@ -114,15 +78,7 @@ int custom_log_vprintf(const char *fmt, va_list args) {
       PanelMetrics::log_serial_write_duration.observe_us(esp_timer_get_time() - serial_start_us);
     }
 
-    if (!connected) {
-      free(buffer); // The publish task would only discard it.
-    } else if (xQueueSend(publish_mqtt_log_messages_queue, &buffer, 0) != pdTRUE) {
-      free(buffer);
-      dropped_log_lines++;
-      PanelMetrics::log_lines_dropped.add(); // dropped_log_lines is reset when reported; this one is a running total.
-    } else {
-      PanelMetrics::log_queue_high_water.set_max(uxQueueMessagesWaiting(publish_mqtt_log_messages_queue));
-    }
+    MqttManager::queue_log_line(buffer); // Takes the line, queued or not, and never waits.
   }
   PanelMetrics::log_call_duration.observe_us(esp_timer_get_time() - start_us);
 
@@ -242,10 +198,7 @@ extern "C" void app_main() {
     // Set the wall clock and timezone from what the manager sends
     PanelClock::init();
 
-    // MQTT is now setup, enable custom logging through MQTT
-    publish_mqtt_log_messages_queue = xQueueCreate(16, sizeof(char *));
-    xTaskCreatePinnedToCore(task_publish_mqtt_log_message, "pub_mqtt_log", 4096, NULL, 3, &task_publish_mqtt_log_message_handle, 1);
-    mqtt_log_topic = std::string("nspanel/") + WiFiManager::mac_string() + "/log";
+    // MQTT is now setup (MqttManager::start() created the mqtt_out sender), enable custom logging through MQTT
     esp_log_set_vprintf(custom_log_vprintf);
 
     // Start RoomManager

@@ -3,6 +3,7 @@
 #include <MqttManager.hpp>
 #include <iterator>
 #include <EspMqttTransport.hpp>
+#include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
 #include <PanelMetrics.hpp>
 #include <NSPM_ConfigManager.hpp>
@@ -14,7 +15,9 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <esp_transport.h>
+#include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <lwip/sockets.h>
 
 // SUBSCRIBEs allowed to be awaiting a SUBACK at once. esp_mqtt_client_subscribe_single() holds
@@ -177,6 +180,93 @@ static mqtt::Limits subscriptions_limits() {
   limits.early_acks_max = EARLY_ACKS_MAX;
   return limits;
 }
+
+// publish_async(): the queue of messages for mqtt_out, and the log lines queued behind them.
+#define OUTBOUND_QUEUE_LENGTH 16
+#define LOG_QUEUE_LENGTH 16
+// mqtt_out publishes (and so can run _handle_event and the connection listeners from inside it, like mqtt_subs).
+#define OUTBOUND_TASK_STACK 4096
+// Below the UI (5) and mqtt_dispatch (7), so callers of publish_async() always return first.
+#define OUTBOUND_TASK_PRIORITY 3
+// Drops are logged at most this often, with the counts since the last line.
+#define OUTBOUND_DROP_LOG_INTERVAL_US 60000000LL
+
+static TaskHandle_t outbound_task_handle = NULL;
+static QueueHandle_t outbound_queue = NULL;
+static QueueHandle_t log_queue = NULL;
+// Log lines dropped because log_queue was full. Reported (and reset) by mqtt_out; PanelMetrics::log_lines_dropped is the running total.
+static std::atomic<uint32_t> dropped_log_lines = 0;
+
+static void *outbound_alloc(size_t size) {
+  return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
+static void *outbound_alloc_fallback(size_t size) {
+  return heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+static bool outbound_queue_send(mqtt::OutboundMessage *message) {
+  return outbound_queue != NULL && xQueueSend(outbound_queue, &message, 0) == pdTRUE;
+}
+
+static mqtt::OutboundMessage *outbound_queue_receive() {
+  mqtt::OutboundMessage *message = NULL;
+  if (outbound_queue != NULL && xQueueReceive(outbound_queue, &message, 0) == pdTRUE) {
+    return message;
+  }
+  return NULL;
+}
+
+static size_t outbound_queue_depth() {
+  return outbound_queue != NULL ? uxQueueMessagesWaiting(outbound_queue) : 0;
+}
+
+static void outbound_wake() {
+  if (outbound_task_handle != NULL) [[likely]] {
+    xTaskNotifyGive(outbound_task_handle);
+  }
+}
+
+static bool outbound_connected() {
+  return MqttManager::connected();
+}
+
+// Drops by reason since the last report line, and when that was. Any task.
+static std::atomic<uint32_t> outbound_dropped_unreported[static_cast<size_t>(mqtt::DropReason::COUNT)];
+static std::atomic<int64_t> outbound_drop_last_log_us = 0;
+
+static void outbound_on_drop(mqtt::DropReason reason, std::string_view topic) {
+  outbound_dropped_unreported[static_cast<size_t>(reason)]++;
+  int64_t now = esp_timer_get_time();
+  int64_t last = outbound_drop_last_log_us.load();
+  if (now - last < OUTBOUND_DROP_LOG_INTERVAL_US && last != 0) {
+    return;
+  }
+  if (!outbound_drop_last_log_us.compare_exchange_strong(last, now)) {
+    return; // Another task is logging it.
+  }
+  uint32_t full = outbound_dropped_unreported[static_cast<size_t>(mqtt::DropReason::FULL)].exchange(0);
+  uint32_t disconnected = outbound_dropped_unreported[static_cast<size_t>(mqtt::DropReason::DISCONNECTED)].exchange(0);
+  uint32_t nomem = outbound_dropped_unreported[static_cast<size_t>(mqtt::DropReason::NOMEM)].exchange(0);
+  uint32_t stale = outbound_dropped_unreported[static_cast<size_t>(mqtt::DropReason::STALE)].exchange(0);
+  ESP_LOGW("MqttManager", "publish_async dropped messages since the last report: full %lu, disconnected %lu, nomem %lu, stale %lu (latest topic '%.*s').",
+           full, disconnected, nomem, stale, static_cast<int>(topic.size()), topic.data());
+}
+
+static mqtt::Outbound outbound([] {
+  mqtt::OutboundHooks hooks;
+  hooks.now_us = &esp_timer_get_time;
+  hooks.alloc = &outbound_alloc;
+  hooks.alloc_fallback = &outbound_alloc_fallback;
+  hooks.free = &heap_caps_free;
+  hooks.connected = &outbound_connected;
+  hooks.queue_send = &outbound_queue_send;
+  hooks.queue_receive = &outbound_queue_receive;
+  hooks.queue_depth = &outbound_queue_depth;
+  hooks.wake = &outbound_wake;
+  hooks.on_drop = &outbound_on_drop;
+  return hooks;
+}());
 
 static EspMqttTransport transport;
 static mqtt::Subscriptions subscriptions(transport, subscriptions_hooks(), subscriptions_limits());
@@ -477,6 +567,72 @@ void MqttManager::_task_dispatch(void *param) {
     // the subscriptions lock. A notification while deliver() runs brings it straight back.
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     subscriptions.deliver();
+  }
+}
+
+mqtt::OutboundStats MqttManager::outbound_stats() {
+  return outbound.stats();
+}
+
+bool MqttManager::publish_async(std::string_view topic, const void *data, size_t length, bool retain, int qos, uint32_t max_age_ms) {
+  return outbound.publish_async(topic, data, length, retain, qos, max_age_ms);
+}
+
+void MqttManager::queue_log_line(char *line) {
+  // Not connected: nothing to send it to. (The mqtt_out task would only discard it.)
+  if (log_queue == NULL || outbound_task_handle == NULL || !connected()) {
+    free(line);
+    return;
+  }
+  if (xQueueSend(log_queue, &line, 0) != pdTRUE) {
+    free(line);
+    dropped_log_lines++;
+    PanelMetrics::log_lines_dropped.add(); // dropped_log_lines is reset when reported; this one is a running total.
+    return;
+  }
+  PanelMetrics::log_queue_high_water.set_max(uxQueueMessagesWaiting(log_queue));
+  outbound_wake();
+}
+
+/** Publish every queued publish_async() message. mqtt_out only. */
+static void drain_outbound() {
+  while (mqtt::OutboundMessage *message = outbound.next()) {
+    // topic() and payload() are NUL-terminated, and a zero length makes esp-mqtt strlen() the payload, which is empty.
+    MqttManager::publish(std::string(message->topic(), message->topic_len), reinterpret_cast<const char *>(message->payload()),
+                         message->payload_len, message->retain, message->qos);
+    PanelMetrics::publish_async_wait.observe_us(outbound.finish(message));
+  }
+}
+
+void MqttManager::_task_outbound(void *param) {
+  // The log topic, from the MAC; built here (not in start()) so the Wi-Fi MAC is certainly known.
+  std::string log_topic;
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    drain_outbound();
+    char *line;
+    while (xQueueReceive(log_queue, &line, 0) == pdTRUE) {
+      size_t line_len = strlen(line);
+      if (line_len > 0 && connected()) {
+        if (log_topic.empty()) {
+          log_topic = std::string("nspanel/") + WiFiManager::mac_string() + "/log";
+        }
+        // Report lines lost to a full queue in the same format as an ESP_LOGW line. Published
+        // directly rather than logged, which would only queue it behind the overflow it reports.
+        uint32_t dropped = dropped_log_lines.exchange(0);
+        if (dropped > 0) {
+          char dropped_message[96];
+          int dropped_len = snprintf(dropped_message, sizeof(dropped_message), "W (%lu) Main: %lu log lines dropped (log queue full)\n", esp_log_timestamp(), dropped);
+          if (dropped_len > 0) {
+            MqttManager::publish(log_topic, dropped_message, std::min<size_t>(dropped_len, sizeof(dropped_message) - 1), false);
+          }
+        }
+        MqttManager::publish(log_topic, line, line_len, false);
+      }
+      free(line);
+      // A tap queued while that line was going out, or while the burst of lines was, goes before the next line.
+      drain_outbound();
+    }
   }
 }
 
