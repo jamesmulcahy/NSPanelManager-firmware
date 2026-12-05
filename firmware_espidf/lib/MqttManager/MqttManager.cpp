@@ -507,8 +507,22 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
   }
 }
 
+// On a wired boot Wi-Fi's lease usually arrives a few seconds before Ethernet's, and connecting over Wi-Fi only to
+// reconnect over Ethernet moments later is two connects (and two online/offline blips) for nothing. While the
+// Ethernet link is up and its lease pending, within the first seconds after boot, hold off the immediate retry that
+// a Wi-Fi lease would trigger. Ethernet's own lease triggers it; if that never comes, the client's regular retry
+// (every few seconds) connects over Wi-Fi anyway, so the wait is bounded.
+static bool should_wait_for_ethernet_lease() {
+  static constexpr int64_t BOOT_WINDOW_US = 15 * 1000 * 1000;
+  return NetworkManager::ethernet_pending() && esp_timer_get_time() < BOOT_WINDOW_US;
+}
+
 void MqttManager::_got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   if (MqttManager::_mqtt_client == NULL || MqttManager::connected()) {
+    return;
+  }
+  if (event_id == IP_EVENT_STA_GOT_IP && should_wait_for_ethernet_lease()) {
+    ESP_LOGI("MqttManager", "Wi-Fi got an IP; waiting for the Ethernet lease before connecting to the MQTT server.");
     return;
   }
   // Safe on the default loop: esp_mqtt_client_reconnect() takes no lock. It only zeroes the wait and
@@ -529,7 +543,7 @@ void MqttManager::_network_path_changed_handler(NetworkManager::Interface from, 
     // Not connected (boot, or the old path already failed it): retry now instead of at the end of the wait. This is
     // all that is needed when the first interface comes up, so boot is not a reconnect storm. A no-op unless the client
     // is waiting to reconnect.
-    if (to != NetworkManager::Interface::NONE) {
+    if (to != NetworkManager::Interface::NONE && !(to == NetworkManager::Interface::WIFI && should_wait_for_ethernet_lease())) {
       esp_mqtt_client_reconnect(MqttManager::_mqtt_client);
     }
     return;

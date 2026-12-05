@@ -1,4 +1,5 @@
 #include <NetworkManager.hpp>
+#include <esp_timer.h>
 #include <ConfigManager.hpp>
 #include <EntityPage.hpp>
 #include <GUI_data.hpp>
@@ -134,23 +135,40 @@ void InterfaceManager::init() {
   // Show boot page
   LoadingPage::show();
 
-  // No SSID configured, the access point has been started through WiFiManager
-  // Show text to connect to AP and wait indefinefly. Panel will reboot once settings has been saved.
-  // TODO: Perhaps implement flag in WiFi manager for which mode the we are currently in
-  // instead of relying on empty WiFi SSID.
+  // No SSID configured and no network: the setup access point has been (or soon will be) started through WiFiManager.
+  // Show text to connect to the AP and wait for the settings to be saved (the panel then reboots). A panel with no SSID
+  // that gets an Ethernet lease is not in setup mode: it carries on (it still needs MQTT settings, entered on the web
+  // page at its wired IP). So give Ethernet a few seconds after its link comes up to get a lease before showing the AP text.
   if (ConfigManager::wifi_ssid.empty()) {
-    for (;;) {
-      std::string primary_text = "Connect to ";
-      primary_text.append(ConfigManager::wifi_hostname);
-      LoadingPage::set_loading_text(primary_text);
+    static constexpr int64_t ETHERNET_LEASE_WINDOW_MS = 5000;
+    int64_t link_up_since_ms = -1;
+    std::string wired_dots = "";
+    while (!NetworkManager::connected()) {
+      int64_t now_ms = esp_timer_get_time() / 1000;
+      if (NetworkManager::ethernet_link_up()) {
+        if (link_up_since_ms < 0) {
+          link_up_since_ms = now_ms;
+        }
+      } else {
+        link_up_since_ms = -1;
+      }
+      if (link_up_since_ms >= 0 && now_ms - link_up_since_ms < ETHERNET_LEASE_WINDOW_MS) {
+        LoadingPage::set_loading_text("Connecting to Ethernet" + wired_dots);
+        LoadingPage::set_secondary_text("");
+        wired_dots = wired_dots.size() < 3 ? wired_dots + "." : "";
+      } else {
+        std::string primary_text = "Connect to ";
+        primary_text.append(ConfigManager::wifi_hostname);
+        LoadingPage::set_loading_text(primary_text);
 
-      char ip_address_str[IP4ADDR_STRLEN_MAX];
-      esp_netif_ip_info_t ip_info = NetworkManager::ip_info();
-      sprintf(ip_address_str, IPSTR, IP2STR(&ip_info.ip));
-      LoadingPage::set_secondary_text(ip_address_str);
-
-      vTaskDelay(pdMS_TO_TICKS(1000)); // Update every second
+        char ip_address_str[IP4ADDR_STRLEN_MAX];
+        esp_netif_ip_info_t ip_info = NetworkManager::ip_info();
+        sprintf(ip_address_str, IPSTR, IP2STR(&ip_info.ip));
+        LoadingPage::set_secondary_text(ip_address_str);
+      }
+      vTaskDelay(pdMS_TO_TICKS(250));
     }
+    ESP_LOGI("InterfaceManager", "No Wi-Fi SSID configured, but the network is up over %s. Continuing without setup mode.", NetworkManager::interface_name(NetworkManager::active_interface()));
   }
 
   // Wait for WiFi
@@ -175,6 +193,18 @@ void InterfaceManager::init() {
       append_string.clear();
     }
     vTaskDelay(pdMS_TO_TICKS(250));
+  }
+
+  // Without MQTT settings there is nothing to wait for: point at the web page where they are entered.
+  // MqttManager::start() is not called then, so the wait for MQTT below would never end.
+  if (ConfigManager::mqtt_server.empty() && LvglUi::active()) {
+    ESP_LOGI("InterfaceManager", "No MQTT server configured. Open http://%s to configure.", NetworkManager::ip_string().c_str());
+    for (;;) {
+      std::string url = "Open http://" + NetworkManager::ip_string();
+      LoadingPage::set_loading_text(url + " to configure");
+      LoadingPage::set_secondary_text("");
+      vTaskDelay(pdMS_TO_TICKS(1000));
+    }
   }
 
   // Wait for MQTT

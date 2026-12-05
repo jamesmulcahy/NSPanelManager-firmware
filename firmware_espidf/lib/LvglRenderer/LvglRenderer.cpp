@@ -290,7 +290,15 @@ void LvglRenderer::_show_status() {
     return; // Next tick.
   }
   bool wifi = NetworkManager::connected();
-  status.wifi = wifi ? ConfigManager::wifi_ssid : "Connecting to " + ConfigManager::wifi_ssid;
+  if (NetworkManager::active_interface() == NetworkManager::Interface::ETHERNET) {
+    status.wifi = "Ethernet";
+  } else if (wifi) {
+    status.wifi = ConfigManager::wifi_ssid;
+  } else if (ConfigManager::wifi_ssid.empty()) {
+    status.wifi = NetworkManager::ethernet_link_up() ? "Connecting to Ethernet" : "No network";
+  } else {
+    status.wifi = "Connecting to " + ConfigManager::wifi_ssid;
+  }
   status.ip = wifi ? NetworkManager::ip_string() : "No address yet";
   status.mqtt = MqttManager::connected() ? "MQTT connected" : "MQTT not connected";
   status.version = "Firmware " NSPM_VERSION;

@@ -234,8 +234,14 @@
           document.getElementById("nspanel_connection_badge").classList.remove("text-red-800");
         }
 
+        // A panel online over Ethernet shows as connected, whatever its Wi-Fi radio is doing.
+        const wired = data.network_interface == "ethernet";
+        if (wired) {
+          data.wifi_status = "Connected";
+        }
+
         if (data.wifi_status == "Connected") {
-          document.getElementById("wifi_connection_badge").innerText = data.wifi_status;
+          document.getElementById("wifi_connection_badge").innerText = wired ? "Ethernet " + data.ip_address : data.wifi_status;
           document.getElementById("wifi_connection_badge").classList.remove("bg-red-100");
           document.getElementById("wifi_connection_badge").classList.remove("text-red-800");
           document.getElementById("wifi_connection_badge").classList.remove("bg-blue-100");

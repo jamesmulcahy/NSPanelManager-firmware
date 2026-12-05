@@ -51,7 +51,34 @@ replug and it returns to ETHERNET. Serial logging stops once MQTT connects, so r
 | Sdkconfig | `CONFIG_ETH_USE_ESP32_EMAC=y` in `sdkconfig.custom_pcb` only. IDF 6 has no `ETH_PHY_INTERFACE_RMII` / `ETH_RMII_CLK_INPUT` options: the interface and clock mode are fields of the config struct |
 
 GPIO 35 (TXD1) is also the ESP32-P4's BOOT strap pin and sits on the board's CH343 auto-download circuit. The EMAC
-only drives it after boot, but if USB flashing or reset stops working with a cable plugged in, look there first.
+only drives it after boot. Testing with a cable plugged in found no effect on USB flashing or reset; if that ever
+changes, look there first.
+
+### Failover
+
+Wi-Fi stays associated as a hot standby while Ethernet is up, so a pulled cable moves the panel (and MQTT) to Wi-Fi
+within seconds. While Ethernet carries the panel, a Wi-Fi station that cannot connect (the SSID is out of range, or
+none is set) is retried at a growing interval (5 s, 10 s, 20 s, 40 s, then every 60 s), and repeat failures are
+logged at DEBUG, so a wired-only panel does not fill its log with reconnect lines. When Ethernet is lost, retries
+return to the normal pace at once. If both Wi-Fi and Ethernet are configured, the first MQTT connect of a wired boot
+waits a few seconds (at most until 15 s of uptime) for the Ethernet lease rather than connecting over Wi-Fi and
+reconnecting moments later.
+
+### Setup without Wi-Fi
+
+A wired panel needs no Wi-Fi settings. Plug in the cable, and the boot screen shows `Ethernet` and the panel's IP
+address (an unconfigured panel waits up to 5 s after the link comes up for a lease before it falls back to the Wi-Fi
+setup AP). With no MQTT server set, the screen reads `Open http://<ip> to configure`: browse to that address, enter
+the MQTT settings (Wi-Fi may stay empty), and save; the panel reboots and registers with the manager. The web UI's
+status (`/status_data`) reports `network_interface` (`ethernet`, `wifi` or `none`), `ip_address` and `ethernet_link`
+next to the existing `wifi_status`.
+
+### The setup access point
+
+The setup/fallback AP (a SoftAP named after the hostname, with a captive-portal DNS server) is never started, and is
+stopped if it is already up, while Ethernet holds an IP. If Ethernet later loses its lease and Wi-Fi is not
+connected, the usual 60 s fallback timer is re-armed and starts the AP if nothing has connected by then. Without an
+Ethernet link the AP behaves as on any other board.
 
 What to look for in the console log (tag `EthernetManager`):
 

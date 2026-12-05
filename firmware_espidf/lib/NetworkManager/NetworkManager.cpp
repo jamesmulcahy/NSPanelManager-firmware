@@ -2,6 +2,7 @@
 
 #include <WiFiManager.hpp>
 #if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
+#include <EthernetManager.hpp>
 #include <esp_eth.h>
 #define NSPM_HAS_ETH 1
 #endif
@@ -72,6 +73,8 @@ void NetworkManager::_event_handler(void *arg, esp_event_base_t event_base, int3
   } else {
     return;
   }
+  // Wi-Fi's setup AP and retry pace depend on whether the wire carries the panel. Before _update(), which may reconnect MQTT.
+  WiFiManager::set_wired_active(_eth_has_ip);
   _update(cause);
 }
 
@@ -92,6 +95,22 @@ void NetworkManager::_update(const char *cause) {
   if (_listener != nullptr) {
     _listener(before, now);
   }
+}
+
+bool NetworkManager::ethernet_link_up() {
+#ifdef NSPM_HAS_ETH
+  return EthernetManager::link_up();
+#else
+  return false;
+#endif
+}
+
+bool NetworkManager::ethernet_pending() {
+#ifdef NSPM_HAS_ETH
+  return EthernetManager::link_up() && !_eth_has_ip;
+#else
+  return false;
+#endif
 }
 
 bool NetworkManager::connected() {
