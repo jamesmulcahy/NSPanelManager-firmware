@@ -195,18 +195,38 @@ void StatusUpdateManager::reboot() {
 }
 
 void StatusUpdateManager::_send_status_update(void *arg) {
+  // Wi-Fi state is independent of the active interface: on Ethernet the station stays associated as a hot standby, and
+  // its RSSI is reported then too. RSSI is valid only while CONNECTED and is 0 otherwise.
 #if defined(NSPM_QEMU)
-  // Wi-Fi is never initialised under QEMU, and esp_wifi_sta_get_rssi()
-  // dereferences driver state that only esp_wifi_init() creates.
-  StatusUpdateManager::_status_report.rssi = -50;
+  // No Wi-Fi radio under QEMU (the driver is never initialised, and esp_wifi_sta_get_rssi() dereferences its state).
+  NSPanelStatusReport__WifiState wifi_state = NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_NOT_CONFIGURED;
 #else
-  int current_wifi_rssi;
-  if (esp_wifi_sta_get_rssi(&current_wifi_rssi) == ESP_OK) [[likely]] {
-    StatusUpdateManager::_status_report.rssi = current_wifi_rssi;
-  } else {
-    ESP_LOGW("StatusUpdateManager", "Failed to get current wifi RSSI. Will use old value.");
+  NSPanelStatusReport__WifiState wifi_state = NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_DISCONNECTED;
+  if (ConfigManager::wifi_ssid.empty()) {
+    wifi_state = NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_NOT_CONFIGURED;
+  } else if (WiFiManager::connected()) {
+    wifi_state = NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_CONNECTED;
   }
 #endif
+  int current_wifi_rssi = 0;
+#if !defined(NSPM_QEMU)
+  if (wifi_state == NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_CONNECTED && esp_wifi_sta_get_rssi(&current_wifi_rssi) != ESP_OK) {
+    current_wifi_rssi = 0;
+  }
+#endif
+  StatusUpdateManager::_status_report.wifi_state = wifi_state;
+  StatusUpdateManager::_status_report.rssi = current_wifi_rssi;
+  switch (NetworkManager::active_interface()) {
+  case NetworkManager::Interface::WIFI:
+    StatusUpdateManager::_status_report.active_interface = NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_WIFI;
+    break;
+  case NetworkManager::Interface::ETHERNET:
+    StatusUpdateManager::_status_report.active_interface = NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_ETHERNET;
+    break;
+  default:
+    StatusUpdateManager::_status_report.active_interface = NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_UNKNOWN;
+    break;
+  }
 
   size_t packed_data_size = 0;
   std::vector<uint8_t> buffer;

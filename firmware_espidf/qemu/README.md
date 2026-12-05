@@ -313,7 +313,7 @@ Each `NSPM_QEMU` block in the source exists because QEMU does not emulate someth
 | `Nextion::_task_uart_event` | On `UART_PATTERN_DET`, reads everything buffered and splits it with `_post_received_frames()` | The same read and split, on `UART_DATA` | QEMU's UART has no AT_CMD_CHAR detection, so `UART_PATTERN_DET` never fires |
 | `Nextion::init` | Enables pattern detection | Skipped | Not emulated. Also, QEMU's DPORT model doesn't reflect the UART clock-enable bits, so under IDF 6 `uart_get_baudrate()` fails and the setup divides by zero |
 | `StatusUpdateManager::init` / `_measure_temperature` | NTC via ADC1 (`adc_oneshot` + calibration) | No ADC setup; fixed 1680 mV (≈22 °C) | The ADC is unimplemented; a conversion spins forever with a spinlock held and freezes core 0 |
-| `StatusUpdateManager::_send_status_update` | `esp_wifi_sta_get_rssi()` | −50 | Wi-Fi is never initialised, and the call dereferences driver state |
+| `StatusUpdateManager::_send_status_update` | `esp_wifi_sta_get_rssi()`, Wi-Fi state | `wifi_state` NOT_CONFIGURED, rssi 0 (`active_interface` is the real ETHERNET) | Wi-Fi is never initialised, and the call dereferences driver state |
 | `WiFiManager::_apply_power_save` | `esp_wifi_set_ps()` for the page shown | Nothing | No Wi-Fi driver to set it on |
 
 Consequences:

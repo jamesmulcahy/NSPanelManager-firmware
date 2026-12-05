@@ -147,6 +147,37 @@ typedef enum _NSPanelStatusReport__NSPanelDisplayMode {
   NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_TERMINAL_IDLE = 3
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE)
 } NSPanelStatusReport__NSPanelDisplayMode;
+/*
+ * The interface that holds the default route and carries MQTT; `ip_address` is that interface's IP. A panel on
+ * Ethernet keeps Wi-Fi associated as a hot standby, so it can have an address on both. Firmware that predates
+ * this field leaves it UNKNOWN: read that as Wi-Fi.
+ */
+typedef enum _NSPanelStatusReport__NetworkInterface {
+  NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_UNKNOWN = 0,
+  NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_WIFI = 1,
+  NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_ETHERNET = 2
+    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_STATUS_REPORT__NETWORK_INTERFACE)
+} NSPanelStatusReport__NetworkInterface;
+/*
+ * The state of the Wi-Fi link, which is independent of the active interface. `rssi` is meaningful only while
+ * CONNECTED. Firmware that predates this field leaves it UNKNOWN: read `rssi` as before (0 = not associated).
+ */
+typedef enum _NSPanelStatusReport__WifiState {
+  NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_UNKNOWN = 0,
+  /*
+   * No SSID set
+   */
+  NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_NOT_CONFIGURED = 1,
+  /*
+   * SSID set, but not associated or no IP
+   */
+  NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_DISCONNECTED = 2,
+  /*
+   * Associated with an IP; rssi is valid
+   */
+  NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_CONNECTED = 3
+    PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_STATUS_REPORT__WIFI_STATE)
+} NSPanelStatusReport__WifiState;
 typedef enum _NSPanelRoomLayout__Tile__Kind {
   NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED = 0,
   NSPANEL_ROOM_LAYOUT__TILE__KIND__LIGHT = 1,
@@ -365,6 +396,9 @@ struct  NSPanelStatusReport
   ProtobufCMessage base;
   NSPanelStatusReport__State nspanel_state;
   int32_t update_progress;
+  /*
+   * Wi-Fi signal in dBm, reported whenever Wi-Fi is associated, also while Ethernet is active. 0 means Wi-Fi is not associated
+   */
   int32_t rssi;
   int32_t heap_used_pct;
   char *mac_address;
@@ -403,10 +437,12 @@ struct  NSPanelStatusReport
    * Which build is running. Unset (not has_build) on firmware that predates it.
    */
   BuildInfo *build;
+  NSPanelStatusReport__NetworkInterface active_interface;
+  NSPanelStatusReport__WifiState wifi_state;
 };
 #define NSPANEL_STATUS_REPORT__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_status_report__descriptor) \
-    , NSPANEL_STATUS_REPORT__STATE__ONLINE, 0, 0, 0, (char *)protobuf_c_empty_string, 0, (char *)protobuf_c_empty_string, 0,NULL, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0, 0, 0, NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_UNKNOWN, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0, NULL }
+    , NSPANEL_STATUS_REPORT__STATE__ONLINE, 0, 0, 0, (char *)protobuf_c_empty_string, 0, (char *)protobuf_c_empty_string, 0,NULL, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0, 0, 0, NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_UNKNOWN, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0, NULL, NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_UNKNOWN, NSPANEL_STATUS_REPORT__WIFI_STATE__WIFI_STATE_UNKNOWN }
 
 
 /*
@@ -1279,6 +1315,8 @@ extern const ProtobufCMessageDescriptor nspanel_warning__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_status_report__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_status_report__state__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_status_report__nspanel_display_mode__descriptor;
+extern const ProtobufCEnumDescriptor    nspanel_status_report__network_interface__descriptor;
+extern const ProtobufCEnumDescriptor    nspanel_status_report__wifi_state__descriptor;
 extern const ProtobufCMessageDescriptor build_info__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_layout__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_room_layout__tile__descriptor;
