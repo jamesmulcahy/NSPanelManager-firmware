@@ -24,8 +24,11 @@ def set_modes(rig, mode):
     time.sleep(3)
 
 
-def press(rig, button=1, hold_ms=100):
-    rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps({"command": "button_press", "button": button, "hold_ms": hold_ms}))
+def press(rig, button=1, hold_ms=100, edge=None):
+    command = {"command": "button_press", "button": button, "hold_ms": hold_ms}
+    if edge:
+        command["edge"] = edge
+    rig.broker.publish("nspanel/%s/command" % rig.mac, json.dumps(command))
 
 
 def relay_states(rig, since, settle=3.0):
@@ -62,8 +65,10 @@ def test_follow_mode_toggles_on_down_and_back_on_up(panel):
     rig = panel
     set_modes(rig, pb.NSPanelConfig.FOLLOW)
     mark = rig.broker.mark()
-    press(rig, hold_ms=1000)
-    states = relay_states(rig, mark, settle=4)
+    press(rig, edge="down")
+    time.sleep(SPACING)  # held: FOLLOW's relay change has to be 250 ms apart
+    press(rig, edge="up")
+    states = relay_states(rig, mark)
     assert len(states) == 2 and states[0] != states[1], states
 
 
