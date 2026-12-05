@@ -356,16 +356,10 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
     break;
 
   case MQTT_EVENT_DATA:
-    // A publish larger than the MQTT buffer is delivered as several MQTT_EVENT_DATA events: the
-    // first carries the topic and data_len < total_data_len, the rest have no topic. No handler
-    // reassembles them, so each one drops the message; log it here once, from the first fragment,
-    // as that is the only one that still knows which topic it was for.
-    if (event->current_data_offset == 0 && event->data_len < event->total_data_len) [[unlikely]] {
-      ESP_LOGE("MqttManager", "Dropping %d byte message on %.*s, larger than the %d byte MQTT buffer.",
-               event->total_data_len, event->topic_len, event->topic, MqttManager::_mqtt_config.buffer.size);
-    }
-    // The subscription core queues it for the callbacks of mqtt::Subscription holders, and logs
-    // subscribe latency.
+    // A publish larger than the MQTT buffer arrives as several MQTT_EVENT_DATA events. The
+    // subscription core reassembles them (up to its payload limit) and logs a real drop itself.
+    // It queues the message for the callbacks of mqtt::Subscription holders, and logs subscribe
+    // latency.
     subscriptions.on_data(EspMqttTransport::data_event(event));
     break;
 
