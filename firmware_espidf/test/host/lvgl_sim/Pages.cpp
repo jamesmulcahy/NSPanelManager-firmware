@@ -689,8 +689,8 @@ static void overview_full() {
   overview.lights.brightness = 70;
   overview.lights.has_color_temperature = true;
   overview.lights.color_temperature = 40;
-  overview.lights.groups[0] = {true, "Ceiling", 80};
-  overview.lights.groups[1] = {true, "Table", 55};
+  overview.lights.groups[0] = {true, "Ceiling", 80, true};
+  overview.lights.groups[1] = {true, "Table", 0, false}; // Off: the two toggles side by side
   overview.media = {true, "Kitchen Sonos", "Harvest Moon", "Neil Young", true, true, true};
   overview.covers = {true, 3, OverviewCovers::State::MIXED};
   overview.climate = {true, "Kitchen", "71\xC2\xB0", "68\xC2\xB0", NSPM_ICON_FIRE};
@@ -705,7 +705,7 @@ static void overview_living() {
   overview.lights.brightness = 50;
   overview.lights.has_color_temperature = true;
   overview.lights.color_temperature = 30;
-  overview.lights.groups[1] = {true, "Table", 50};
+  overview.lights.groups[1] = {true, "Table", 50, true};
   overview.media = {true, "Living Room Sonos", "Harvest Moon", "Neil Young", true, true, true};
   overview.covers = {true, 2, OverviewCovers::State::OPEN};
   overview.scene_chips = {"Dinner", "Movie", "Relax", "Off"};
