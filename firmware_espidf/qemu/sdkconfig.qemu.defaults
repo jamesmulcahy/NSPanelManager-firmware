@@ -1,7 +1,7 @@
 # Overlay applied on top of sdkconfig.original_sonoff to produce sdkconfig.qemu.
 # Each CONFIG_ line here replaces the base file's line for that symbol.
 
-# QEMU has no Wi-Fi radio; WiFiManager uses its OpenCores Ethernet MAC instead.
+# QEMU has no Wi-Fi radio; EthernetManager uses its OpenCores Ethernet MAC instead.
 CONFIG_ETH_USE_OPENETH=y
 # The driver's ISR logs "RX frame dropped" with format strings in flash. If
 # the RX ring overflows while flash cache is off (e.g. during a config save),

@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <BuzzerManager.hpp>
 #include <ConfigManager.hpp>
 #include <MqttSubscriptions.hpp>
@@ -74,7 +75,7 @@ void BuzzerManager::init_mqtt() {
     return;
   }
 
-  BuzzerManager::_raw_command_topic = std::string("nspanel/") + WiFiManager::mac_string() + "/buzzer_raw_command";
+  BuzzerManager::_raw_command_topic = std::string("nspanel/") + NetworkManager::mac_string() + "/buzzer_raw_command";
   BuzzerManager::_raw_command_subscription = mqtt::subscribe(BuzzerManager::_raw_command_topic, mqtt::Kind::COMMAND, &BuzzerManager::_mqtt_message_handler, NULL, PanelMetrics::HANDLER_BUZZER_MANAGER);
 }
 

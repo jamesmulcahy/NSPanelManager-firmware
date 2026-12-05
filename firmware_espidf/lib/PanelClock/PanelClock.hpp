@@ -26,7 +26,7 @@ class PanelClock {
 public:
   /**
    * @brief Apply the timezone saved in config.json and start SNTP, taking its server from DHCP. Call after
-   * ConfigManager::load_config(), after WiFiManager::init() and before WiFiManager::start_client(): lwIP only takes
+   * ConfigManager::load_config(), after NetworkManager::init() and before WiFiManager::start_client() and EthernetManager::start(): lwIP only takes
    * the NTP server from a DHCP lease that arrives once this has run.
    */
   static void start_sntp();

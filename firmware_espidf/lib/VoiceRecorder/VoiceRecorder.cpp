@@ -1,4 +1,5 @@
 #if defined(BOARD_CUSTOM)
+#include <NetworkManager.hpp>
 #include "VoiceRecorder.hpp"
 #include "VoiceRecorderPure.hpp"
 
@@ -136,7 +137,7 @@ AnnounceAttempt attempt_announce(const VoiceRecorder::Recording &recording) {
       return AnnounceAttempt::NOT_SERVABLE;
     }
   }
-  if (WiFiManager::ip_info().ip.addr == 0) {
+  if (NetworkManager::ip_info().ip.addr == 0) {
     return AnnounceAttempt::NO_IP;
   }
   if (!MqttManager::connected()) {
@@ -144,7 +145,7 @@ AnnounceAttempt attempt_announce(const VoiceRecorder::Recording &recording) {
     return AnnounceAttempt::PUBLISH_FAILED;
   }
   nlohmann::json json;
-  const std::string ip = WiFiManager::ip_string();
+  const std::string ip = NetworkManager::ip_string();
   const int64_t remaining_us = recording.expires_us - esp_timer_get_time();
   const int expires_in = remaining_us <= 0 ? 0 : (int)((remaining_us + 999999) / 1000000);
   json["url"] = "http://" + ip + "/rec/" + recording.token + ".wav";
@@ -157,11 +158,11 @@ AnnounceAttempt attempt_announce(const VoiceRecorder::Recording &recording) {
   json["sequence"] = recording.sequence;
   json["nspanel_id"] = NSPM_ConfigManager::get_nspanel_id();
   json["name"] = ConfigManager::wifi_hostname;
-  json["mac"] = WiFiManager::mac_string();
+  json["mac"] = NetworkManager::mac_string();
   // "room": the panel's home room name is not available to this task without RoomManager's locks; omitted.
   const std::string payload = json.dump();
   std::string topic = "nspanel/";
-  topic.append(WiFiManager::mac_string());
+  topic.append(NetworkManager::mac_string());
   topic.append("/voice/recording");
   // QoS 1, not retained: a retained message would make Home Assistant replay an old broadcast on restart.
   const esp_err_t err = MqttManager::publish(topic, payload.c_str(), payload.size(), false, 1);
@@ -415,7 +416,7 @@ esp_err_t VoiceRecorder::start(const Options &options) {
     PanelMetrics::voice_recordings[PanelMetrics::VOICE_BUSY].add();
     return ESP_ERR_INVALID_STATE;
   }
-  if (WiFiManager::ip_info().ip.addr == 0) {
+  if (NetworkManager::ip_info().ip.addr == 0) {
     return ESP_ERR_NOT_ALLOWED;
   }
   esp_err_t err = VoiceRecorder::_ensure_allocated();

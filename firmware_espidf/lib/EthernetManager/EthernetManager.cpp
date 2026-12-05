@@ -1,10 +1,15 @@
-#if defined(BOARD_CUSTOM) && !defined(NSPM_QEMU)
+#if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
 #include "EthernetManager.hpp"
 
-#include <ConfigManager.hpp>
-#include <esp_eth_mac_esp.h>
 #include <esp_eth_phy.h>
 #include <esp_log.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#if defined(NSPM_QEMU)
+#include <esp_eth_mac_openeth.h>
+#else
+#include <esp_eth_mac_esp.h>
+#endif
 
 static const char *TAG = "EthernetManager";
 
@@ -16,16 +21,42 @@ static constexpr int ETH_MDIO_GPIO = 52;
 static constexpr int ETH_PHY_RESET_GPIO = 51;
 static constexpr int ETH_PHY_ADDR = 1;
 
-void EthernetManager::init() {
+// Route priority of the Ethernet netif. The Wi-Fi station's is 100 (IDF default), so lwIP takes the default route over
+// Ethernet whenever it holds an IP, and over Wi-Fi when it does not.
+static constexpr int ETH_ROUTE_PRIO = 200;
+
+void EthernetManager::start(const std::string &hostname) {
+  if (_started.exchange(true)) {
+    return;
+  }
+  _hostname = hostname;
+  // esp_eth_start() blocks for 2 to 4 s (PHY reset, link negotiation), which on the boot path delayed Wi-Fi. A task of
+  // its own keeps app_main, and with it Wi-Fi and everything after, moving.
+  if (xTaskCreate(&EthernetManager::_start_task, "eth_start", 6144, nullptr, 3, nullptr) != pdPASS) {
+    ESP_LOGE(TAG, "Failed to create the Ethernet start task.");
+  }
+}
+
+void EthernetManager::_start_task(void *arg) {
+  _init();
+  vTaskDelete(NULL);
+}
+
+void EthernetManager::_init() {
+  eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
+  eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
+#if defined(NSPM_QEMU)
+  // QEMU's openeth models a standard 802.3 PHY. Same driver, same netif and events as the real port below.
+  phy_config.autonego_timeout_ms = 100;
+  esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_config);
+#else
   eth_esp32_emac_config_t emac_config = ETH_ESP32_EMAC_DEFAULT_CONFIG();
   emac_config.smi_gpio.mdc_num = ETH_MDC_GPIO;
   emac_config.smi_gpio.mdio_num = ETH_MDIO_GPIO;
-  eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
-  eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
   phy_config.phy_addr = ETH_PHY_ADDR;
   phy_config.reset_gpio_num = ETH_PHY_RESET_GPIO;
-
   esp_eth_mac_t *mac = esp_eth_mac_new_esp32(&emac_config, &mac_config);
+#endif
   if (mac == nullptr) {
     ESP_LOGE(TAG, "PHY init failed: could not create the EMAC driver.");
     return;
@@ -74,11 +105,17 @@ void EthernetManager::init() {
     return;
   }
 
-  if (!ConfigManager::wifi_hostname.empty()) {
-    if (esp_netif_set_hostname(_netif, ConfigManager::wifi_hostname.c_str()) != ESP_OK) {
+  if (!_hostname.empty()) {
+    if (esp_netif_set_hostname(_netif, _hostname.c_str()) != ESP_OK) {
       ESP_LOGW(TAG, "Failed to set hostname!");
     }
   }
+  // route_prio makes Ethernet the default netif, which covers off-link destinations (via the gateway). For a peer on a
+  // subnet both interfaces share (the usual case: the MQTT broker on the same LAN), lwIP's ip4_route() ignores the
+  // default and takes the first up netif whose subnet matches. netif_add() prepends, and this netif is added after the
+  // Wi-Fi STA one, so Ethernet still comes first while its link is up and Wi-Fi takes over when it drops. An open TCP
+  // socket keeps its source address either way, hence MqttManager's reconnect on a path change.
+  esp_netif_set_route_prio(_netif, ETH_ROUTE_PRIO);
 
   esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, &EthernetManager::_event_handler, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &EthernetManager::_event_handler, NULL);

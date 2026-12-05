@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <AllocFailMonitor.hpp>
 #include <PanelRestart.hpp>
 #include <ButtonManager.hpp>
@@ -93,7 +94,7 @@ void UpdateManager::init() {
   load_firmware_update_timing();
 
   std::string command_topic = "nspanel/";
-  command_topic.append(WiFiManager::mac_string());
+  command_topic.append(NetworkManager::mac_string());
   command_topic.append("/command");
   UpdateManager::_command_subscription = mqtt::subscribe(command_topic, mqtt::Kind::COMMAND, &UpdateManager::_mqtt_message_handler, NULL, PanelMetrics::HANDLER_UPDATE_MANAGER);
 }

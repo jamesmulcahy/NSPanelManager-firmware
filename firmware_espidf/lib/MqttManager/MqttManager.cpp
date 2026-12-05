@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <PanelRestart.hpp>
 #include <ConfigManager.hpp>
 #include <MqttManager.hpp>
@@ -305,7 +306,7 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     MqttManager::_mqtt_config.credentials.authentication.password = password->c_str();
   }
   std::string mqtt_client_id = "NSPMPanel-";
-  mqtt_client_id.append(WiFiManager::mac_string());
+  mqtt_client_id.append(NetworkManager::mac_string());
 
   MqttManager::_mqtt_config.credentials.client_id = mqtt_client_id.c_str();
   MqttManager::_mqtt_config.buffer.size = 4096;
@@ -317,10 +318,10 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   MqttManager::_mqtt_config.network.timeout_ms = MQTT_WRITE_TIMEOUT_MS;
 
   MqttManager::_state_topic = "nspanel/";
-  MqttManager::_state_topic.append(WiFiManager::mac_string());
+  MqttManager::_state_topic.append(NetworkManager::mac_string());
   MqttManager::_state_topic.append("/status");
 
-  std::string mac_string = WiFiManager::mac_string();
+  std::string mac_string = NetworkManager::mac_string();
   {
     // Build "offline" last-will payload
     nlohmann::json json;
@@ -382,6 +383,8 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   // a Wi-Fi drop. Registered once, at boot, before the default loop is busy (see CLAUDE.md).
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
+  // Failover and fail-back between Ethernet and Wi-Fi.
+  NetworkManager::set_interface_change_listener(&MqttManager::_network_path_changed_handler);
 
   // Start the MQTT client
   result = esp_mqtt_client_start(MqttManager::_mqtt_client);
@@ -472,6 +475,13 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
     ESP_LOGW("MqttManager", "Lost connection to MQTT server. Online status generation %lu.", MqttManager::_online_update_generation.load());
     subscriptions.on_disconnected();
     MqttManager::_notify_connection_listeners(false);
+    // The drop was asked for by _network_path_changed_handler(): the client is waiting to reconnect (its state is set
+    // before this event), so skip the wait. esp_mqtt_client_reconnect() takes no lock, so this is safe here.
+    if (MqttManager::_reconnect_on_disconnect.exchange(false)) {
+      if (esp_mqtt_client_reconnect(MqttManager::_mqtt_client) == ESP_OK) {
+        ESP_LOGI("MqttManager", "Reconnecting to the MQTT server over the new network path.");
+      }
+    }
     break;
 
   case MQTT_EVENT_ERROR:
@@ -505,6 +515,27 @@ void MqttManager::_got_ip_event_handler(void *arg, esp_event_base_t event_base, 
   if (esp_mqtt_client_reconnect(MqttManager::_mqtt_client) == ESP_OK) {
     ESP_LOGI("MqttManager", "Got an IP; reconnecting to the MQTT server now.");
   }
+}
+
+void MqttManager::_network_path_changed_handler(NetworkManager::Interface from, NetworkManager::Interface to) {
+  if (MqttManager::_mqtt_client == NULL) {
+    return;
+  }
+  if (!MqttManager::connected()) {
+    // Not connected (boot, or the old path already failed it): retry now instead of at the end of the wait. This is
+    // all that is needed when the first interface comes up, so boot is not a reconnect storm. A no-op unless the client
+    // is waiting to reconnect.
+    if (to != NetworkManager::Interface::NONE) {
+      esp_mqtt_client_reconnect(MqttManager::_mqtt_client);
+    }
+    return;
+  }
+  // The socket is bound to the interface that carried it. If that is gone it would only be noticed at the keepalive,
+  // and when Ethernet returns while on Wi-Fi nothing would fail at all, so drop it and reconnect on the new path.
+  // esp_mqtt_client_disconnect() only sets a bit for the client task; the reconnect follows from the DISCONNECTED event.
+  ESP_LOGI("MqttManager", "Network path changed from %s to %s, reconnecting to the MQTT server.", NetworkManager::interface_name(from), NetworkManager::interface_name(to));
+  MqttManager::_reconnect_on_disconnect = true;
+  esp_mqtt_client_disconnect(MqttManager::_mqtt_client);
 }
 
 bool MqttManager::add_connection_listener(void (*listener)(bool connected), int metrics_id) {
@@ -624,7 +655,7 @@ void MqttManager::_task_outbound(void *param) {
       size_t line_len = strlen(line);
       if (line_len > 0 && connected()) {
         if (log_topic.empty()) {
-          log_topic = std::string("nspanel/") + WiFiManager::mac_string() + "/log";
+          log_topic = std::string("nspanel/") + NetworkManager::mac_string() + "/log";
         }
         // Report lines lost to a full queue in the same format as an ESP_LOGW line. Published
         // directly rather than logged, which would only queue it behind the overflow it reports.

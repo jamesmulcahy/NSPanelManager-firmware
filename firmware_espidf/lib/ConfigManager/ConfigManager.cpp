@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include "ConfigManager.hpp"
 #include <LittleFS.hpp>
 #include <PanelMetrics.hpp>
@@ -320,7 +321,7 @@ esp_err_t ConfigManager::load_config() {
 void ConfigManager::create_default() {
   // Load MAC-address. Last three bytes are specific to this device and will be used as a unique ID.
   uint8_t mac[6];
-  WiFiManager::mac(mac); // The Wi-Fi station's (WiFiManager::init() ran first)
+  NetworkManager::mac(mac); // The Wi-Fi station's (WiFiManager::init() ran first)
   char mac_str[7];                     // Format: XXXXXX
   snprintf(mac_str, sizeof(mac_str), "%02X%02X%02X", mac[3], mac[4], mac[5]);
 

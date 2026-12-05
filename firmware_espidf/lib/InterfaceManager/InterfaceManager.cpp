@@ -1,3 +1,4 @@
+#include <NetworkManager.hpp>
 #include <ConfigManager.hpp>
 #include <EntityPage.hpp>
 #include <GUI_data.hpp>
@@ -97,7 +98,7 @@ void InterfaceManager::init() {
   LvglUi::init();
 
   std::string base_topic = "nspanel/";
-  base_topic.append(WiFiManager::mac_string());
+  base_topic.append(NetworkManager::mac_string());
   InterfaceManager::_screen_on_off_command_topic = base_topic;
   InterfaceManager::_screen_on_off_state_topic = base_topic;
   InterfaceManager::_screen_brightness_command_topic = base_topic;
@@ -144,7 +145,7 @@ void InterfaceManager::init() {
       LoadingPage::set_loading_text(primary_text);
 
       char ip_address_str[IP4ADDR_STRLEN_MAX];
-      esp_netif_ip_info_t ip_info = WiFiManager::ip_info();
+      esp_netif_ip_info_t ip_info = NetworkManager::ip_info();
       sprintf(ip_address_str, IPSTR, IP2STR(&ip_info.ip));
       LoadingPage::set_secondary_text(ip_address_str);
 
@@ -154,7 +155,7 @@ void InterfaceManager::init() {
 
   // Wait for WiFi
   std::string append_string = "";
-  while (!WiFiManager::connected()) {
+  while (!NetworkManager::connected()) {
     if (!LvglUi::active()) {
       InterfaceManager::_show_legacy_screen();
       vTaskDelay(pdMS_TO_TICKS(250));
@@ -186,7 +187,7 @@ void InterfaceManager::init() {
     }
     std::string connection_text = "Connecting to MQTT";
     char ip_address_str[IP4ADDR_STRLEN_MAX];
-    esp_netif_ip_info_t ip_info = WiFiManager::ip_info();
+    esp_netif_ip_info_t ip_info = NetworkManager::ip_info();
     sprintf(ip_address_str, IPSTR, IP2STR(&ip_info.ip));
 
     std::string set_string = connection_text;
@@ -335,7 +336,7 @@ void InterfaceManager::_show_legacy_screen() {
   if (InterfaceManager::_nspm_config_loaded && NSPM_ConfigManager::get_config(&config) == ESP_OK && config && config->name != nullptr) {
     name = config->name;
   }
-  std::string ip = WiFiManager::connected() ? WiFiManager::ip_string() : "";
+  std::string ip = NetworkManager::connected() ? NetworkManager::ip_string() : "";
   LoadingPage::set_loading_text(LoadingPage::LEGACY_TEXT);
   LoadingPage::set_secondary_text(LoadingPage::legacy_secondary_text(name, ip));
 }
