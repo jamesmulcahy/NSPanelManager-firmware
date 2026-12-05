@@ -113,6 +113,30 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.3.3
+  espressif/button:
+    component_hash: 26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a
+    dependencies:
+    - name: espressif/cmake_utilities
+      registry_url: https://components.espressif.com
+      require: private
+      version: '*'
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 4.2.3
+  espressif/cmake_utilities:
+    component_hash: afc935d5a93cda71ce3223b817de128d07484439d585e6fe613bde820e17f36a
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.1'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.4.1
   espressif/mqtt:
     component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
     dependencies:
@@ -186,10 +210,11 @@ direct_dependencies:
 - espp/socket
 - espp/task
 - espp/thread_pool
+- espressif/button
 - espressif/mqtt
 - joltwallet/littlefs
 - lvgl/lvgl
 - mittelab/nlohmann-json
-manifest_hash: 99560ace4efa04b23897b93a059b1035f19d0c049391c1722f206bb4a030f106
+manifest_hash: b7c274766f49855b2613785128419cacd77d02a36e84d7f8896b43b4838d48e1
 target: esp32
 version: 3.0.0
