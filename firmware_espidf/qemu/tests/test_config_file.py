@@ -15,6 +15,7 @@ import urllib.request
 
 import pytest
 
+from nspm_qemu.fake_nextion import TERMINAL
 from nspm_qemu.ota_update import read_littlefs
 from nspm_qemu.proto import nspanel as pb
 
@@ -224,3 +225,45 @@ def test_identical_config_deliveries_write_config_json_once(booted):
         rig.panel.wait_for_log(UNCHANGED, since=mark, timeout=60)
         assert not rig.panel.log_lines(SAVED, since=mark), "an identical config was written again"
     rig.panel.check_alive()
+
+
+NEXTION_FIELDS = ["use_latest_nextion_upload_protocol", "nextion_upload_baudrate", "communication_baud_rate", "operating_baud_rate"]
+
+
+def test_config_data_reports_the_display_and_a_save_may_omit_the_nextion_fields(booted):
+    """/config_data says which board and display the page is for. A page that hides the Nextion settings
+    posts without them: the stored values stay, and nothing is logged as an error."""
+    rig = booted
+    status, current = rig.http_get("/config_data")
+    assert status == 200
+    assert current["board"] == "original_sonoff"
+    if TERMINAL is None:  # NSPM_QEMU_TERMINAL=nextion: NSPM's own TFT
+        assert current["display"] == "nextion_legacy"
+        assert current["link_baud"] == current["nextion_link_baud"]
+    else:
+        assert current["display"] == "nextion_terminal"
+        assert current["link_baud"] == 4000000
+    for field in NEXTION_FIELDS:
+        assert field in current
+
+    form = {
+        "wifi_hostname": current["wifi_hostname"],
+        "log_level": str(current["log_level"]),
+        "serial_log": str(current["serial_log"]),
+        "wifi_ssid": current["wifi_ssid"],
+        "wifi_psk": "",
+        "mqtt_server": current["mqtt_server"],
+        "mqtt_port": str(current["mqtt_port"]),
+        "mqtt_username": current["mqtt_username"],
+        "mqtt_psk": "",
+    }
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    status, _ = post_save_config(rig, urllib.parse.urlencode(form).encode())
+    assert status == 302
+    rig.panel.wait_for_log(r"WebManager: Config from the web UI is unchanged", since=mark, timeout=30)
+    assert_no_reboot(rig, boots, mark)
+    assert not rig.panel.log_lines(r"Could not find field name", since=mark)
+
+    _, after = rig.http_get("/config_data")
+    for field in NEXTION_FIELDS:
+        assert after[field] == current[field], field
