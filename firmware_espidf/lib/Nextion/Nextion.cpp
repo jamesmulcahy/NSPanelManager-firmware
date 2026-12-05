@@ -101,8 +101,9 @@ esp_err_t Nextion::init(bool (*recognised)(const char *identity)) {
 
 #if defined(BOARD_SONOFF)
   cmd_err = uart_set_pin(UART_NUM_2, GPIO_NUM_16, GPIO_NUM_17, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-#elif defined(BOARD_CUSTOM)
-  cmd_err = uart_set_pin(UART_NUM_2, GPIO_NUM_3, GPIO_NUM_46, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+#else
+  // Unreachable: init() returned above when !present(). Deliberately no pins for other boards.
+  static_assert(!Nextion::present(), "A board with a Nextion needs its UART pins here");
 #endif
   if (cmd_err != ESP_OK) {
     ESP_LOGE("Nextion", "Failed to set UART pins! Error: %s", esp_err_to_name(cmd_err));
