@@ -251,7 +251,8 @@ void ButtonManager::_button1_press(void) {
       std::vector<uint8_t> buffer(packed_length); // Use vector for automatic cleanup of data when going out of scope
       size_t packed_data_size = nspanel_mqttmanager_command__pack(&command, buffer.data());
       if (packed_data_size == packed_length) [[likely]] {
-        if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) [[unlikely]] {
+        // A press replayed seconds late is worse than a lost one, so it expires after 2 s.
+        if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) [[unlikely]] {
           ESP_LOGE("ButtonManager", "Failed to publish command that button was pressed.");
         }
       }
@@ -297,7 +298,8 @@ void ButtonManager::_button2_press(void) {
       std::vector<uint8_t> buffer(packed_length); // Use vector for automatic cleanup of data when going out of scope
       size_t packed_data_size = nspanel_mqttmanager_command__pack(&command, buffer.data());
       if (packed_data_size == packed_length) [[likely]] {
-        if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) [[unlikely]] {
+        // A press replayed seconds late is worse than a lost one, so it expires after 2 s.
+        if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) [[unlikely]] {
           ESP_LOGE("ButtonManager", "Failed to publish command that button was pressed.");
         }
       }
@@ -361,7 +363,8 @@ void ButtonManager::_set_relay_state(uint8_t relay, bool state, bool send_mqtt_u
     }
 
     if (send_mqtt_update) {
-      MqttManager::publish(ButtonManager::_relay1_state_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true);
+      // The pin is already switched. The publish is async because callers include the default event loop, mqtt_dispatch and the buttons task.
+      MqttManager::publish_async(ButtonManager::_relay1_state_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true, 0, 0);
 
       std::shared_ptr<NSPanelConfig> config;
       if (NSPM_ConfigManager::get_config(&config) == ESP_OK) [[likely]] {
@@ -374,7 +377,7 @@ void ButtonManager::_set_relay_state(uint8_t relay, bool state, bool send_mqtt_u
           relay_group_topic.append(std::to_string(config->relay1_relay_group[i]));
           relay_group_topic.append("/state");
 
-          MqttManager::publish(relay_group_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true);
+          MqttManager::publish_async(relay_group_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true, 0, 0);
         }
       }
     }
@@ -396,7 +399,7 @@ void ButtonManager::_set_relay_state(uint8_t relay, bool state, bool send_mqtt_u
     }
 
     if (send_mqtt_update) {
-      MqttManager::publish(ButtonManager::_relay2_state_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true);
+      MqttManager::publish_async(ButtonManager::_relay2_state_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true, 0, 0);
 
       std::shared_ptr<NSPanelConfig> config;
       if (NSPM_ConfigManager::get_config(&config) == ESP_OK) [[likely]] {
@@ -409,7 +412,7 @@ void ButtonManager::_set_relay_state(uint8_t relay, bool state, bool send_mqtt_u
           relay_group_topic.append(std::to_string(config->relay2_relay_group[i]));
           relay_group_topic.append("/state");
 
-          MqttManager::publish(relay_group_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true);
+          MqttManager::publish_async(relay_group_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true, 0, 0);
         }
       }
     }
@@ -808,7 +811,8 @@ void ButtonManager::_mqtt_connection_listener(bool connected) {
     return;
   }
   // Runs on the MQTT client task. MqttManager re-subscribes the relay and relay group topics after a reconnect.
-  // Publish current state to relay state topics
+  // Publish current state to relay state topics. These stay publish(): this is the MQTT client task, which
+  // already holds esp-mqtt's lock, so there is nothing to be held up and nothing for the sender task to add.
   bool state = ButtonManager::_get_relay_state(1);
   MqttManager::publish(ButtonManager::_relay1_state_topic, state ? "1" : "0", strlen(state ? "1" : "0"), true);
 
