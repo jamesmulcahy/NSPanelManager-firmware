@@ -760,8 +760,10 @@ static void build_room_overview_full_mic(lv_obj_t *root, bool landscape) {
   build_overview(root, landscape, "room-overview-full-mic", overview_full);
   fixture_has_mic = false;
 }
-// Held: the meter at 60%, the icon red. Then released and sent: the toast under the header.
+// Held: the meter at 60%, the icon red, the header a recording strip counting down from 15 s, the screen's
+// edges lit. Then released and sent: the toast under the header.
 static void update_mic_recording() {
+  RoomChrome::mic_limit_ms = 15000;
   RoomChrome::show_mic_recording(true);
   RoomChrome::show_mic_level(60);
 }

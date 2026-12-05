@@ -2,6 +2,7 @@
 #include "Background.hpp"
 #include "Theme.hpp"
 #include "Ui.hpp"
+#include <cstdio>
 
 bool RoomChrome::swiped(bool (*hook)()) {
   lv_indev_t *indev = lv_indev_active();
@@ -78,6 +79,11 @@ lv_obj_t *RoomChrome::build(lv_obj_t *parent, bool landscape) {
     lv_timer_delete(_toast_timer);
   }
   _mic = _mic_icon = _mic_meter = _toast = _toast_icon = _toast_text = NULL;
+  _mic_strip = _mic_dot = _mic_status = _mic_strip_meter = _mic_remaining = NULL;
+  for (lv_obj_t *&edge : _mic_edges) {
+    edge = NULL;
+  }
+  _mic_state = MicState::IDLE;
   _mic_timer = _toast_timer = NULL;
   _options.clear();
   Ui::popup_open = false;
@@ -234,6 +240,54 @@ void RoomChrome::_build_mic(bool landscape) {
   lv_obj_move_to_index(meter, 0); // Behind the icon
   lv_obj_add_flag(meter, LV_OBJ_FLAG_HIDDEN);
   _mic_meter = meter;
+
+  // The recording strip: over the header from its left edge to the button, sized when it is shown.
+  lv_obj_t *strip = lv_obj_create(_bar);
+  lv_obj_remove_style_all(strip);
+  lv_obj_add_flag(strip, (lv_obj_flag_t)(LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_HIDDEN));
+  lv_obj_remove_flag(strip, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_height(strip, lv_pct(100));
+  lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(strip, Theme::SPACE_S, 0);
+  lv_obj_set_style_pad_gap(strip, Theme::SPACE_M, 0);
+  _mic_strip = strip;
+  lv_obj_t *dot = lv_obj_create(strip);
+  lv_obj_remove_style_all(dot);
+  lv_obj_set_size(dot, Theme::px(12), Theme::px(12));
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(dot, Theme::muted(), 0);
+  _mic_dot = dot;
+  _mic_status = Theme::label(strip, "", Theme::title_font(), Theme::text());
+  lv_obj_t *level = lv_bar_create(strip);
+  lv_obj_remove_style_all(level);
+  lv_obj_remove_flag(level, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_height(level, Theme::px(8));
+  lv_obj_set_flex_grow(level, 1);
+  lv_bar_set_range(level, 0, 100);
+  lv_obj_set_style_radius(level, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+  lv_obj_set_style_radius(level, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(level, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(level, Theme::track(), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(level, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(level, Theme::danger(), LV_PART_INDICATOR);
+  lv_obj_set_style_anim_duration(level, 0, 0);
+  _mic_strip_meter = level;
+  _mic_remaining = Theme::label(strip, "", Theme::body_font(), Theme::muted());
+
+  // The edges: siblings of the header on the page, placed when they are shown.
+  lv_obj_t *page = lv_obj_get_parent(_bar);
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t *edge = lv_obj_create(page);
+    lv_obj_remove_style_all(edge);
+    lv_obj_add_flag(edge, (lv_obj_flag_t)(LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_HIDDEN));
+    lv_obj_remove_flag(edge, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+    lv_obj_set_style_bg_color(edge, Theme::danger(), 0);
+    lv_obj_set_style_bg_opa(edge, LV_OPA_50, 0);
+    _mic_edges[i] = edge;
+    lv_obj_add_event_cb(edge, [](lv_event_t *e) { _mic_edges[(intptr_t)lv_event_get_user_data(e)] = NULL; }, LV_EVENT_DELETE, (void *)(intptr_t)i);
+  }
   lv_obj_add_event_cb(button, _mic_deleted, LV_EVENT_DELETE, NULL);
   for (lv_event_code_t code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
     lv_obj_add_event_cb(button, _mic_event, code, this);
@@ -248,6 +302,7 @@ void RoomChrome::_mic_event(lv_event_t *event) {
   }
   switch (lv_event_get_code(event)) {
   case LV_EVENT_PRESSED:
+    _show_mic_state(MicState::STARTING); // At once: start() takes a moment, and the host ends this either way
     on_mic(MicAction::DOWN);
     break;
   case LV_EVENT_PRESS_LOST:
@@ -256,6 +311,11 @@ void RoomChrome::_mic_event(lv_event_t *event) {
   default:
     on_mic(swiped(chrome->is_swipe) ? MicAction::CANCEL : MicAction::UP);
     break;
+  }
+  // Let go before the recording began: the strip goes now, as the host may never show it recording (a DOWN
+  // it dropped, a start() that failed). A recording that does begin is ended by the release just sent.
+  if (lv_event_get_code(event) != LV_EVENT_PRESSED && _mic_state == MicState::STARTING) {
+    _show_mic_state(MicState::IDLE);
   }
 }
 
@@ -272,14 +332,94 @@ void RoomChrome::_mic_deleted(lv_event_t *) {
     lv_obj_delete(_toast); // A sibling of the header: it may still be there
     _toast = NULL;
   }
+  for (lv_obj_t *edge : _mic_edges) {
+    if (edge != NULL) {
+      lv_obj_delete(edge); // Siblings of the header too; their delete handlers clear _mic_edges
+    }
+  }
   _mic = _mic_icon = _mic_meter = NULL;
+  _mic_strip = _mic_dot = _mic_status = _mic_strip_meter = _mic_remaining = NULL; // Children of the header
+  _mic_state = MicState::IDLE;
 }
 
 void RoomChrome::show_mic_level(int level) {
-  if (_mic_meter != NULL) {
-    _mic_shown = level < 0 ? 0 : level > 100 ? 100 : level;
-    Ui::set_bar(_mic_meter, _mic_shown);
+  if (_mic_meter == NULL) {
+    return;
   }
+  _mic_shown = level < 0 ? 0 : level > 100 ? 100 : level;
+  Ui::set_bar(_mic_meter, _mic_shown);
+  Ui::set_bar(_mic_strip_meter, _mic_shown);
+  // The edges glow with the voice, never out: half-strength at silence. In steps of 16, so that a level
+  // that wobbles costs no redraws.
+  const lv_opa_t opa = (lv_opa_t)((LV_OPA_50 + _mic_shown * (LV_OPA_COVER - LV_OPA_50) / 100) & ~15);
+  for (lv_obj_t *edge : _mic_edges) {
+    if (edge != NULL && lv_obj_get_style_bg_opa(edge, LV_PART_MAIN) != opa) {
+      lv_obj_set_style_bg_opa(edge, opa, 0);
+    }
+  }
+}
+
+// The seconds left before the recorder sends on its own, red for the last five.
+void RoomChrome::_show_mic_remaining() {
+  if (_mic_remaining == NULL || mic_limit_ms == 0 || _mic_state != MicState::RECORDING) {
+    Ui::set_text(_mic_remaining, "");
+    return;
+  }
+  const uint32_t elapsed = lv_tick_elaps(_mic_started);
+  const uint32_t left = elapsed >= mic_limit_ms ? 0 : (mic_limit_ms - elapsed + 999) / 1000;
+  char text[8];
+  snprintf(text, sizeof(text), "%us", (unsigned)left);
+  Ui::set_text(_mic_remaining, text);
+  Ui::set_text_color(_mic_remaining, left <= 5 ? Theme::danger() : Theme::muted());
+}
+
+void RoomChrome::_show_mic_state(MicState state) {
+  if (_mic == NULL) {
+    return;
+  }
+  const bool active = state != MicState::IDLE;
+  if (active && _mic_state == MicState::IDLE) {
+    // Over the header from its content's left edge to the button.
+    lv_obj_t *bar = lv_obj_get_parent(_mic);
+    lv_obj_update_layout(bar);
+    lv_area_t content, button;
+    lv_obj_get_content_coords(bar, &content);
+    lv_obj_get_coords(_mic, &button);
+    lv_obj_set_width(_mic_strip, LV_MAX(button.x1 - content.x1 - Theme::SPACE_S, 0));
+    lv_obj_align(_mic_strip, LV_ALIGN_LEFT_MID, 0, 0);
+    // The edges: the page's children, placed against the screen's edges (across the page's padding).
+    lv_obj_t *page = lv_obj_get_parent(bar), *screen = lv_obj_get_screen(page);
+    const int32_t thick = Theme::px(6), w = lv_obj_get_width(screen), h = lv_obj_get_height(screen);
+    const int32_t size[4][2] = {{w, thick}, {w, thick}, {thick, h}, {thick, h}};
+    const lv_align_t where[4] = {LV_ALIGN_TOP_MID, LV_ALIGN_BOTTOM_MID, LV_ALIGN_LEFT_MID, LV_ALIGN_RIGHT_MID};
+    for (int i = 0; i < 4; i++) {
+      if (_mic_edges[i] != NULL) {
+        lv_obj_set_size(_mic_edges[i], size[i][0], size[i][1]);
+        lv_obj_align_to(_mic_edges[i], screen, where[i], 0, 0);
+        lv_obj_move_foreground(_mic_edges[i]);
+      }
+    }
+  }
+  // The header's other items fade out, keeping their places: the room's name, arrows, temperature and clock
+  // under the strip, the menu past the button (under the hand, and not for use while talking).
+  lv_obj_t *bar = lv_obj_get_parent(_mic);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(bar); i++) {
+    lv_obj_t *child = lv_obj_get_child(bar, i);
+    if (child != _mic && child != _mic_strip && lv_obj_get_style_opa(child, LV_PART_MAIN) != (active ? LV_OPA_TRANSP : LV_OPA_COVER)) {
+      lv_obj_set_style_opa(child, active ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    }
+  }
+  Ui::set_visible(_mic_strip, active);
+  for (lv_obj_t *edge : _mic_edges) {
+    Ui::set_visible(edge, state == MicState::RECORDING);
+  }
+  Ui::set_bg_color(_mic_dot, state == MicState::RECORDING ? Theme::danger() : Theme::muted());
+  Ui::set_text(_mic_status, state == MicState::RECORDING ? "Recording" : "Starting...");
+  if (state == MicState::RECORDING && _mic_state != MicState::RECORDING) {
+    _mic_started = lv_tick_get();
+  }
+  _mic_state = state;
+  _show_mic_remaining();
 }
 
 void RoomChrome::_mic_poll(lv_timer_t *) {
@@ -289,6 +429,7 @@ void RoomChrome::_mic_poll(lv_timer_t *) {
   int level = mic_level != nullptr ? mic_level() : 0;
   int fall = _mic_shown - 6;
   show_mic_level(level > fall ? level : fall);
+  _show_mic_remaining();
 }
 
 void RoomChrome::show_mic_recording(bool recording) {
@@ -297,6 +438,7 @@ void RoomChrome::show_mic_recording(bool recording) {
   }
   Ui::set_visible(_mic_meter, recording);
   Ui::set_text_color(_mic_icon, recording ? Theme::danger() : Theme::text());
+  _show_mic_state(recording ? MicState::RECORDING : MicState::IDLE);
   show_mic_level(0);
   if (recording && _mic_timer == NULL) {
     _mic_timer = lv_timer_create(_mic_poll, 50, NULL);

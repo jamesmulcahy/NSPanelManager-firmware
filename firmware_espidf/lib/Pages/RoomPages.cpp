@@ -77,11 +77,13 @@ void mic_action(RoomChrome::MicAction action) {
     if (err != ESP_OK) {
       mic_held = false;
       ESP_LOGW(TAG, "Could not start recording: %s", esp_err_to_name(err));
+      mic_idle(); // The press showed "Starting"
       mic_toast("Failed", RoomChrome::Toast::ERROR);
     } else if (!RoomPages::showing()) {
       // The page went while start() ran; cancel_mic() may have looked before the recording existed.
       mic_held = false;
       VoiceRecorder::cancel();
+      mic_idle();
     } else {
       VoiceRecorder::hold(); // The lease starts now: the meter's timer (which renews it) is created by the post below
       LvglRenderer::post([]() { RoomChrome::show_mic_recording(true); });
@@ -124,6 +126,7 @@ void RoomPages::init_mic() {
   };
   RoomChrome::mic_level = []() { return (int)VoiceRecorder::level(); };
   RoomChrome::mic_holding = []() { VoiceRecorder::hold(); };
+  RoomChrome::mic_limit_ms = VoiceRecorder::MAX_SECONDS * 1000;
   VoiceRecorder::set_result_listener(mic_result, nullptr);
 #endif
 }

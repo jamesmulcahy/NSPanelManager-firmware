@@ -45,10 +45,14 @@ public:
   // Called with that poll while the button is pressed (the recorder's hold lease); not once it is released,
   // deleted (a rebuild) or hidden.
   static inline void (*mic_holding)() = nullptr;
+  // The longest a recording runs (it is sent then): the header counts down to it. 0: no countdown.
+  static inline uint32_t mic_limit_ms = 0;
   // What a toast says it with: a tick, a cross, or a hint.
   enum class Toast { OK, ERROR, HINT };
   // GUI task: the button in its recording state (the meter running, polling mic_level) or idle again.
-  // No-ops unless the header was built with the button.
+  // Recording also turns the header into a recording strip and lights the screen's edges, where the hand
+  // on the button does not cover them. A press shows the strip at once, as "Starting"; the host ends that
+  // with either call. No-ops unless the header was built with the button.
   static void show_mic_recording(bool recording);
   // GUI task: the meter, 0-100, without waiting for the poll (the simulator).
   static void show_mic_level(int level);
@@ -89,7 +93,21 @@ private:
   static inline lv_obj_t *_toast_text = NULL;
   static inline lv_timer_t *_toast_timer = NULL;
   static inline int _mic_shown = 0; // The meter as drawn: the level, decaying
+  // While pressed or recording: a strip over the header left of the button (the header's own items fade
+  // out under it, keeping their places, so the button does not move under the finger), and red bars along
+  // the screen's edges, each its own object so a level change redraws only the edges.
+  enum class MicState { IDLE, STARTING, RECORDING };
+  static inline MicState _mic_state = MicState::IDLE;
+  static inline lv_obj_t *_mic_strip = NULL;
+  static inline lv_obj_t *_mic_dot = NULL;
+  static inline lv_obj_t *_mic_status = NULL;
+  static inline lv_obj_t *_mic_strip_meter = NULL;
+  static inline lv_obj_t *_mic_remaining = NULL;
+  static inline lv_obj_t *_mic_edges[4] = {};
+  static inline uint32_t _mic_started = 0; // lv_tick_get() when recording began
   void _build_mic(bool landscape);
+  static void _show_mic_state(MicState state);
+  static void _show_mic_remaining();
   static void _mic_event(lv_event_t *event);
   static void _mic_deleted(lv_event_t *event);
   static void _mic_poll(lv_timer_t *timer);
