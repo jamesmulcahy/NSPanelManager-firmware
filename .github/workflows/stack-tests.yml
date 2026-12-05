@@ -91,7 +91,7 @@ jobs:
       - name: Build the firmware for QEMU
         working-directory: firmware_espidf
         run: |
-          pip install platformio
+          pip install platformio==6.2.0
           pio run --environment qemu
           # mklittlefs, which builds each test's LittleFS image (qemu/nspm_qemu/image.py).
           pio pkg install --global --tool "platformio/tool-mklittlefs@~1.203.0"

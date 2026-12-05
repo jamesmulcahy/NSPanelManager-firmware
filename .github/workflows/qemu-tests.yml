@@ -42,7 +42,8 @@ jobs:
           key: qemu-build-${{ runner.os }}-${{ hashFiles('firmware_espidf/platformio.ini') }}
 
       - name: Install PlatformIO
-        run: pip install platformio==6.1.19
+        # 6.2: pioarduino's platform (platformio.ini) needs it.
+        run: pip install platformio==6.2.0
 
       - name: Build the firmware for QEMU
         run: pio run --environment qemu
@@ -189,11 +190,11 @@ jobs:
 
       - name: Install PlatformIO tools
         run: |
-          pip install platformio==6.1.19
+          pip install platformio==6.2.0
           # gdb, for the CPU and task dump a failing test takes of a hung guest.
           pio pkg install --global --tool "espressif/tool-xtensa-esp-elf-gdb@~12.1.0"
-          # mklittlefs, which builds each test's LittleFS image (qemu/nspm_qemu/image.py); the version
-          # espressif32 7.1.1 itself installs, so its images match the firmware's LittleFS.
+          # mklittlefs, which builds each test's LittleFS image (qemu/nspm_qemu/image.py). pioarduino's
+          # platform does not install it (its buildfs uses littlefs-python), so it comes from here.
           pio pkg install --global --tool "platformio/tool-mklittlefs@~1.203.0"
 
       - name: Fetch the QEMU firmware
