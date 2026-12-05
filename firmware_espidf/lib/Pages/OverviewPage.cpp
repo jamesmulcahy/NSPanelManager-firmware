@@ -127,9 +127,11 @@ void OverviewPage::render() {
     lights.groups[0].shown = status->num_group_a_lights > 0;
     lights.groups[0].name = layout != nullptr && !layout->group_a_name.empty() ? LvglText::utf8(layout->group_a_name) : "Ceiling";
     lights.groups[0].brightness = status->group_a_dim_level;
+    lights.groups[0].on = status->num_group_a_lights_on > 0;
     lights.groups[1].shown = status->num_group_b_lights > 0;
     lights.groups[1].name = layout != nullptr && !layout->group_b_name.empty() ? LvglText::utf8(layout->group_b_name) : "Table";
     lights.groups[1].brightness = status->group_b_dim_level;
+    lights.groups[1].on = status->num_group_b_lights_on > 0;
   }
   std::vector<int32_t> chips;
   if (layout != nullptr) {
@@ -364,18 +366,20 @@ void OverviewPage::_send_lights_command(uint32_t room, int affect, bool has_brig
   }
 }
 
-void OverviewPage::_toggle_lights(uint32_t room) {
+void OverviewPage::_toggle_lights(uint32_t room, int affect) {
   std::shared_ptr<NSPanelRoomStatus> status = RoomPages::status();
   std::shared_ptr<NSPanelConfig> config;
   if (status == nullptr || (uint32_t)status->id != room || NSPM_ConfigManager::get_config(&config) != ESP_OK || !config) {
     return; // No status of the room that was touched (yet)
   }
-  const bool on = status->num_lights_on > 0;
+  const int32_t lights_on = affect == NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_A   ? status->num_group_a_lights_on
+                            : affect == NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_B ? status->num_group_b_lights_on
+                                                                                                     : status->num_lights_on;
   int32_t brightness = 0; // Off, if any is on
-  if (!on) {
+  if (lights_on <= 0) {
     brightness = OverviewPage::_last_brightness > 0 ? OverviewPage::_last_brightness.load() : config->default_light_brightess;
   }
-  OverviewPage::_send_lights_command(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL, true, brightness, false, 0);
+  OverviewPage::_send_lights_command(room, affect, true, brightness, false, 0);
 }
 
 void OverviewPage::_action(int action, int32_t value, const Snapshot &snapshot) {
@@ -391,7 +395,13 @@ void OverviewPage::_action(int action, int32_t value, const Snapshot &snapshot) 
   }
   switch ((OverviewView::Action)action) {
   case OverviewView::Action::LIGHTS_TOGGLE:
-    OverviewPage::_toggle_lights(room);
+    OverviewPage::_toggle_lights(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__ALL);
+    break;
+  case OverviewView::Action::GROUP_A_TOGGLE:
+    OverviewPage::_toggle_lights(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_A);
+    break;
+  case OverviewView::Action::GROUP_B_TOGGLE:
+    OverviewPage::_toggle_lights(room, NSPANEL_MQTTMANAGER_COMMAND__AFFECT_LIGHTS_OPTIONS__GROUP_B);
     break;
   case OverviewView::Action::BRIGHTNESS:
   case OverviewView::Action::GROUP_A_BRIGHTNESS:

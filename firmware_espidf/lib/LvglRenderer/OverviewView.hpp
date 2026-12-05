@@ -17,6 +17,7 @@ struct OverviewLightGroup {
   bool shown = false;      // The group has lights (from room status counts)
   std::string name;        // "Ceiling", "Table", or the room's group name
   int brightness = 0;      // 0-100, 0 = off
+  bool on = false;         // Any light of the group on: its toggle's state
 };
 
 struct OverviewLights {
@@ -66,6 +67,8 @@ class OverviewView {
 public:
   enum class Action {
     LIGHTS_TOGGLE,          // Master on/off
+    GROUP_A_TOGGLE,         // Tap on a group's name: that group on/off
+    GROUP_B_TOGGLE,
     BRIGHTNESS,             // value 0-100, on release
     COLOR_TEMPERATURE,      // value 0-100, on release
     GROUP_A_BRIGHTNESS,     // value 0-100, on release
@@ -114,6 +117,7 @@ private:
   static inline lv_obj_t *_ct_value = NULL;
   static inline lv_obj_t *_groups = NULL;
   static inline lv_obj_t *_group[2] = {};
+  static inline lv_obj_t *_group_toggle[2] = {};
   static inline lv_obj_t *_group_name[2] = {};
   static inline lv_obj_t *_group_slider[2] = {};
   static inline lv_obj_t *_group_value[2] = {};

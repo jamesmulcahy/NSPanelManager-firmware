@@ -73,7 +73,8 @@ private:
 
   // `affect` is NSPanelMQTTManagerCommand.AffectLightsOptions: ALL, GROUP_A or GROUP_B.
   static void _send_lights_command(uint32_t room, int affect, bool has_brightness, int32_t brightness, bool has_kelvin, int32_t kelvin);
-  static void _toggle_lights(uint32_t room);
+  // A toggle tapped: `affect`'s lights off if any is on, else on to the last level a slider set (or the default).
+  static void _toggle_lights(uint32_t room, int affect);
 
   // Fills the rows from the row states and notes what they stand for in `snapshot` (media, climate), for the actions.
   static void _fill_rows(OverviewState &state, Snapshot &snapshot, const RoomLayout &layout, const std::vector<RoomTileState> &tile_states);
@@ -91,7 +92,7 @@ private:
   // Reads and the posts that draw them stay in order: one render at a time (as TilesPage::_post_mutex).
   static inline std::mutex _render_mutex;
 
-  // The last level a slider set, which the master toggle turns the lights on to.
+  // The last level a slider set, which the toggles turn the lights on to.
   static inline std::atomic<int32_t> _last_brightness = 0;
 
   // The setpoint the last climate +/- asked for, shown until the thermostat's state says it (or a few seconds
