@@ -13,6 +13,10 @@
 #include <driver/gpio.h>
 #include <esp_log.h>
 #include <esp_timer.h>
+#if defined(BOARD_SONOFF)
+#include <button_gpio.h>
+#include <iot_button.h>
+#endif
 #include <vector>
 
 void ButtonManager::init() {
@@ -24,13 +28,14 @@ void ButtonManager::init() {
   ButtonManager::_relay1_state_topic = topic_base + "/relay1_state";
   ButtonManager::_relay2_state_topic = topic_base + "/relay2_state";
 
-  ButtonManager::_interrupt_queue = xQueueCreate(4, sizeof(uint32_t));
+  ButtonManager::_event_queue = xQueueCreate(ButtonManager::_event_queue_length, sizeof(ButtonEvent));
 
   ButtonManager::_reverse_relays = ConfigManager::reverse_relays;
   ButtonManager::_relay1_default_mode = ConfigManager::relay1_default_mode;
   ButtonManager::_relay2_default_mode = ConfigManager::relay2_default_mode;
   ButtonManager::_min_button_push_time = ConfigManager::min_button_push_time;
   ButtonManager::_min_button_long_push_time = ConfigManager::min_button_long_push_time;
+  ESP_LOGI("ButtonManager", "Button timings: minimum push %lu ms, long press %lu ms.", static_cast<unsigned long>(ConfigManager::min_button_push_time), static_cast<unsigned long>(ConfigManager::min_button_long_push_time));
 
   esp_event_handler_register(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, ButtonManager::_nspm_configmanager_event_handler, NULL);
   esp_event_handler_register(STATUSUPDATEMANAGER_EVENT, statusupdatemanagerevent_t::AVERAGE_TEMP_UPDATE, ButtonManager::_new_temperature_event, NULL);
@@ -56,30 +61,138 @@ void ButtonManager::init() {
   ButtonManager::_set_relay_state(1, ButtonManager::_relay1_default_mode, false); // Do not set MQTT update as MQTT is not connected or initialized when this is called
   ButtonManager::_set_relay_state(2, ButtonManager::_relay2_default_mode, false); // Do not set MQTT update as MQTT is not connected or initialized when this is called
 
-  // Init button1
-  if (ButtonManager::_button1 != nullptr) {
-    delete ButtonManager::_button1;
-    ButtonManager::_button1 = nullptr;
+#if defined(BOARD_SONOFF)
+  // One iot_button GPIO device per button, active low. enable_power_save stops espressif/button's 5 ms timer while both
+  // buttons are idle (a GPIO interrupt restarts it). Its callbacks run on esp_timer, so they only queue an event.
+  const gpio_num_t pins[2] = {ButtonManager::_button1_pin, ButtonManager::_button2_pin};
+  for (int i = 0; i < 2; i++) {
+    button_config_t button_config = {};
+    button_config.long_press_time = ButtonManager::_clamp_ms(ButtonManager::_min_button_long_push_time);
+    button_gpio_config_t gpio_config = {};
+    gpio_config.gpio_num = pins[i];
+    gpio_config.active_level = 0;
+    gpio_config.enable_power_save = true;
+    button_handle_t handle = nullptr;
+    if (iot_button_new_gpio_device(&button_config, &gpio_config, &handle) != ESP_OK) [[unlikely]] {
+      ESP_LOGE("ButtonManager", "Failed to create button %d.", i + 1);
+      continue;
+    }
+    ButtonManager::_buttons[i] = handle;
+    void *number = reinterpret_cast<void *>(static_cast<uintptr_t>(i + 1));
+    iot_button_register_cb(handle, BUTTON_PRESS_DOWN, nullptr, &ButtonManager::_iot_button_down_cb, number);
+    iot_button_register_cb(handle, BUTTON_PRESS_UP, nullptr, &ButtonManager::_iot_button_up_cb, number);
   }
-  ButtonManager::_button1 = new InterruptButton(ButtonManager::_button1_pin, 0, GPIO_MODE_INPUT, ButtonManager::_min_button_long_push_time, 250, ButtonManager::_min_button_push_time);
-  ButtonManager::_button1->bind(Event_KeyDown, &ButtonManager::_button1_key_down);
-  ButtonManager::_button1->bind(Event_KeyUp, &ButtonManager::_button1_key_up);
-  ButtonManager::_button1->bind(Event_KeyPress, &ButtonManager::_button1_press);
 
-  // Init button2
-  if (ButtonManager::_button2 != nullptr) {
-    delete ButtonManager::_button2;
-    ButtonManager::_button2 = nullptr;
+  if (xTaskCreatePinnedToCore(&ButtonManager::_buttons_task, "buttons", 4096, nullptr, 2, nullptr, 1) != pdPASS) [[unlikely]] {
+    ESP_LOGE("ButtonManager", "Failed to create the buttons task.");
   }
-  ButtonManager::_button2 = new InterruptButton(ButtonManager::_button2_pin, 0, GPIO_MODE_INPUT, ButtonManager::_min_button_long_push_time, 250, ButtonManager::_min_button_push_time);
-  ButtonManager::_button2->bind(Event_KeyDown, &ButtonManager::_button2_key_down);
-  ButtonManager::_button2->bind(Event_KeyUp, &ButtonManager::_button2_key_up);
-  ButtonManager::_button2->bind(Event_KeyPress, &ButtonManager::_button2_press);
-
-  InterruptButton::setMenuCount(0);
-  InterruptButton::setMenuLevel(0);
-  InterruptButton::setMode(Mode_Asynchronous);
+#endif
 }
+
+#if defined(BOARD_SONOFF)
+uint16_t ButtonManager::_clamp_ms(uint32_t ms) {
+  return ms > UINT16_MAX ? UINT16_MAX : static_cast<uint16_t>(ms);
+}
+
+// iot_button callbacks, on esp_timer (2 ms budget): queue the event and nothing else.
+void ButtonManager::_iot_button_down_cb(void *, void *number) {
+  const int64_t start = esp_timer_get_time();
+  ButtonManager::_enqueue_event(static_cast<uint8_t>(reinterpret_cast<uintptr_t>(number)), BUTTON_EVENT_DOWN, start);
+  PanelMetrics::esp_timer_callback_duration[PanelMetrics::TIMER_BUTTON].observe_us(esp_timer_get_time() - start);
+}
+
+void ButtonManager::_iot_button_up_cb(void *, void *number) {
+  const int64_t start = esp_timer_get_time();
+  ButtonManager::_enqueue_event(static_cast<uint8_t>(reinterpret_cast<uintptr_t>(number)), BUTTON_EVENT_UP, start);
+  PanelMetrics::esp_timer_callback_duration[PanelMetrics::TIMER_BUTTON].observe_us(esp_timer_get_time() - start);
+}
+#endif
+
+void ButtonManager::_enqueue_event(uint8_t button, ButtonEventKind kind, int64_t t_us) {
+  const ButtonEvent event = {button, kind, t_us};
+  if (ButtonManager::_event_queue != nullptr && xQueueSend(ButtonManager::_event_queue, &event, 0) == pdTRUE) [[likely]] {
+    return;
+  }
+  PanelMetrics::button_events_dropped.add();
+  const int64_t now = esp_timer_get_time();
+  int64_t last = ButtonManager::_last_drop_log_us.load();
+  if (now - last > 10'000'000 && ButtonManager::_last_drop_log_us.compare_exchange_strong(last, now)) {
+    ESP_LOGW("ButtonManager", "Button event queue full; dropped an event for button %u.", button);
+  }
+}
+
+void ButtonManager::_buttons_task(void *) {
+  ButtonEvent event;
+  while (true) {
+    if (xQueueReceive(ButtonManager::_event_queue, &event, portMAX_DELAY) == pdTRUE) {
+      ButtonManager::_handle_event(event);
+    }
+  }
+}
+
+namespace {
+// When each button went down (esp_timer µs), or -1 if no DOWN is pending. Only touched by the buttons task.
+int64_t button_down_us[2] = {-1, -1};
+} // namespace
+
+// True if the press that ends with `up_us` was at least min_button_push_time long. An UP with no DOWN before it (the
+// very first event after boot, or a DOWN that was dropped from a full queue) has no length to measure; it counts as
+// long enough, so a press is never swallowed for lack of information.
+bool ButtonManager::_press_long_enough(uint8_t button, int64_t up_us) {
+  const int64_t down_us = button_down_us[button - 1];
+  button_down_us[button - 1] = -1;
+  if (down_us < 0) {
+    return true;
+  }
+  const int64_t held_ms = (up_us - down_us) / 1000;
+  if (held_ms < static_cast<int64_t>(ButtonManager::_min_button_push_time.load())) {
+    ESP_LOGD("ButtonManager", "Button %u released after %lld ms, shorter than the minimum push time of %lu ms. Ignoring the press.", button, static_cast<long long>(held_ms), static_cast<unsigned long>(ButtonManager::_min_button_push_time.load()));
+    return false;
+  }
+  return true;
+}
+
+void ButtonManager::_handle_event(const ButtonEvent &event) {
+  if (event.button != 1 && event.button != 2) {
+    return;
+  }
+  // FOLLOW's key_down/key_up are never filtered: the relay follows the button, however briefly it is held.
+  if (event.kind == BUTTON_EVENT_DOWN) {
+    button_down_us[event.button - 1] = event.t_us;
+    if (event.button == 1) {
+      ButtonManager::_button1_key_down();
+    } else {
+      ButtonManager::_button2_key_down();
+    }
+    return;
+  }
+  if (event.button == 1) {
+    ButtonManager::_button1_key_up();
+    if (ButtonManager::_press_long_enough(1, event.t_us)) {
+      ButtonManager::_button1_press(); // On release, as InterruptButton's KeyPress was
+    }
+  } else {
+    ButtonManager::_button2_key_up();
+    if (ButtonManager::_press_long_enough(2, event.t_us)) {
+      ButtonManager::_button2_press();
+    }
+  }
+}
+
+#if defined(NSPM_QEMU)
+void ButtonManager::press_for_test(uint8_t button, uint32_t hold_ms, char edge) {
+  if (button != 1 && button != 2) {
+    return;
+  }
+  const int64_t now = esp_timer_get_time();
+  if (edge != 'u') {
+    ButtonManager::_enqueue_event(button, BUTTON_EVENT_DOWN, now);
+  }
+  if (edge != 'd') {
+    ButtonManager::_enqueue_event(button, BUTTON_EVENT_UP, edge == 'u' ? now : now + static_cast<int64_t>(hold_ms) * 1000);
+  }
+}
+#endif
 
 void ButtonManager::init_mqtt() {
   // Setup and subscribe to MQTT
@@ -474,11 +587,7 @@ void ButtonManager::_nspm_configmanager_event_handler(void *arg, esp_event_base_
     if (config->min_button_push_time != ButtonManager::_min_button_push_time) {
       ButtonManager::_min_button_push_time = config->min_button_push_time;
       ConfigManager::min_button_push_time = ButtonManager::_min_button_push_time;
-
-      if (ButtonManager::_button1 != nullptr && ButtonManager::_button2 != nullptr) { // None on a board without buttons
-        ButtonManager::_button1->setDoubleClickInterval(ButtonManager::_min_button_push_time);
-        ButtonManager::_button2->setDoubleClickInterval(ButtonManager::_min_button_push_time);
-      }
+      // The buttons task reads _min_button_push_time on every release.
       save = true;
     }
 
@@ -486,15 +595,21 @@ void ButtonManager::_nspm_configmanager_event_handler(void *arg, esp_event_base_
       ButtonManager::_min_button_long_push_time = config->button_long_press_time;
       ConfigManager::min_button_long_push_time = ButtonManager::_min_button_long_push_time;
 
-      if (ButtonManager::_button1 != nullptr && ButtonManager::_button2 != nullptr) { // None on a board without buttons
-        ButtonManager::_button1->setLongPressInterval(ButtonManager::_min_button_long_push_time);
-        ButtonManager::_button2->setLongPressInterval(ButtonManager::_min_button_long_push_time);
+#if defined(BOARD_SONOFF)
+      for (void *handle : ButtonManager::_buttons) { // Null on a board without buttons
+        if (handle != nullptr) {
+          iot_button_set_param(static_cast<button_handle_t>(handle), BUTTON_LONG_PRESS_TIME_MS, reinterpret_cast<void *>(static_cast<uintptr_t>(ButtonManager::_clamp_ms(ButtonManager::_min_button_long_push_time))));
+        }
       }
+#endif
       save = true;
     }
 
     if (save) {
       ConfigManager::save_config(CONFIG_SAVE_BY_BUTTONS);
+    } else {
+      // The QEMU rig waits for either this or a finished save (rig.py CONFIG_SAVE_DONE).
+      ESP_LOGD("ButtonManager", "Config handled; nothing to save.");
     }
 
     ButtonManager::_current_config = config;
