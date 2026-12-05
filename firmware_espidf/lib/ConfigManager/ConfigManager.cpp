@@ -188,6 +188,14 @@ esp_err_t ConfigManager::load_config() {
     ConfigManager::relay2_default_mode = config_data["relay2_default_mode"].get<bool>();
   }
 
+  // Button timings (ms). Older files have none: the defaults stay.
+  if (config_data.contains("min_button_push_time") && config_data["min_button_push_time"].is_number_unsigned()) {
+    ConfigManager::min_button_push_time = config_data["min_button_push_time"].get<uint32_t>();
+  }
+  if (config_data.contains("button_long_press_time") && config_data["button_long_press_time"].is_number_unsigned()) {
+    ConfigManager::min_button_long_push_time = config_data["button_long_press_time"].get<uint32_t>();
+  }
+
   // Handle upload protocol
   if (config_data.contains("use_new_upload_protocol") && config_data["use_new_upload_protocol"].is_boolean()) {
     ConfigManager::use_latest_nextion_upload_protocol = config_data["use_new_upload_protocol"].get<bool>();
@@ -376,6 +384,8 @@ std::string ConfigManager::_serialise() {
   json["reverse_relays"] = ConfigManager::reverse_relays;
   json["relay1_default_mode"] = ConfigManager::relay1_default_mode;
   json["relay2_default_mode"] = ConfigManager::relay2_default_mode;
+  json["min_button_push_time"] = ConfigManager::min_button_push_time;
+  json["button_long_press_time"] = ConfigManager::min_button_long_push_time;
   json["relay1_is_thermostat_heat_mode"] = ConfigManager::relay1_thermostat_heat_mode;
   json["relay1_is_thermostat_cool_mode"] = ConfigManager::relay1_thermostat_cool_mode;
   json["relay2_is_thermostat_heat_mode"] = ConfigManager::relay2_thermostat_heat_mode;

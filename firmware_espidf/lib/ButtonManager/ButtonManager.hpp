@@ -52,7 +52,10 @@ private:
   /** The task that handles queued events; blocks until one arrives. */
   static void _buttons_task(void *arg);
 
-  /** Handle one event: DOWN -> key_down; UP -> key_up, then press. */
+  /** Whether the press ending with this UP lasted at least min_button_push_time (and forgets its DOWN). */
+  static bool _press_long_enough(uint8_t button, int64_t up_us);
+
+  /** Handle one event: DOWN -> key_down; UP -> key_up, then press unless it was shorter than min_button_push_time. */
   static void _handle_event(const ButtonEvent &event);
 
   /**

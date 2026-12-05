@@ -35,6 +35,7 @@ void ButtonManager::init() {
   ButtonManager::_relay2_default_mode = ConfigManager::relay2_default_mode;
   ButtonManager::_min_button_push_time = ConfigManager::min_button_push_time;
   ButtonManager::_min_button_long_push_time = ConfigManager::min_button_long_push_time;
+  ESP_LOGI("ButtonManager", "Button timings: minimum push %lu ms, long press %lu ms.", static_cast<unsigned long>(ConfigManager::min_button_push_time), static_cast<unsigned long>(ConfigManager::min_button_long_push_time));
 
   esp_event_handler_register(NSPM_CONFIGMANAGER_EVENT, nspm_configmanager_event::CONFIG_LOADED, ButtonManager::_nspm_configmanager_event_handler, NULL);
   esp_event_handler_register(STATUSUPDATEMANAGER_EVENT, statusupdatemanagerevent_t::AVERAGE_TEMP_UPDATE, ButtonManager::_new_temperature_event, NULL);
@@ -66,8 +67,6 @@ void ButtonManager::init() {
   const gpio_num_t pins[2] = {ButtonManager::_button1_pin, ButtonManager::_button2_pin};
   for (int i = 0; i < 2; i++) {
     button_config_t button_config = {};
-    // min_button_push_time is stored (and persisted by nothing yet) but has no effect: it was InterruptButton's
-    // double-click interval, which nothing used. A later change gives it the meaning of a minimum press length.
     button_config.long_press_time = ButtonManager::_clamp_ms(ButtonManager::_min_button_long_push_time);
     button_gpio_config_t gpio_config = {};
     gpio_config.gpio_num = pins[i];
@@ -131,19 +130,50 @@ void ButtonManager::_buttons_task(void *) {
   }
 }
 
+namespace {
+// When each button went down (esp_timer µs), or -1 if no DOWN is pending. Only touched by the buttons task.
+int64_t button_down_us[2] = {-1, -1};
+} // namespace
+
+// True if the press that ends with `up_us` was at least min_button_push_time long. An UP with no DOWN before it (the
+// very first event after boot, or a DOWN that was dropped from a full queue) has no length to measure; it counts as
+// long enough, so a press is never swallowed for lack of information.
+bool ButtonManager::_press_long_enough(uint8_t button, int64_t up_us) {
+  const int64_t down_us = button_down_us[button - 1];
+  button_down_us[button - 1] = -1;
+  if (down_us < 0) {
+    return true;
+  }
+  const int64_t held_ms = (up_us - down_us) / 1000;
+  if (held_ms < static_cast<int64_t>(ButtonManager::_min_button_push_time.load())) {
+    ESP_LOGD("ButtonManager", "Button %u released after %lld ms, shorter than the minimum push time of %lu ms. Ignoring the press.", button, static_cast<long long>(held_ms), static_cast<unsigned long>(ButtonManager::_min_button_push_time.load()));
+    return false;
+  }
+  return true;
+}
+
 void ButtonManager::_handle_event(const ButtonEvent &event) {
-  if (event.button == 1) {
-    if (event.kind == BUTTON_EVENT_DOWN) {
+  if (event.button != 1 && event.button != 2) {
+    return;
+  }
+  // FOLLOW's key_down/key_up are never filtered: the relay follows the button, however briefly it is held.
+  if (event.kind == BUTTON_EVENT_DOWN) {
+    button_down_us[event.button - 1] = event.t_us;
+    if (event.button == 1) {
       ButtonManager::_button1_key_down();
     } else {
-      ButtonManager::_button1_key_up();
+      ButtonManager::_button2_key_down();
+    }
+    return;
+  }
+  if (event.button == 1) {
+    ButtonManager::_button1_key_up();
+    if (ButtonManager::_press_long_enough(1, event.t_us)) {
       ButtonManager::_button1_press(); // On release, as InterruptButton's KeyPress was
     }
-  } else if (event.button == 2) {
-    if (event.kind == BUTTON_EVENT_DOWN) {
-      ButtonManager::_button2_key_down();
-    } else {
-      ButtonManager::_button2_key_up();
+  } else {
+    ButtonManager::_button2_key_up();
+    if (ButtonManager::_press_long_enough(2, event.t_us)) {
       ButtonManager::_button2_press();
     }
   }
@@ -557,8 +587,7 @@ void ButtonManager::_nspm_configmanager_event_handler(void *arg, esp_event_base_
     if (config->min_button_push_time != ButtonManager::_min_button_push_time) {
       ButtonManager::_min_button_push_time = config->min_button_push_time;
       ConfigManager::min_button_push_time = ButtonManager::_min_button_push_time;
-
-      // Stored only: it has no effect on the buttons yet (see init()).
+      // The buttons task reads _min_button_push_time on every release.
       save = true;
     }
 
@@ -578,6 +607,9 @@ void ButtonManager::_nspm_configmanager_event_handler(void *arg, esp_event_base_
 
     if (save) {
       ConfigManager::save_config(CONFIG_SAVE_BY_BUTTONS);
+    } else {
+      // The QEMU rig waits for either this or a finished save (rig.py CONFIG_SAVE_DONE).
+      ESP_LOGD("ButtonManager", "Config handled; nothing to save.");
     }
 
     ButtonManager::_current_config = config;

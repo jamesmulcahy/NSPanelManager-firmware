@@ -28,7 +28,9 @@ BOOT_TIMEOUT = 180
 TERMINAL_RESTART_GRACE = 5
 # What ConfigManager logs when a save ends: written, or skipped as unchanged (DEBUG, which the
 # default config.json logs at).
-CONFIG_SAVE_DONE = r"ConfigManager: (Saved \d+ bytes to /littlefs/config\.json|config\.json unchanged, not written)"
+# Or, when the manager's config changed nothing the panel stores, ButtonManager's line saying so.
+CONFIG_SAVE_DONE = (r"ConfigManager: (Saved \d+ bytes to /littlefs/config\.json|config\.json unchanged, not written)"
+                    r"|ButtonManager: Config handled; nothing to save\.")
 # What InterfaceManager logs on a display with no UI (NSPM's legacy TFT) once the config and rooms are in.
 LEGACY_SCREEN_READY = r"InterfaceManager: Home page status and base config loaded; no UI on this display"
 
@@ -118,15 +120,13 @@ class Rig:
             # NSPM's legacy TFT: the firmware has no UI for it, only the loading page ("Display update
             # needed", tests/test_legacy_tft.py), which stays up once the panel has its config.
             self.panel.wait_for_log(LEGACY_SCREEN_READY, timeout=60)
-        # The manager's first config never matches the panel's button timings,
-        # so ButtonManager saves from the default loop. Those timings are not
-        # in config.json, so with the default config.json the save is skipped
-        # as unchanged; a test whose config.json differs from the manager's
-        # config gets a real write. Under QEMU a write takes ~20 s of guest
-        # time, with the default loop stalled and flash cache off. Let it
-        # finish before a test starts: MQTT traffic during it can overflow the
-        # Ethernet RX ring (see "What differs from hardware" in the README),
-        # and pages switched meanwhile unshow late.
+        # ButtonManager handles the manager's first config and saves if it changed anything the panel stores
+        # (the button timings, relay defaults). Whether it does depends on config.json: the first boot's
+        # defaults differ from the fake manager's timings, a later boot has them persisted and saves nothing.
+        # Either way ButtonManager logs a line, so wait for the save to end or for "nothing to save". A write
+        # takes ~20 s of guest time under QEMU, with the default loop stalled and flash cache off. Let it
+        # finish before a test starts: MQTT traffic during it can overflow the Ethernet RX ring (see "What
+        # differs from hardware" in the README), and pages switched meanwhile unshow late.
         self.panel.wait_for_log(CONFIG_SAVE_DONE, timeout=120)
         # app_main() is still running when the screensaver shows: UpdateManager::init(), which
         # handles commands on the MAC command topic (tft_update, reboot, loop_watchdog, ...), is
