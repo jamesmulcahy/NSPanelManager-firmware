@@ -345,6 +345,9 @@ input read on `lvgl` → `LvglUi::_touch()` (gestures) → the view's action →
   stops dispatching for 15 s. Turn it on with `{"command": "loop_watchdog", "enable": true}` on
   `nspanel/<MAC>/command` (saved in `config.json`, applied without a reboot; `false` turns it off). Symbolize
   against the matching ELF.
+- Button timings (`lib/ButtonManager`): `min_button_push_time` (default 50 ms) is the shortest press that counts: the `buttons`
+  task measures DOWN to UP, and a shorter press skips DIRECT/NOTIFY_MANAGER/OPEN_ENTITY_PAGE work (FOLLOW is never filtered).
+  `button_long_press_time` (300 ms) is applied to `iot_button`. Both are saved in `config.json` and read at boot.
 - The QEMU tests (section "Tests"), including the race tests driven by the `lvgl_stall` hook and the room page
   and gesture tests.
 - `-DNSPM_HEAP_DIAG` builds `lib/Metrics/HeapDiag.cpp`: a live allocation record at `/debug/heap`. Its dumps
