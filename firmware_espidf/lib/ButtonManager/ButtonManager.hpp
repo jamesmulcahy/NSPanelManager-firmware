@@ -24,9 +24,10 @@ public:
   /**
    * QEMU builds only (the rig has no buttons): the press of physical button 1 or 2. Enqueues a PRESS_DOWN and a PRESS_UP
    * on the queue the GPIO callbacks use, so the buttons task handles them as it does a real press. The UP carries a
-   * timestamp hold_ms after the DOWN.
+   * timestamp hold_ms after the DOWN (both are queued at once, so the task handles them back to back). edge 'd' or 'u'
+   * queues only the DOWN or only the UP, for a test that holds the button for real time between them.
    */
-  static void press_for_test(uint8_t button, uint32_t hold_ms = 100);
+  static void press_for_test(uint8_t button, uint32_t hold_ms = 100, char edge = 0);
 #endif
 
 private:

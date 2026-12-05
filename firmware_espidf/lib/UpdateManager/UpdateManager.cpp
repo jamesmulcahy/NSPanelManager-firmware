@@ -706,10 +706,11 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       const bool psram = json.contains("psram") && json["psram"].is_boolean() && json["psram"].get<bool>();
       AllocFailMonitor::force_failure_for_test(size, psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
     } else if (command_string.compare("button_press") == 0) {
-      // {"command": "button_press", "button": 1|2, "hold_ms": 100}: the press of that physical button, queued as a PRESS_DOWN
-      // and a PRESS_UP hold_ms later (QEMU builds only: the rig has none).
+      // {"command": "button_press", "button": 1|2, "hold_ms": 100, "edge": "down"|"up"}: the press of that physical button,
+      // queued as a PRESS_DOWN and a PRESS_UP stamped hold_ms later, or just one edge (QEMU builds only: the rig has none).
       ButtonManager::press_for_test(json.contains("button") && json["button"].is_number_integer() ? (uint8_t)json["button"].get<int>() : 0,
-                                    json.contains("hold_ms") && json["hold_ms"].is_number_unsigned() ? json["hold_ms"].get<uint32_t>() : 100);
+                                    json.contains("hold_ms") && json["hold_ms"].is_number_unsigned() ? json["hold_ms"].get<uint32_t>() : 100,
+                                    json.contains("edge") && json["edge"].is_string() && !json["edge"].get<std::string>().empty() ? json["edge"].get<std::string>()[0] : 0);
 #endif
 #if defined(BOARD_CUSTOM)
     } else if (command_string.compare("voice_record") == 0) {

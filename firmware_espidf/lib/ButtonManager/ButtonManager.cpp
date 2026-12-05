@@ -150,13 +150,17 @@ void ButtonManager::_handle_event(const ButtonEvent &event) {
 }
 
 #if defined(NSPM_QEMU)
-void ButtonManager::press_for_test(uint8_t button, uint32_t hold_ms) {
+void ButtonManager::press_for_test(uint8_t button, uint32_t hold_ms, char edge) {
   if (button != 1 && button != 2) {
     return;
   }
   const int64_t now = esp_timer_get_time();
-  ButtonManager::_enqueue_event(button, BUTTON_EVENT_DOWN, now);
-  ButtonManager::_enqueue_event(button, BUTTON_EVENT_UP, now + static_cast<int64_t>(hold_ms) * 1000);
+  if (edge != 'u') {
+    ButtonManager::_enqueue_event(button, BUTTON_EVENT_DOWN, now);
+  }
+  if (edge != 'd') {
+    ButtonManager::_enqueue_event(button, BUTTON_EVENT_UP, edge == 'u' ? now : now + static_cast<int64_t>(hold_ms) * 1000);
+  }
 }
 #endif
 
