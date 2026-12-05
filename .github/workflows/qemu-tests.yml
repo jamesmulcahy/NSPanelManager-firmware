@@ -148,7 +148,7 @@ jobs:
           # firmware updates, the temperature sensor), and the gestures, on the terminal display as well.
           - display: terminal-us-system
             terminal: us
-            tests: "test_config_file or test_heap_metrics or test_loop_watchdog or test_web_ui or test_temperature or test_gestures"
+            tests: "test_config_file or test_heap_metrics or test_loop_watchdog or test_web_ui or test_temperature or test_gestures or test_buttons"
             marks: ""
             timeout: 60
     timeout-minutes: ${{ matrix.timeout }}

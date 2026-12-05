@@ -165,7 +165,7 @@ longer, or waits on the display, the network or another task, moves to a task (s
 
 | Context | Task (priority, core) | Shared with | Budget | Why |
 |---|---|---|---|---|
-| `esp_timer` callback | `esp_timer` (22, core 0) | Every timer: the Wi-Fi driver's (`ets_timer_*` is built on `esp_timer`), `InterruptButton`'s debounce, `BuzzerManager`'s tone steps, the status report | **2 ms** | One callback that waits holds up all of them, Wi-Fi housekeeping included |
+| `esp_timer` callback | `esp_timer` (22, core 0) | Every timer: the Wi-Fi driver's (`ets_timer_*` is built on `esp_timer`), `espressif/button`'s debounce poll (5 ms, only while a button is down; its callbacks only queue an event), `BuzzerManager`'s tone steps, the status report | **2 ms** | One callback that waits holds up all of them, Wi-Fi housekeeping included |
 | Default event loop handler | `sys_evt` (20) | Wi-Fi, IP, `esp_http_server`, `NSPM_CONFIGMANAGER_EVENT`, `NEXTION_EVENT` | **20 ms** | It delivers `WIFI_EVENT_STA_DISCONNECTED`, whose handler reconnects. A stalled loop means no reconnect, and its 32-slot queue (`CONFIG_ESP_SYSTEM_EVENT_QUEUE_SIZE`) fills |
 | MQTT callback (`mqtt::subscribe`) | `mqtt_dispatch` (7, core 1) | Every MQTT callback | **20 ms** | Deliveries queue behind a slow callback. It holds no esp-mqtt lock, but a publish from it waits for one |
 | MQTT connection listener | MQTT client (10) | esp-mqtt's receive, keepalive and every publish/subscribe from any task | **a few ms** | esp-mqtt holds `MQTT_API_LOCK` while it runs: no task can publish, and receive stops |
@@ -300,7 +300,7 @@ Current map (2026-12-04, Sonoff build; `configMAX_PRIORITIES` = 25, `CONFIG_FREE
 | 5 | `lvgl_ui`, `httpd` | 1, — | `LvglUi::defer()` work; the web UI and `/metrics` |
 | 4 | `terminal`, `roommanager_event_loop`, `mqtt_subs` | 0, 1, 1 | `terminal` encodes and sends frames while LVGL renders the next band |
 | 3 | `nextion_window`, `pub_mqtt_log` | 1 | Write-window monitor; MQTT log publisher |
-| 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `InterruptButton`'s `BTN_ACTN` | 1 (`bg_art` 0) | Drawing and background work |
+| 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `buttons` (ButtonManager's event queue, blocked when idle) | 1 (`bg_art` 0) | Drawing and background work |
 | 1 | `save_scene`, `measure_temp`, `start_ap_fallback` | 1 | |
 
 Rules:
