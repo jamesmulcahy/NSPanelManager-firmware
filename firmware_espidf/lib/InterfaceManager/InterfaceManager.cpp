@@ -377,7 +377,7 @@ void InterfaceManager::_show_requested_entity_page() {
     } else {
       ESP_LOGE("InterfaceManager", "Failed to get config while waking the screen for an entity page.");
     }
-    MqttManager::publish(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true);
+    MqttManager::publish_async(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true, 0, 0);
   }
 
   if (InterfaceManager::is_current_page(EntityPage::unshow)) {
@@ -527,7 +527,7 @@ void InterfaceManager::_nextion_event_handler(void *arg, esp_event_base_t event_
       ScreensaverPage::show();
     }
     if (!InterfaceManager::_alarm_blocks_screensaver) { // The screen stays on for the alarm
-      MqttManager::publish(InterfaceManager::_screen_on_off_state_topic, "0", strlen("0"), true);
+      MqttManager::publish_async(InterfaceManager::_screen_on_off_state_topic, "0", strlen("0"), true, 0, 0);
     }
     break;
   }
@@ -541,7 +541,7 @@ void InterfaceManager::_nextion_event_handler(void *arg, esp_event_base_t event_
     } else {
       ESP_LOGE("InterfaceManager", "Failed to get NSPanel Config when unshowing screensaver page!");
     }
-    MqttManager::publish(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true);
+    MqttManager::publish_async(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true, 0, 0);
     break;
   }
 
@@ -628,28 +628,28 @@ void InterfaceManager::_nspm_configmanager_event_handler(void *arg, esp_event_ba
       // Update MQTT state topics
       std::string screen_brightness = std::to_string(config->screen_dim_level);
       std::string screensaver_brightness = std::to_string(config->screensaver_dim_level);
-      MqttManager::publish(std::string(InterfaceManager::_screen_brightness_state_topic), screen_brightness.c_str(), screen_brightness.size(), true);
-      MqttManager::publish(std::string(InterfaceManager::_screensaver_brightness_state_topic), screensaver_brightness.c_str(), screensaver_brightness.size(), true);
+      MqttManager::publish_async(InterfaceManager::_screen_brightness_state_topic, screen_brightness.data(), screen_brightness.size(), true, 0, 0);
+      MqttManager::publish_async(InterfaceManager::_screensaver_brightness_state_topic, screensaver_brightness.data(), screensaver_brightness.size(), true, 0, 0);
 
       switch (config->screensaver_mode) {
       case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__WEATHER_WITH_BACKGROUND:
-        MqttManager::publish(InterfaceManager::_screensaver_mode_state_topic, "with_background", strlen("with_background"), true);
+        MqttManager::publish_async(InterfaceManager::_screensaver_mode_state_topic, "with_background", strlen("with_background"), true, 0, 0);
         break;
 
       case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__WEATHER_WITHOUT_BACKGROUND:
-        MqttManager::publish(InterfaceManager::_screensaver_mode_state_topic, "without_background", strlen("without_background"), true);
+        MqttManager::publish_async(InterfaceManager::_screensaver_mode_state_topic, "without_background", strlen("without_background"), true, 0, 0);
         break;
 
       case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__DATETIME_WITH_BACKGROUND:
-        MqttManager::publish(InterfaceManager::_screensaver_mode_state_topic, "datetime_with_background", strlen("datetime_with_background"), true);
+        MqttManager::publish_async(InterfaceManager::_screensaver_mode_state_topic, "datetime_with_background", strlen("datetime_with_background"), true, 0, 0);
         break;
 
       case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__DATETIME_WITHOUT_BACKGROUND:
-        MqttManager::publish(InterfaceManager::_screensaver_mode_state_topic, "datetime_without_background", strlen("datetime_without_background"), true);
+        MqttManager::publish_async(InterfaceManager::_screensaver_mode_state_topic, "datetime_without_background", strlen("datetime_without_background"), true, 0, 0);
         break;
 
       case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__NO_SCREENSAVER:
-        MqttManager::publish(InterfaceManager::_screensaver_mode_state_topic, "no_screensaver", strlen("no_screensaver"), true);
+        MqttManager::publish_async(InterfaceManager::_screensaver_mode_state_topic, "no_screensaver", strlen("no_screensaver"), true, 0, 0);
         break;
 
       default:
@@ -725,7 +725,7 @@ void InterfaceManager::_mqtt_message_handler(const mqtt::Message &message, void 
         Nextion::set_brightness_level(new_brightness, 1000);
       }
       std::string send_data = std::to_string(new_brightness).c_str();
-      MqttManager::publish(std::string(InterfaceManager::_screen_brightness_state_topic), data.c_str(), send_data.length(), true);
+      MqttManager::publish_async(InterfaceManager::_screen_brightness_state_topic, send_data.data(), send_data.length(), true, 0, 0);
       NSPM_ConfigManager::replace_config(&mutable_config);
     } else {
       ESP_LOGE("InterfaceManager", "Failed to get mutable config while trying to process config update data from MQTT topic %s.", topic_string.c_str());
@@ -742,7 +742,7 @@ void InterfaceManager::_mqtt_message_handler(const mqtt::Message &message, void 
         Nextion::set_brightness_level(new_brightness, 1000);
       }
       std::string send_data = std::to_string(new_brightness).c_str();
-      MqttManager::publish(std::string(InterfaceManager::_screensaver_brightness_state_topic), data.c_str(), send_data.length(), true);
+      MqttManager::publish_async(InterfaceManager::_screensaver_brightness_state_topic, send_data.data(), send_data.length(), true, 0, 0);
       NSPM_ConfigManager::replace_config(&mutable_config);
     } else {
       ESP_LOGE("InterfaceManager", "Failed to get mutable config while trying to process config update data from MQTT topic %s.", topic_string.c_str());
@@ -751,10 +751,10 @@ void InterfaceManager::_mqtt_message_handler(const mqtt::Message &message, void 
     // Never switch pages here, on the mqtt_dispatch task: see _task_page_transitions.
     if (data.compare("0") == 0) {
       InterfaceManager::_request_page(PageRequest::SCREENSAVER);
-      MqttManager::publish(InterfaceManager::_screen_on_off_state_topic, "0", strlen("0"), true);
+      MqttManager::publish_async(InterfaceManager::_screen_on_off_state_topic, "0", strlen("0"), true, 0, 0);
     } else if (data.compare("1") == 0) {
       InterfaceManager::_request_page(PageRequest::SCREEN_ON);
-      MqttManager::publish(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true);
+      MqttManager::publish_async(InterfaceManager::_screen_on_off_state_topic, "1", strlen("1"), true, 0, 0);
     } else {
       ESP_LOGE("InterfaceManager", "Got request to turn screen on/off but got unknown data: '%s'. Valid data is 0 or 1", data.c_str());
     }

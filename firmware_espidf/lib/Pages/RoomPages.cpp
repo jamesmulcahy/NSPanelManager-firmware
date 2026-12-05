@@ -411,7 +411,7 @@ void RoomPages::send_tile_tap(int kind, int32_t id) {
     ESP_LOGE(TAG, "Failed to pack the tile tap.");
     return;
   }
-  if (MqttManager::publish(NSPM_ConfigManager::get_manager_command_topic(), (const char *)buffer.data(), packed_length, false) != ESP_OK) {
+  if (!MqttManager::publish_async(NSPM_ConfigManager::get_manager_command_topic(), buffer.data(), packed_length, false, 0, 2000)) {
     ESP_LOGE(TAG, "Failed to send the tile tap.");
   }
 }
