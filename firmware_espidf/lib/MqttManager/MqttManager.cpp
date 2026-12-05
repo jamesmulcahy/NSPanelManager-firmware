@@ -315,6 +315,9 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   MqttManager::_mqtt_config.task.stack_size = 8192;
 
   MqttManager::_mqtt_config.network.timeout_ms = MQTT_WRITE_TIMEOUT_MS;
+  // After a write timeout (or any read/write error) esp-mqtt aborts the connection and waits this long before
+  // reconnecting; its default is 10 s. 3 s recovers sooner. The task polls at half this, so the wait is 3-4.5 s.
+  MqttManager::_mqtt_config.network.reconnect_timeout_ms = 3000;
 
   MqttManager::_state_topic = "nspanel/";
   MqttManager::_state_topic.append(WiFiManager::mac_string());
@@ -377,9 +380,10 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   }
 
   // The client starts before the network is up, so its first connect fails and esp-mqtt waits out
-  // reconnect_timeout_ms (10 s, polled every 5 s) before the next one: every boot came online 10-15 s
-  // after it had an IP. Retry as soon as an IP arrives instead, which also shortens the outage after
-  // a Wi-Fi drop. Registered once, at boot, before the default loop is busy (see CLAUDE.md).
+  // reconnect_timeout_ms before the next one. The task checks at half that interval, so the wait is up to 1.5x
+  // the timeout: with esp-mqtt's default 10 s, every boot came online 10-15 s after it had an IP. Retry as soon
+  // as an IP arrives instead, which also shortens the outage after a Wi-Fi drop. Registered once, at boot,
+  // before the default loop is busy (see CLAUDE.md).
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
   esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &MqttManager::_got_ip_event_handler, NULL);
 

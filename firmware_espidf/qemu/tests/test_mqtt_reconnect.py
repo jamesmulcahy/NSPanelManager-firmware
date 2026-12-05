@@ -78,6 +78,24 @@ def test_resubscribes_and_reregisters_after_connection_drop_on_lvgl(awake):
     assert tap_lights(home).selected_room == 1
 
 
+def test_reconnects_within_a_few_seconds_after_a_drop(awake):
+    """The IP stays up after a drop, so only esp-mqtt's reconnect_timeout_ms (3 s; was 10 s) gates the retry.
+
+    The task checks at half that interval, so the retry lands 3-4.5 s after the abort. 7 s leaves room for a slow
+    CI runner but fails at the old 10-15 s.
+    """
+    home = awake
+    client = home.panel.client_id
+    events = home.broker.event_mark()
+    assert home.broker.drop_client(client) == 1
+    start = time.monotonic()
+
+    home.broker.wait_for_event("connect", client, since=events, timeout=30)
+    elapsed = time.monotonic() - start
+    print("reconnect after drop: %.1f s" % elapsed)
+    assert elapsed < 7, "reconnected %.1f s after the drop; reconnect_timeout_ms should make it 3-4.5 s" % elapsed
+
+
 ONLINE_SHOWN = r"Manager became online and valid config exists"
 OFFLINE_SHOWN = r"Manager is offline\. Showing"
 
