@@ -25,10 +25,39 @@ the Sonoff firmware slot, which this board cannot run); update the manager first
 | Display | 4" 720x720 MIPI-DSI, 2 lanes at 480 Mbps (D-PHY on LDO VO3, 2.5 V), reset GPIO 27; ST7703 or JD9365DA depending on the unit, probed at boot. Backlight GPIO 26 (PWM, inverted). GT911 touch on I2C port 1 (SDA 7, SCL 8), reset GPIO 23, INT not wired (polled) |
 | Microphones | ES7210 ADC (I2C 0x40, the same bus as touch: `lib/BoardI2c`), I2S 0 TDM RX at 16 kHz, MCLK 13, BCLK 12, WS 10, DIN 11. Slots: MIC1, MIC3 (the ES8311's output looped back, the echo reference), MIC2, MIC4 (not connected). Started on first use (`lib/VoiceCapture`); used by the voice recorder (`lib/VoiceRecorder`, `docs/VOICE_RECORDER.md`) and by the test endpoint `GET /rec/test.wav`, off by default (see "Microphones: processing and tuning" below). The ES8311 (0x18) and the speaker amplifier (enable GPIO 53) are not driven |
 | Buttons, relays | No buttons. The bottom board's two low-voltage relays (GPIO 32 and 46, per Waveshare; not yet checked against the schematic) are not driven: the relays are state only, kept and reported over MQTT as on the Sonoff |
-| Ethernet | IP101 PHY on the P4's EMAC (RMII), RJ45 on the bottom board. Not supported: Wi-Fi only ([#84](https://github.com/jamesmulcahy/NSPanelManager-firmware/issues/84)) |
+| Ethernet | IP101GRI PHY (on the core board) on the P4's EMAC (RMII), RJ45 on the bottom board. Bring-up only ([#84](https://github.com/jamesmulcahy/NSPanelManager-firmware/issues/84)): `lib/EthernetManager` starts it and logs the link and the DHCP lease, but Wi-Fi is still what the panel uses (see "Ethernet" below) |
 | RS485 | On the bottom board. Not supported |
 | Temperature | None reported (the P4's die sensor is not room temperature) |
 | Console | UART0, on the board's USB-UART USB-C port, 115200 |
+
+## Ethernet
+
+`lib/EthernetManager` is compiled for this board only (not the Sonoff, not QEMU) and started from `app_main()` after
+the config is loaded. For now it only brings the port up: Wi-Fi remains the default route, MQTT, the boot screen
+and the status report are unchanged, and a failure to start Ethernet is logged without stopping the boot.
+
+| | |
+|---|---|
+| PHY | IP101GRI at address 1 (AD0 strapped high), driven by IDF's generic 802.3 PHY driver (IDF 6.1 has no IP101 driver). Reset GPIO 51 |
+| Management | MDC GPIO 31, MDIO GPIO 52 |
+| RMII | The ESP32-P4 defaults of `ETH_ESP32_EMAC_DEFAULT_CONFIG()`, which match the schematic: TX_EN 49, TXD0 34, TXD1 35, CRS_DV 28, RXD0 29, RXD1 30. REF_CLK is an input on GPIO 50 (the PHY supplies 50 MHz from its own 25 MHz crystal) |
+| Sdkconfig | `CONFIG_ETH_USE_ESP32_EMAC=y` in `sdkconfig.custom_pcb` only. IDF 6 has no `ETH_PHY_INTERFACE_RMII` / `ETH_RMII_CLK_INPUT` options: the interface and clock mode are fields of the config struct |
+
+GPIO 35 (TXD1) is also the ESP32-P4's BOOT strap pin and sits on the board's CH343 auto-download circuit. The EMAC
+only drives it after boot, but if USB flashing or reset stops working with a cable plugged in, look there first.
+
+What to look for in the console log (tag `EthernetManager`):
+
+```
+PHY init OK (generic 802.3 driver, PHY addr 1, reset GPIO 51, MDC 31, MDIO 52).
+EMAC MAC address: xx:xx:xx:xx:xx:xx
+Ethernet started, waiting for link.
+Link up: 100 Mbps, full duplex.
+Got IP 192.168.x.y gw 192.168.x.1 netmask 255.255.255.0
+```
+
+and, with the cable pulled, `Link down.` and later `Lost IP.`. `PHY init failed: ...` (an `ESP_LOGE`) means the
+driver could not talk to the PHY (wrong address, reset or MDIO pin); Wi-Fi carries on regardless.
 
 ## The display
 
