@@ -129,18 +129,18 @@ def test_no_screensaver_does_not_rotate(rig):
     rig.panel.check_alive()
 
 
-def test_oversized_calendar_update_is_dropped_cleanly(rig):
+def test_calendar_update_larger_than_mqtt_buffer_is_reassembled(rig):
     configure(rig)
     rig.boot()
     mark = rig.panel.mark()
-    big = calendar_update([("x" * 60, "Today 3:00 PM")] * 100)  # ~8 KB
+    big = calendar_update([("x" * 60, "Today 3:00 PM")] * 100)  # ~8 KB, over the 4096 byte MQTT buffer
     payload = big.SerializeToString()
     assert len(payload) > 4096
     publish_calendar(rig, payload)
-    rig.panel.wait_for_log(r"MqttManager: Dropping \d+ byte message on .*/status/calendar", timeout=60, since=mark)
-    assert not rig.panel.log_lines(r"Calendar update:", since=mark)
+    rig.panel.wait_for_log(r"Calendar update: 100 event\(s\)", timeout=60, since=mark)
+    assert not rig.panel.log_lines(r"Dropping \d+ byte message", since=mark)
 
-    # And the next, valid one is taken as usual.
+    # And the next one is taken as usual.
     publish_calendar(rig, calendar_update([("Dentist", "Today 3:00 PM")]))
     rig.panel.wait_for_log(r"Calendar update: 1 event\(s\)", timeout=60, since=mark)
     rig.panel.check_alive()
