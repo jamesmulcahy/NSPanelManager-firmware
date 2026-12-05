@@ -288,6 +288,15 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     ESP_LOGE("MqttManager", "Failed to create MQTT subscription task!");
     manage_subscriptions_task_handle = NULL;
   }
+  // The queues before the task: queue_log_line() and publish_async() check the handles, and mqtt_out drains both.
+  outbound_queue = xQueueCreate(OUTBOUND_QUEUE_LENGTH, sizeof(mqtt::OutboundMessage *));
+  log_queue = xQueueCreate(LOG_QUEUE_LENGTH, sizeof(char *));
+  if (outbound_queue == NULL || log_queue == NULL ||
+      xTaskCreatePinnedToCore(MqttManager::_task_outbound, "mqtt_out", OUTBOUND_TASK_STACK, NULL, OUTBOUND_TASK_PRIORITY, &outbound_task_handle, 1) != pdPASS) {
+    // No log lines reach MQTT, and publish_async() drops everything (counted as full). publish() still works.
+    ESP_LOGE("MqttManager", "Failed to create the MQTT outbound sender (mqtt_out)!");
+    outbound_task_handle = NULL;
+  }
   MqttManager::_mqtt_config.broker.address.hostname = server->c_str();
   MqttManager::_mqtt_config.broker.address.port = *port;
   MqttManager::_mqtt_config.broker.address.transport = esp_mqtt_transport_t::MQTT_TRANSPORT_OVER_TCP;
