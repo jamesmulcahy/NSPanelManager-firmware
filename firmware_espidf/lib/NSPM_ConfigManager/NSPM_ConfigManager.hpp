@@ -132,21 +132,36 @@ private:
    */
   static void _delete_nspanelconfig_object_from_shared_ptr(NSPanelConfig *config);
 
+  // Notification bits for _task_post_events, one per event it raises. Set with
+  // xTaskNotify(..., eSetBits) only: xTaskNotifyGive would add to the value and corrupt them.
+  static constexpr uint32_t POST_BIT_CONFIG_LOADED = 1u << 0;
+  static constexpr uint32_t POST_BIT_MANAGER_STATE_CHANGE = 1u << 1;
+
   /**
-   * @brief Task that raises CONFIG_LOADED on the default event loop.
+   * @brief Task that raises CONFIG_LOADED and MANAGER_STATE_CHANGE on the default event loop.
    *
-   * Posting from the MQTT client task is not safe with a blocking timeout: the default
-   * event loop queue is shared with Wi-Fi, and a waiter on it can starve the post of
+   * Both are wanted from MQTT contexts (mqtt_dispatch, and the MQTT client task while it holds
+   * esp-mqtt's API lock), where a post with a blocking timeout is not safe: the default event
+   * loop queue is shared with Wi-Fi, and a waiter on it can starve the post of
    * WIFI_EVENT_STA_DISCONNECTED, which is what triggers a reconnect. This task posts with
    * a zero timeout and backs off in its own vTaskDelay instead, so it only ever takes a
-   * slot that is already free.
+   * slot that is already free, and a full queue delays an event rather than dropping it.
    *
-   * CONFIG_LOADED carries no payload and _config always holds the newest config, so
-   * several notifications arriving while a post is in flight collapse into one further
-   * post. That is correct rather than lossy, and it is why duplicate configs do not need
-   * to be filtered out before they get here.
+   * Neither event carries a payload: _config always holds the newest config and
+   * _manager_online the current manager state, and the handlers read those. So several
+   * notifications arriving while a post is in flight collapse into one further post per
+   * event. That is correct rather than lossy, and it is why duplicate configs do not need
+   * to be filtered out before they get here. When both are pending, CONFIG_LOADED goes
+   * first, because the MANAGER_STATE_CHANGE handler reads the config when the manager is online.
+   *
+   * It waits on no other notification: there is only one slot (CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES=1).
    */
-  static void _task_post_config_loaded(void *arg);
+  static void _task_post_events(void *arg);
+
+  /**
+   * @brief Post an event with a zero timeout until the default loop accepts it, backing off in between.
+   */
+  static void _post_until_accepted(int32_t event_id, const char *name);
 
   /**
    * @brief Ask for CONFIG_LOADED to be raised. Never blocks, so it is safe to call from
@@ -154,13 +169,21 @@ private:
    */
   static void _notify_config_loaded();
 
+  /**
+   * @brief Ask for MANAGER_STATE_CHANGE to be raised. Never blocks, so it is safe to call
+   * from an MQTT event handler or the MQTT client task. Callers must have stored the new
+   * state in _manager_online first.
+   */
+  static void _notify_manager_state_change();
+
   // Vars:
   // Task handle for the task responsible for sending all register requests to the manager. This is used to stop the task once a register_accept has been received.
   static inline TaskHandle_t _task_send_register_request_handle = NULL;
 
-  // Task handle for the task that raises CONFIG_LOADED. NULL if it could not be created,
-  // in which case _notify_config_loaded() falls back to posting inline.
-  static inline TaskHandle_t _task_post_config_loaded_handle = NULL;
+  // Task handle for _task_post_events. NULL if it could not be created, in which case
+  // _notify_config_loaded() falls back to posting inline and _notify_manager_state_change()
+  // drops the event.
+  static inline TaskHandle_t _task_post_events_handle = NULL;
 
   // Guards _task_send_register_request_handle and the interaction between the
   // task's self-teardown and _start_register_request_task's spawn check.

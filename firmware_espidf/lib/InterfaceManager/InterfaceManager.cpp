@@ -681,6 +681,7 @@ void InterfaceManager::_nspm_configmanager_event_handler(void *arg, esp_event_ba
         ESP_LOGE("InterfaceManager", "Failed to get NSPanel Config when unshowing screensaver page!");
       }
     } else {
+      ESP_LOGD("InterfaceManager", "Manager is offline. Showing \"Lost connection to manager.\"");
       LoadingPage::show();
       LoadingPage::set_loading_text("Lost connection to manager.");
       LoadingPage::set_secondary_text("");
