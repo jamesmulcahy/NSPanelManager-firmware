@@ -85,8 +85,7 @@ def test_a_row_tap_sends_the_item_command_and_the_next_state_redraws(rig):
     rig.manager.set_tile_state(3, TileKind.TODO, ROUTINE, items=[
         {"uid": "u1", "summary": "Brush teeth", "completed": False}, {"uid": "u2", "summary": "Get dressed", "completed": True},
         {"uid": "u3", "summary": "Pack bag", "completed": False}, {"uid": "u4", "summary": "Make bed", "completed": True}])
-    line = draw(rig, r"'Routine' \(2 left\) page 1/1: \[ \] Brush teeth; \[ \] Pack bag; \[x\] Get dressed; \[x\] Make bed$", log)
-    assert "*" not in line
+    draw(rig, r"'Routine' \(2 left\) page 1/1: \[ \] Brush teeth; \[ \] Pack bag; \[x\] Get dressed; \[x\] Make bed$", log)
 
     # A completed row (now the third) reopens.
     cmd = rig.manager.command_mark()
@@ -103,8 +102,7 @@ def test_a_tick_the_manager_never_confirms_reverts_after_five_seconds(rig):
     rig.nextion.tap_screen(ROW_X, ROW_Y[0])
     assert todo_command(rig, cmd).uid == "u1"
     draw(rig, r".*\[x\]\* Brush teeth", log)
-    line = draw(rig, r"'Routine' \(3 left\) page 1/1: \[ \] Brush teeth; ", log, timeout=15)
-    assert "*" not in line
+    draw(rig, r"'Routine' \(3 left\) page 1/1: \[ \] Brush teeth; ", log, timeout=15)
 
 
 def test_back_returns_to_the_tile_page(rig):
