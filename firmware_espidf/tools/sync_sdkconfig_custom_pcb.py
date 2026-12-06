@@ -36,7 +36,9 @@ KEEP_P4 = re.compile(r'^(SOC_|IDF_|BOOTLOADER_CPU_CLK|BOOTLOADER_OFFSET|BROWNOUT
                      r'ESP_SLEEP_|PM_|SD_ENABLE_SDIO|SPI_FLASH_SUPPORT_|ULP_|SPIRAM|PARTITION_|'
                      # TCP buffers (and their pre-rename names): the P4 serves 480 KB recordings to Home Assistant over
                      # Wi-Fi via the C6 and has the RAM; the Sonoff's 4 x MSS windows stay as they are.
-                     r'(LWIP_)?TCP_(SND_BUF_DEFAULT|WND_DEFAULT|RECVMBOX_SIZE)$)')
+                     r'(LWIP_)?TCP_(SND_BUF_DEFAULT|WND_DEFAULT|RECVMBOX_SIZE)$|'
+                     # Sockets: the web server allows 5 clients here (4 on the Sonoff) for /screencast, plus 3 of its own.
+                     r'LWIP_MAX_SOCKETS$)')
 want = {}
 for k in sorted(set(sonoff) & set(p4)):
     if KEEP_P4.match(k):

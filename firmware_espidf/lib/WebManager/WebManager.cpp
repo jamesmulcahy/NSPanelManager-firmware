@@ -16,6 +16,7 @@
 #include <WebManager.hpp>
 #if defined(BOARD_CUSTOM)
 #include <VoiceCapture.hpp>
+#include <ScreenRecorder.hpp>
 #include <VoiceRecorder.hpp>
 #endif
 #include <WiFiManager.hpp>
@@ -97,7 +98,7 @@ void WebManager::start() {
   if (WebManager::_server == NULL) {
     WebManager::_config = HTTPD_DEFAULT_CONFIG();
     WebManager::_config.server_port = WebManager::HTTP_PORT;
-    WebManager::_config.max_uri_handlers = 18; // 12 registered (/screenshot and /metrics included; 13 on custom_pcb, +2 for /rec/*, +2 with NSPM_HEAP_DIAG = 17), with room to spare
+    WebManager::_config.max_uri_handlers = 19; // 12 registered (/screenshot and /metrics included; 13 on custom_pcb, +2 for /rec/*, +1 for /screencast, +2 with NSPM_HEAP_DIAG = 18), with room to spare
 #if defined(BOARD_CUSTOM)
     // /rec/<token>.wav is a wildcard pattern; the exact URIs match as before.
     WebManager::_config.uri_match_fn = httpd_uri_match_wildcard;
@@ -124,7 +125,14 @@ void WebManager::start() {
     WebManager::_config.send_wait_timeout = 3;
     WebManager::_config.recv_wait_timeout = 3;
 #endif
+#if defined(BOARD_CUSTOM)
+    // 5, not 4: a screencast holds one for as long as it runs, and /metrics and /screenshot must still get one.
+    // 5 + the server's 3 internal = 8 of CONFIG_LWIP_MAX_SOCKETS (12 on this board), leaving MQTT and the
+    // HTTP clients (album art, updates) their own.
+    WebManager::_config.max_open_sockets = 5;
+#else
     WebManager::_config.max_open_sockets = 4;
+#endif
     WebManager::_config.lru_purge_enable = true;
     WebManager::_config.keep_alive_enable = true;
     WebManager::_config.keep_alive_idle = 15;
@@ -150,6 +158,10 @@ void WebManager::start() {
       httpd_register_uri_handler(WebManager::_server, &WebManager::_uri_rec_test_wav); // Listening tests: microphone audio, raw or processed
 #endif
       // The voice recorder's recordings, after /rec/test.wav when it is built in (the first match wins).
+      // The screen as multipart MJPEG. The handler hands the request to the recorder's own task, so this one
+      // stays free for /metrics and the rest while a client streams.
+      static httpd_uri_t uri_screencast = {.uri = "/screencast", .method = HTTP_GET, .handler = ScreenRecorder::handle_request, .user_ctx = NULL};
+      httpd_register_uri_handler(WebManager::_server, &uri_screencast);
       static httpd_uri_t uri_rec_get = {.uri = "/rec/*", .method = HTTP_GET, .handler = VoiceRecorder::serve, .user_ctx = NULL};
       static httpd_uri_t uri_rec_head = {.uri = "/rec/*", .method = HTTP_HEAD, .handler = VoiceRecorder::serve, .user_ctx = NULL};
       httpd_register_uri_handler(WebManager::_server, &uri_rec_get);
@@ -159,7 +171,7 @@ void WebManager::start() {
       // (/connecttest.txt, /ncsi.txt) and others all land here, so they need no handler slots of their own.
       httpd_register_err_handler(WebManager::_server, HTTPD_404_NOT_FOUND, &WebManager::_handle_not_found);
 #ifdef NSPM_HEAP_DIAG
-      HeapDiag::register_uris(WebManager::_server); // 2 more, 14 in all (15 on custom_pcb)
+      HeapDiag::register_uris(WebManager::_server); // 2 more, 14 in all (16 on custom_pcb)
 #endif
     } else {
       ESP_LOGE("Web", "Failed to start web server!");
