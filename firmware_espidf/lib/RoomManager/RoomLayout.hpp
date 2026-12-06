@@ -16,6 +16,7 @@ enum class RoomTileKind : uint8_t {
   COVER = 5,
   THERMOSTAT = 6,
   SCENE = 7,
+  TODO = 8,
 };
 
 struct RoomTile {
