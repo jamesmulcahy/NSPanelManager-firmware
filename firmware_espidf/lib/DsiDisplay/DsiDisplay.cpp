@@ -4,6 +4,7 @@
 
 #include <BoardI2c.hpp>
 #include <ConfigManager.hpp>
+#include <ScreenRecorder.hpp>
 #include <cstring>
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
@@ -18,6 +19,7 @@
 #include <esp_lcd_touch_gt911.h>
 #include <esp_ldo_regulator.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 
 static const char *TAG = "DsiDisplay";
 
@@ -147,6 +149,8 @@ void DsiDisplay::_apply_brightness() {
   ledc_update_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CHANNEL);
 }
 
+const void *DsiDisplay::front_buffer() { return DsiDisplay::_shown ? DsiDisplay::_fbs[DsiDisplay::_front.load()] : nullptr; }
+
 void *DsiDisplay::frame_buffer(int index) { return index == 0 || index == 1 ? DsiDisplay::_fbs[index] : nullptr; }
 
 esp_err_t DsiDisplay::show(const void *frame) {
@@ -169,9 +173,16 @@ esp_err_t DsiDisplay::show(const void *frame) {
   if (xSemaphoreTake(DsiDisplay::_frame_sem, FRAME_WAIT) != pdTRUE) {
     ESP_LOGW(TAG, "The panel did not finish a frame in %lu ms.", (unsigned long)pdTICKS_TO_MS(FRAME_WAIT));
   }
-  DsiDisplay::_front = back;
+  const int old_front = DsiDisplay::_front.exchange(back);
   if (!DsiDisplay::_shown.exchange(true)) {
     DsiDisplay::_apply_brightness(); // The first frame: light it.
+  }
+  // The screen recorder encodes the buffer now on screen in place, so the buffer just replaced must not be
+  // written (by the caller, on return) before it is done with it. One atomic load when nothing is recording;
+  // otherwise it waits at most ScreenRecorder::SWAP_WAIT_MS, then gives the frame up.
+  ScreenRecorder::on_frame_shown(DsiDisplay::_fbs[back], esp_timer_get_time());
+  if (old_front != back) {
+    ScreenRecorder::release(DsiDisplay::_fbs[old_front]);
   }
   return ESP_OK;
 }
@@ -246,6 +257,7 @@ void DsiDisplay::_touch_task(void *param) {
     }
     down = pressed;
     // A release comes at the last point the finger was.
+    ScreenRecorder::on_touch(pressed, last_x, last_y); // Only does anything while a screencast has touches on
     if (DsiDisplay::on_touch != nullptr) {
       DsiDisplay::on_touch(pressed, last_x, last_y);
     }

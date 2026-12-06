@@ -114,8 +114,64 @@ width, their bottoms on the screen's. `test/host/lvgl_sim/build.sh` draws every 
 |---|---|
 | Panel | `DsiPanel.c`: Waveshare's ID probe and the two controllers' timings (and the JD9365's init table) from their board definition, `waveshare/waveshare_boards` 0.3.7. The boot log says which: `DsiDisplay: Panel controller: ST7703.` |
 | Brightness | The manager's screen and screensaver brightness, 0-100 %, as PWM duty; 0 turns the backlight off. Dark until the first frame is shown |
-| Screenshots | `GET /screenshot` works as on the NSPanel, at 720x720 |
+| Screenshots | `GET /screenshot` works as on the NSPanel, at 720x720; `GET /screencast` records video (below) |
 | GUI update | Refused: there is no TFT to update |
+
+## Screen recording
+
+`GET /screencast` streams what the panel shows as a multipart MJPEG, so a session can be turned into a
+video (the `record_panel` tool of nspm-mcp does that). It is on `custom_pcb` only, with no authentication,
+like `/screenshot`. The code is `lib/ScreenRecorder`; issue #132.
+
+| Query | Values (default) | |
+|---|---|---|
+| `fps` | 1-30 (15) | The most frames per second encoded. A still screen sends nothing; the client holds the last frame |
+| `q` | 1-100 (85) | JPEG quality. The chroma is always 4:4:4, which keeps text edges sharp |
+| `touches` | `0`, `1` (1) | `1` adds the touches as `application/json` parts |
+
+One client at a time: a second request gets `409`. The stream ends when the client disconnects, and recording
+stops with it. The first request allocates the JPEG engine and three 256 KB output slots in PSRAM, which stay
+allocated.
+
+```
+P=<panel ip>
+ffplay "http://$P/screencast?touches=0"                                       # watch it live
+ffmpeg -f mpjpeg -i "http://$P/screencast?touches=0&fps=15" -t 30 -c:v libx264 -pix_fmt yuv420p out.mp4
+curl -N "http://$P/screencast?fps=5" | head -c 300000 > raw.mjpeg                # the parts and their headers
+```
+
+Each part is `--nspmframe`, its headers and a body. A JPEG part has `Content-Type: image/jpeg`, `Content-Length`
+and three more headers: `X-Timestamp-Us` (`esp_timer` microseconds when the frame went on screen, the same
+clock as the touches), `X-Seq` (the frame's number among those shown since the start, so gaps are the
+frames that were skipped) and `X-Dropped` (frames lost since the start: torn, failed, or overtaken by a newer
+one while the client lagged). A touch part has `Content-Type: application/json` and a body such as
+`{"t_us":123456,"down":true,"x":360,"y":90}`; a move is another `down:true`, and the release is `down:false` at the
+last point. The first part is the frame on screen when the request arrived.
+
+How it works. `DsiDisplay::show()` hands a finished frame buffer to the DPI scan-out, and nothing writes that
+buffer until the *next* `show()` returns. The hardware JPEG engine (`esp_driver_jpeg`, DMA2D) therefore reads it in
+place, with no copy; `show()` waits for it to let go of the old buffer before returning, at most 30 ms. If that runs
+out the frame is marked torn and dropped, so the screen never waits longer. Encoding runs on the `screenrec` task
+(priority 2, core 0), sending on `screencast` (priority 2, core 0), and the web server's own task is free
+meanwhile (`httpd_req_async_handler_begin`). A client that falls behind loses the older frames. The touch task
+queues the touches in a lock-free ring (64 entries) that the sender drains.
+
+While a client streams, the log has a line every 5 s: frames encoded, skipped (the fps cap, or a newer frame came
+first), torn, dropped and failed, the encode time (p50 and max), the longest `show()` wait, KB/s and send stalls.
+`/metrics` has `nspanel_screencast_frames_total{result}`, `nspanel_screencast_encode_duration_seconds`,
+`nspanel_screencast_swap_wait_seconds`, `nspanel_screencast_bytes_total`, `nspanel_screencast_send_stalls_total` and
+`nspanel_screencast_active`. The web server allows 5 clients on this board (4 on the Sonoff) and lwIP 12 sockets
+(10), so a stream leaves room for `/metrics` and `/screenshot`.
+
+Not measured yet (hardware check, phase R2 of `PANEL_RECORDING_PLAN.md`):
+
+- **Colour order.** The engine reads RGB565 as LVGL writes it (little-endian). If red and blue come out swapped,
+  `pixel_reverse` in `ScreenRecorder.cpp` is the switch.
+- **Encode time.** Estimated at 6-8 ms for 720x720 from Espressif's benchmark, and the fps actually reached at q85.
+- **DPI underrun.** The JPEG engine reads 1 MB per frame from the same PSRAM the panel scans out of. An underrun is
+  reported only by `ESP_DRAM_LOGE` in the DPI interrupt, which goes to the UART and not to the MQTT log, so seeing
+  it needs a serial monitor and a look at the screen while recording (page swipes, the now-playing art).
+- **Torn frames.** `swap wait max` and the `torn` count in the log show whether 30 ms is enough.
 
 ## What differs from the Sonoff build
 

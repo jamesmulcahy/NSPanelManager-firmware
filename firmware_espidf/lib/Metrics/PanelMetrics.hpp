@@ -176,6 +176,25 @@ extern Counter voice_http_requests[VOICE_HTTP_COUNT];
 extern Counter voice_http_bytes;     // nspanel_voice_http_bytes_total
 extern Counter voice_http_aborted;   // nspanel_voice_http_aborted_total: downloads that did not finish (client gone, stalled, too slow)
 extern Counter voice_sink_overruns;  // nspanel_voice_sink_overruns_total
+
+// The screen recorder (lib/ScreenRecorder, docs/CUSTOM_PCB.md "Screen recording"), GET /screencast.
+// nspanel_screencast_frames_total{result}: encoded (the JPEG engine produced one), sent (to the client),
+// skipped (shown but not encoded: the frame-rate cap, or a newer frame came first), torn (the display
+// moved on before the encoder had read the whole frame, so it was dropped), dropped (encoded, then lost to
+// a lagging client) and failed (the encoder returned an error or overflowed its output slot).
+enum ScreencastResult { SCREENCAST_ENCODED,
+                        SCREENCAST_SENT,
+                        SCREENCAST_SKIPPED,
+                        SCREENCAST_TORN,
+                        SCREENCAST_DROPPED,
+                        SCREENCAST_FAILED,
+                        SCREENCAST_RESULT_COUNT };
+extern Counter screencast_frames[SCREENCAST_RESULT_COUNT];
+extern FastHistogram screencast_encode_duration; // nspanel_screencast_encode_duration_seconds: one hardware JPEG encode
+extern FastHistogram screencast_swap_wait;       // nspanel_screencast_swap_wait_seconds: how long show() waited for the encoder to let go of a buffer (bounded at 30 ms)
+extern Counter screencast_bytes;                 // nspanel_screencast_bytes_total: JPEG bytes sent
+extern Counter screencast_send_stalls;           // nspanel_screencast_send_stalls_total: sends that took over 200 ms
+extern Gauge screencast_active;                  // nspanel_screencast_active: 1 while a client is streaming
 #endif
 
 /**

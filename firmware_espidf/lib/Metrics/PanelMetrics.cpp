@@ -52,6 +52,12 @@ Counter voice_http_requests[VOICE_HTTP_COUNT];
 Counter voice_http_bytes;
 Counter voice_http_aborted;
 Counter voice_sink_overruns;
+Counter screencast_frames[SCREENCAST_RESULT_COUNT];
+FastHistogram screencast_encode_duration;
+FastHistogram screencast_swap_wait;
+Counter screencast_bytes;
+Counter screencast_send_stalls;
+Gauge screencast_active;
 #endif
 
 namespace {
@@ -421,6 +427,17 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_voice_http_bytes_total", voice_http_bytes),
     metric("nspanel_voice_http_aborted_total", voice_http_aborted),
     metric("nspanel_voice_sink_overruns_total", voice_sink_overruns),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_ENCODED], {"result", "encoded"}),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_SENT], {"result", "sent"}),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_SKIPPED], {"result", "skipped"}),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_TORN], {"result", "torn"}),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_DROPPED], {"result", "dropped"}),
+    metric("nspanel_screencast_frames_total", screencast_frames[SCREENCAST_FAILED], {"result", "failed"}),
+    metric("nspanel_screencast_encode_duration_seconds", screencast_encode_duration),
+    metric("nspanel_screencast_swap_wait_seconds", screencast_swap_wait),
+    metric("nspanel_screencast_bytes_total", screencast_bytes),
+    metric("nspanel_screencast_send_stalls_total", screencast_send_stalls),
+    metric("nspanel_screencast_active", screencast_active),
 #endif
 };
 static_assert(metrics_names_grouped(registry), "List every series of a metric next to each other in the registry");

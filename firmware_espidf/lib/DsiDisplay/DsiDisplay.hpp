@@ -45,6 +45,12 @@ public:
    */
   static esp_err_t show(const void *frame);
 
+  /**
+   * The frame buffer the panel is showing, which nothing writes until the next show() returns: what the screen
+   * recorder encodes. nullptr before the first frame is shown.
+   */
+  static const void *front_buffer();
+
   // Any task: backlight 0-100 %. 0 turns it off. Held until the first frame is shown.
   static void set_brightness(uint8_t percent);
 
@@ -63,7 +69,7 @@ private:
   static inline void *_fbs[2] = {nullptr, nullptr};
   static inline size_t _fb_size = 0;
   // The frame buffer the panel shows.
-  static inline int _front = 0;
+  static inline std::atomic<int> _front = 0;
   // Given at the end of every frame the panel sends (the frame buffer it came from may be written).
   static inline SemaphoreHandle_t _frame_sem = NULL;
 
