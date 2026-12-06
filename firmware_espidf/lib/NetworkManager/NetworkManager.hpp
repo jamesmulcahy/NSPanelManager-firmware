@@ -52,6 +52,15 @@ public:
    */
   static void set_interface_change_listener(void (*listener)(Interface from, Interface to));
 
+  /**
+   * How many times @param interface has lost its link or its IP since boot (a Wi-Fi station disconnect, an Ethernet
+   * link down or stop, a lost-IP event). MqttManager reads it at connect and at disconnect to tell whether the
+   * network went away under the connection. Any task.
+   */
+  static uint32_t losses(Interface interface);
+  // The wifi_err_reason_t of the last Wi-Fi station disconnect, 0 before the first. Any task.
+  static uint8_t last_wifi_disconnect_reason();
+
 private:
   static void _event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
   // Recompute the active interface after an event, log and notify if it changed.
@@ -67,4 +76,7 @@ private:
   static esp_netif_ip_info_t _load_ip(const esp_netif_ip_info_t &slot);
   static inline std::atomic<Interface> _active{Interface::NONE};
   static inline void (*_listener)(Interface from, Interface to) = nullptr;
+  static inline std::atomic<uint32_t> _wifi_losses{0};
+  static inline std::atomic<uint32_t> _eth_losses{0};
+  static inline std::atomic<uint8_t> _last_wifi_reason{0};
 };
