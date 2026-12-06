@@ -365,14 +365,18 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
 
   // Assign what differs, under the config lock (the manager renames the panel from the MQTT task). Saved only if
   // something changed, and then even if config.json could not be read at boot: this is the user's own save.
+  // Every field but the log level is read only at boot, so changing any of them reboots the panel.
   bool changed = false;
+  bool needs_restart = false;
+  bool log_level_changed = false;
   esp_err_t saved = ConfigManager::change(
       CONFIG_SAVE_BY_WEB_UI,
       [&]() {
-        auto set = [&changed](auto &field, const auto &value) {
+        auto set = [&changed, &needs_restart](auto &field, const auto &value) {
           if (!(field == value)) {
             field = value;
             changed = true;
+            needs_restart = true;
           }
         };
         auto set_if = [&set](auto &field, const auto &value) {
@@ -380,11 +384,15 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
             set(field, *value);
           }
         };
+        if (log_level.has_value() && ConfigManager::log_level != *log_level) {
+          ConfigManager::log_level = *log_level;
+          changed = true;
+          log_level_changed = true;
+        }
         set(ConfigManager::wifi_hostname, wifi_hostname);
         set(ConfigManager::wifi_ssid, wifi_ssid);
         set(ConfigManager::mqtt_server, mqtt_server);
         set(ConfigManager::mqtt_port, static_cast<uint16_t>(mqtt_port));
-        set_if(ConfigManager::log_level, log_level);
         set_if(ConfigManager::serial_log, serial_log);
         set_if(ConfigManager::wifi_psk, wifi_psk);
         set_if(ConfigManager::mqtt_username, mqtt_username);
@@ -413,7 +421,16 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
     ESP_LOGI("WebManager", "Config from the web UI is unchanged. Not saving or rebooting.");
     return ESP_OK;
   }
-  PanelRestart::restart();
+  if (needs_restart) {
+    PanelRestart::restart();
+    return ESP_OK;
+  }
+  if (log_level_changed) {
+    // One level for every tag (CONFIG_LOG_TAG_LEVEL_IMPL_NONE), as ConfigManager::load_config() sets it at boot.
+    // Logged before the change, so the line shows if the old level was WARN or more.
+    ESP_LOGW("WebManager", "Log level from the web UI: %d. Applied without a reboot.", static_cast<int>(*log_level));
+    esp_log_level_set("*", *log_level);
+  }
   return ESP_OK;
 }
 
