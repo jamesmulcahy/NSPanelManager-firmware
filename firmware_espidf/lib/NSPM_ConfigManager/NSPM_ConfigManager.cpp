@@ -361,6 +361,14 @@ bool NSPM_ConfigManager::get_manager_online() {
 }
 
 void NSPM_ConfigManager::_task_send_register_request(void *arg) {
+  // The work is in its own function so that its locals are destroyed before vTaskDelete(NULL), which does
+  // not return: with them in this frame, the JSON and its string (about 2.7 KB of internal RAM) were lost on
+  // every MQTT connect, since each one starts this task again.
+  NSPM_ConfigManager::_send_register_requests_until_accepted();
+  vTaskDelete(NULL); // Delete own task.
+}
+
+void NSPM_ConfigManager::_send_register_requests_until_accepted() {
   // Get MAC address string
   const char *mac_str = NetworkManager::mac_string(); // Format: AA:BB:CC:DD:EE:FF
 
@@ -426,8 +434,6 @@ void NSPM_ConfigManager::_task_send_register_request(void *arg) {
     }
     xSemaphoreGive(NSPM_ConfigManager::_register_request_task_mutex);
   }
-
-  vTaskDelete(NULL); // Delete own task.
 }
 
 void NSPM_ConfigManager::_start_register_request_task() {
