@@ -1,5 +1,6 @@
 #if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
 #include "EthernetManager.hpp"
+#include <ConfigSaveCaller.hpp> // Names lib/ConfigManager for the library finder: PanelMetrics.hpp needs it.
 #include <PanelMetrics.hpp>
 
 #include <esp_eth_phy.h>
