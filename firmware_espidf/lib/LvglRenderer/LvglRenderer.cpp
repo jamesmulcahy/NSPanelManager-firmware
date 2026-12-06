@@ -112,11 +112,17 @@ esp_err_t LvglRenderer::start() {
       Job *job = static_cast<Job *>(param);
       job->work(job->arg);
       ESP_LOGI(TAG, "Drew the HD background in %lld ms.", (long long)((esp_timer_get_time() - job->start) / 1000));
-      if (!LvglRenderer::post([job]() {
-            job->done(job->arg);
-            delete job;
-          })) {
-        ESP_LOGW(TAG, "GUI queue full: the HD background is dropped.");
+      // Only done() frees the job and its art (LVGL's heap, so on the GUI task), and the art is
+      // megabytes of PSRAM: dropping it when the GUI queue is full would leak all of it. Wait for room.
+      for (bool warned = false; !LvglRenderer::post([job]() {
+             job->done(job->arg);
+             delete job;
+           });
+           warned = true) {
+        if (!warned) {
+          ESP_LOGW(TAG, "GUI queue full: the HD background waits for room.");
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
       }
       vTaskDelete(NULL);
     };
