@@ -204,6 +204,53 @@ def test_unchanged_save_neither_saves_nor_reboots(booted):
     assert_no_reboot(rig, boots, mark)
 
 
+def test_log_level_change_is_applied_without_a_reboot(booted):
+    """A save that changes only the log level writes config.json and applies the level at once. The
+    "unchanged" line of a later save is INFO: it is filtered at WARN and shows again at DEBUG."""
+    rig = booted
+    _, current = rig.http_get("/config_data")
+    assert current["log_level"] == 4, current  # rig.py boots the panel at DEBUG
+    form = {
+        "wifi_hostname": current["wifi_hostname"],
+        "serial_log": str(current["serial_log"]),
+        "wifi_ssid": current["wifi_ssid"],
+        "wifi_psk": "",
+        "mqtt_server": current["mqtt_server"],
+        "mqtt_port": str(current["mqtt_port"]),
+        "mqtt_username": current["mqtt_username"],
+        "mqtt_psk": "",
+    }
+
+    def post(level: int) -> int:
+        status, _ = post_save_config(rig, urllib.parse.urlencode(dict(form, log_level=str(level))).encode())
+        return status
+
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    assert post(2) == 302  # ESP_LOG_WARN
+    rig.panel.wait_for_log(r"WebManager: Log level from the web UI: 2\. Applied without a reboot", since=mark, timeout=30)
+    rig.panel.wait_for_log(SAVED, since=mark, timeout=30)
+    _, after = rig.http_get("/config_data")
+    assert after["log_level"] == 2, after
+
+    mark = rig.panel.mark()
+    assert post(2) == 302
+    time.sleep(5)
+    assert not rig.panel.log_lines(r"WebManager: Config from the web UI is unchanged", since=mark), \
+        "an INFO line was logged at WARN"
+
+    # Its "Saved" line is INFO, written while the level is still WARN.
+    mark = rig.panel.mark()
+    assert post(4) == 302
+    rig.panel.wait_for_log(r"WebManager: Log level from the web UI: 4\. Applied without a reboot", since=mark, timeout=30)
+    _, after = rig.http_get("/config_data")
+    assert after["log_level"] == 4, after
+    mark = rig.panel.mark()
+    assert post(4) == 302
+    rig.panel.wait_for_log(r"WebManager: Config from the web UI is unchanged", since=mark, timeout=30)
+    assert rig.panel.boots == boots, "the panel rebooted"
+    rig.panel.check_alive()
+
+
 def test_identical_config_deliveries_write_config_json_once(booted):
     """Thermostat mode stores the mode and temperatures on every config delivery. The first one
     that changes them is written; deliveries of the same config again are not."""
