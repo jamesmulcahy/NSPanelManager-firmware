@@ -625,6 +625,17 @@ esp_err_t UpdateManager::_http_event_handler(esp_http_client_event_t *event) {
   return ESP_OK;
 }
 
+bool UpdateManager::_start_update_task(TaskFunction_t task, const char *name) {
+  constexpr uint32_t stack_size = 8192;
+  if (xTaskCreatePinnedToCore(task, name, stack_size, NULL, 2, &UpdateManager::_current_update_task, 1) != pdPASS) [[unlikely]] {
+    UpdateManager::_current_update_task = NULL;
+    ESP_LOGE("UpdateManager", "Failed to create the %s task (%lu-byte stack): %u bytes of internal RAM free, largest free block %u bytes.", name,
+             (unsigned long)stack_size, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    return false;
+  }
+  return true;
+}
+
 void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *context) {
   // TODO: Move all "command topic listening" to a separate "CommandManager" or something like that.
   if (message.payload.empty()) {
@@ -650,21 +661,28 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
         ESP_LOGE("UpdateManager", "Failed to create the reboot task. Restarting without the status report.");
         PanelRestart::restart();
       }
-    } else if ((command_string.compare("firmware_update") == 0 || command_string.compare("firmware_update_force") == 0) && UpdateManager::_current_update_task == NULL) {
+    } else if (command_string.compare("firmware_update") == 0 || command_string.compare("firmware_update_force") == 0) {
       // Subscribed before registering, so this can come before a register_accept says where the manager is.
-      if (NSPM_ConfigManager::get_manager_address().empty()) {
+      if (UpdateManager::_current_update_task != NULL) {
+        ESP_LOGW("UpdateManager", "Ignoring %s: an update is already in progress.", command_string.c_str());
+      } else if (NSPM_ConfigManager::get_manager_address().empty()) {
         ESP_LOGE("UpdateManager", "Cannot start firmware update: manager address not yet known.");
       } else {
         UpdateManager::_force_update = command_string.compare("firmware_update_force") == 0;
-        xTaskCreatePinnedToCore(UpdateManager::update_firmware, "update_firmware", 8192, NULL, 2, &UpdateManager::_current_update_task, 1);
+        if (!UpdateManager::_start_update_task(UpdateManager::update_firmware, "update_firmware")) {
+          // The next firmware_update must not inherit a force it did not ask for.
+          UpdateManager::_force_update = false;
+        }
       }
-    } else if (command_string.compare("tft_update") == 0 && UpdateManager::_current_update_task == NULL) {
-      if (!Nextion::present()) {
+    } else if (command_string.compare("tft_update") == 0) {
+      if (UpdateManager::_current_update_task != NULL) {
+        ESP_LOGW("UpdateManager", "Ignoring tft_update: an update is already in progress.");
+      } else if (!Nextion::present()) {
         ESP_LOGW("UpdateManager", "Ignoring TFT update: this board has no Nextion display.");
       } else if (NSPM_ConfigManager::get_manager_address().empty()) {
         ESP_LOGE("UpdateManager", "Cannot start TFT update: manager address not yet known.");
       } else {
-        xTaskCreatePinnedToCore(UpdateManager::update_gui, "update_gui", 8192, NULL, 2, &UpdateManager::_current_update_task, 1);
+        UpdateManager::_start_update_task(UpdateManager::update_gui, "update_gui");
       }
     } else if (command_string.compare("lvgl_tap") == 0) {
       // {"command": "lvgl_tap", "x": 160, "y": 20, "hold_ms": 100}: a tap at x,y (screen coordinates)
