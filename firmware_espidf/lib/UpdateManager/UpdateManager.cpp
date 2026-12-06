@@ -103,6 +103,18 @@ void UpdateManager::init() {
 void UpdateManager::update_gui(void *param) {
   // Keep the radio awake for the whole update, even if a reconnect brings the screensaver back.
   WiFiManager::set_update_in_progress(true);
+  // vTaskDelete(NULL) does not return, so anything still in scope when it is called is never
+  // destroyed. The update's locals live in _run_gui_update(), which has returned by then.
+  const char *gave_up = UpdateManager::_run_gui_update();
+  UpdateManager::_end_update_without_reboot();
+  if (gave_up != nullptr) {
+    // Only now: whoever reads this may ask for the update again at once.
+    ESP_LOGE("UpdateManager", "Giving up on GUI update: %s.", gave_up);
+  }
+  vTaskDelete(NULL);
+}
+
+const char *UpdateManager::_run_gui_update() {
   std::shared_ptr<NSPanelConfig> config;
   if (NSPM_ConfigManager::get_config(&config) == ESP_OK) {
     esp_event_handler_register(NEXTION_EVENT, ESP_EVENT_ANY_ID, UpdateManager::_nextion_event_handler, NULL);
@@ -141,12 +153,8 @@ void UpdateManager::update_gui(void *param) {
     if (probe_result != ESP_OK) {
       // Nothing has been sent to the display yet, so there is nothing to recover from: stay up and
       // let the manager ask again.
-      // Ready for another update before saying so.
       esp_event_handler_unregister(NEXTION_EVENT, ESP_EVENT_ANY_ID, UpdateManager::_nextion_event_handler);
-      UpdateManager::_current_update_task = NULL;
-      ESP_LOGE("UpdateManager", "Giving up on GUI update: could not get the TFT file's size and checksum from the manager.");
-      vTaskDelete(NULL);
-      return;
+      return "could not get the TFT file's size and checksum from the manager";
     }
     UpdateManager::_nextion_update_file_size = remote_tft_file_size;
     UpdateManager::_reset_nextion_update_position();
@@ -284,25 +292,34 @@ void UpdateManager::update_gui(void *param) {
     ESP_LOGI("UpdateManager", "GUI file successfully updated and new md5 checksum stored. Will reboot in 5 seconds.");
     vTaskDelay(pdMS_TO_TICKS(5000));
 
-    StatusUpdateManager::reboot();
-    vTaskDelete(NULL);
+    StatusUpdateManager::reboot(); // Does not return.
   } else {
     ESP_LOGE("UpdateManager", "Failed to get NSPanelConfig when trying to update GUI.");
   }
+  return nullptr;
+}
 
-  WiFiManager::set_update_in_progress(false); // The update ended without a reboot.
+void UpdateManager::_end_update_without_reboot() {
+  WiFiManager::set_update_in_progress(false);
   // Give the screen back. Timeout 0 and back off here: never wait on the default loop's queue.
   while (esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::UPDATE_ENDED_WITHOUT_REBOOT, NULL, 0, 0) != ESP_OK) {
     vTaskDelay(pdMS_TO_TICKS(500));
   }
+  // Last: the next update may start from here on.
   UpdateManager::_current_update_task = NULL;
-
-  vTaskDelete(NULL);
 }
 
 void UpdateManager::update_firmware(void *param) {
   // Keep the radio awake for the whole update, even if a reconnect brings the screensaver back.
   WiFiManager::set_update_in_progress(true);
+  // As in update_gui(): the update's locals live in _run_firmware_update(), which returns before
+  // the task deletes itself, so they are destroyed.
+  UpdateManager::_run_firmware_update();
+  UpdateManager::_end_update_without_reboot();
+  vTaskDelete(NULL);
+}
+
+void UpdateManager::_run_firmware_update() {
   std::string firmware_md5_string = "http://";
   firmware_md5_string.append(NSPM_ConfigManager::get_manager_address());
   firmware_md5_string.append(":");
@@ -340,14 +357,6 @@ void UpdateManager::update_firmware(void *param) {
   } else {
     ESP_LOGE("UpdateManager", "Failed to new firmware MD5 checksum.");
   }
-
-  WiFiManager::set_update_in_progress(false); // The update ended without a reboot.
-  // Give the screen back. Timeout 0 and back off here: never wait on the default loop's queue.
-  while (esp_event_post(UPDATEMANAGER_EVENT, updatemanager_event_t::UPDATE_ENDED_WITHOUT_REBOOT, NULL, 0, 0) != ESP_OK) {
-    vTaskDelay(pdMS_TO_TICKS(500));
-  }
-  UpdateManager::_current_update_task = NULL;
-  vTaskDelete(NULL);
 }
 
 void UpdateManager::mark_boot_successful() {

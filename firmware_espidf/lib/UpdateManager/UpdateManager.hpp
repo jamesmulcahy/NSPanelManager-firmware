@@ -73,6 +73,25 @@ private:
   static bool _start_update_task(TaskFunction_t task, const char *name);
 
   /**
+   * The body of update_gui(). It returns only when the update ends without a reboot, so that its
+   * locals (the config, the URLs, the md5) are destroyed before the task deletes itself.
+   * @return Why the update was given up, to be logged once the next update can start, or nullptr.
+   */
+  static const char *_run_gui_update();
+
+  /**
+   * The body of update_firmware(). It returns only when the update ends without a reboot (already
+   * up to date, or failed), so that its locals are destroyed before the task deletes itself.
+   */
+  static void _run_firmware_update();
+
+  /**
+   * End an update task's update that ended without a reboot: radio power save follows the page
+   * again, the screen is given back and the next update may start. The caller then deletes itself.
+   */
+  static void _end_update_without_reboot();
+
+  /**
    * @brief Handle events triggered from Nextion display.
    */
   static void _nextion_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
@@ -135,7 +154,8 @@ private:
 
   /**
    * @brief Give up on a GUI update that has already put the display into upload mode: log why, keep the old GUI checksum, reboot.
-   * Does not return.
+   * Does not return, and it reboots rather than delete the task: the caller's locals are never
+   * destroyed, which is harmless only because the panel restarts.
    */
   static void _abandon_gui_update(const char *reason);
 
