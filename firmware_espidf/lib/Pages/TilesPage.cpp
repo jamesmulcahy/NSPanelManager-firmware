@@ -142,6 +142,11 @@ void TilesPage::_handle_roommanager_event(void *arg, esp_event_base_t event_base
   case roommanager_event_t::ROOM_TILE_UPDATED:
     if (event_data != NULL) {
       TilesPage::_tile_updated(*static_cast<int32_t *>(event_data));
+      std::shared_ptr<const RoomLayout> layout = RoomManager::get_layout();
+      const int32_t index = *static_cast<int32_t *>(event_data);
+      if (layout != nullptr && index >= 0 && index < (int32_t)layout->tiles.size() && layout->tiles[index].kind == RoomTileKind::TODO) {
+        RoomPages::request_reconcile(); // A list with open items is overview content: the overview may appear or go
+      }
     }
     break;
   default:

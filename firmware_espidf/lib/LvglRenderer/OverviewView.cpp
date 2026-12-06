@@ -259,6 +259,32 @@ void OverviewView::_build_climate(lv_obj_t *parent) {
   lv_obj_set_style_pad_right(_climate_mode, Theme::SPACE_XS, 0);
 }
 
+// The to-do section: a card per list with open items, the whole card the tap target. The name and the first open
+// item on the left, "2 left" on the right (a chevron says it opens). Two lines of body text plus padding make a
+// card taller than a finger.
+void OverviewView::_build_todo(lv_obj_t *parent) {
+  _todo = Theme::group(parent, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_width(_todo, lv_pct(100));
+  lv_obj_set_style_pad_gap(_todo, Theme::px(6), 0);
+  for (int i = 0; i < OVERVIEW_MAX_TODO_ROWS; i++) {
+    lv_obj_t *card = section(_todo, true);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(card, Theme::pressed(), LV_STATE_PRESSED);
+    on_click(card, Action::TODO_OPEN, i);
+    lv_obj_set_style_pad_ver(card, Theme::px(landscape_page ? 4 : 6), 0);
+    lv_obj_t *text = text_column(card);
+    _todo_name[i] = line(text, Theme::body_font(), Theme::text());
+    _todo_next[i] = line(text, Theme::body_font(), Theme::muted());
+    // The narrow left column of the landscape page has no room for the count and a chevron: the count leads the
+    // second line there.
+    _todo_count[i] = Theme::label(card, "", Theme::body_font(), Theme::on());
+    Ui::set_visible(_todo_count[i], !_landscape);
+    Ui::set_visible(Ui::icon(card, NSPM_ICON_CHEVRON_RIGHT, 24, Theme::muted()), !_landscape);
+    Ui::reach_screen_edges(card, Theme::px(24), Theme::SPACE_S);
+    _todo_row[i] = card;
+  }
+}
+
 // The scene chips: buttons that wrap onto rows; show() caps the rows, and what does not fit is cut off.
 void OverviewView::_build_chips(lv_obj_t *parent) {
   _chips = Theme::group(parent, LV_FLEX_FLOW_ROW_WRAP);
@@ -319,6 +345,7 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
     _build_media(_body);
     _build_covers(_body);
     _build_climate(_body);
+    _build_todo(_body);
     _build_chips(_body);
     return;
   }
@@ -338,6 +365,7 @@ void OverviewView::build(lv_obj_t *parent, bool landscape) {
   _build_media(_column[1]);
   _build_covers(_column[1]);
   _build_climate(_column[1]);
+  _build_todo(_column[0]); // Under the lights, which give way to it
   _build_chips(_body);
 }
 
@@ -401,6 +429,21 @@ void OverviewView::show(const OverviewState &state) {
   Ui::set_visible(_climate_mode, climate.mode_icon != NULL);
   Ui::set_text(_climate_mode, climate.mode_icon != NULL ? climate.mode_icon : "");
 
+  // To-do lists with open items, above the chips.
+  const int todos = (int)state.todos.size() < OVERVIEW_MAX_TODO_ROWS ? (int)state.todos.size() : OVERVIEW_MAX_TODO_ROWS;
+  Ui::set_visible(_todo, todos > 0);
+  for (int i = 0; i < OVERVIEW_MAX_TODO_ROWS; i++) {
+    Ui::set_visible(_todo_row[i], i < todos);
+    if (i < todos) {
+      const OverviewTodoRow &todo = state.todos[i];
+      Ui::set_text(_todo_name[i], todo.name);
+      const std::string left = std::to_string(todo.open_count) + " left";
+      Ui::set_text(_todo_next[i], _landscape ? (todo.next.empty() ? left : left + " \xC2\xB7 " + todo.next) : todo.next);
+      Ui::set_visible(_todo_next[i], _landscape || !todo.next.empty());
+      Ui::set_text(_todo_count[i], left);
+    }
+  }
+
   // Scene chips: all of them, in rows as wide as the page.
   const int chips = (int)state.scene_chips.size() < OVERVIEW_MAX_SCENE_CHIPS ? (int)state.scene_chips.size() : OVERVIEW_MAX_SCENE_CHIPS;
   Ui::set_visible(_chips, chips > 0);
@@ -414,10 +457,12 @@ void OverviewView::show(const OverviewState &state) {
   // The landscape columns go when they hold nothing, and the other takes the width.
   if (_column[0] != NULL) {
     const bool right = media.shown || state.covers.shown || climate.shown;
-    Ui::set_visible(_column[0], lights.shown);
+    const bool left = lights.shown || todos > 0;
+    Ui::set_visible(_column[0], left);
     Ui::set_visible(_column[1], right);
-    Ui::set_visible(_columns, lights.shown || right);
+    Ui::set_visible(_columns, left || right);
   }
+  _make_room_for_todo();
   _fit_chips(chips);
 }
 
@@ -434,23 +479,10 @@ static int32_t edge_top(lv_obj_t *obj) {
   return area.y1;
 }
 
-void OverviewView::_fit_chips(int chips) {
-  lv_obj_update_layout(_body);
-  const int32_t body_bottom = edge_bottom(_body) - lv_obj_get_style_pad_bottom(_body, LV_PART_MAIN);
-  for (int i = 0; i < chips; i++) {
-    // Hidden chips take no room, so a chip is checked at its place with the ones before it showing.
-    Ui::set_visible(_chip[i], true);
-  }
-  lv_obj_update_layout(_body);
-  const int32_t room = edge_bottom(_chips);
-  for (int i = 0; i < chips; i++) {
-    if (edge_bottom(_chip[i]) > room || edge_bottom(_chip[i]) > body_bottom) {
-      Ui::set_visible(_chip[i], false);
-    }
-  }
-  // The sections above the chips, against the body.
+// The lowest edge of the sections above the chips.
+int32_t OverviewView::_sections_bottom() {
   int32_t bottom = 0;
-  for (lv_obj_t *section : {_columns != NULL ? _columns : _lights, _media, _covers, _climate}) {
+  for (lv_obj_t *section : {_columns != NULL ? _columns : _lights, _media, _covers, _climate, _todo}) {
     if (section != NULL && !lv_obj_has_flag(section, LV_OBJ_FLAG_HIDDEN)) {
       bottom = LV_MAX(bottom, edge_bottom(section));
     }
@@ -465,6 +497,42 @@ void OverviewView::_fit_chips(int chips) {
       }
     }
   }
+  return bottom;
+}
+
+// To-do rows come first: a room that is out of height for them gives up the lights' colour temperature slider, then
+// the light groups' rows (the master toggle and level stay), before anything is clipped. Those are on the Lights detail
+// page too. Needs the sections' visibility set.
+void OverviewView::_make_room_for_todo() {
+  if (_todo == NULL || lv_obj_has_flag(_todo, LV_OBJ_FLAG_HIDDEN)) {
+    return;
+  }
+  lv_obj_update_layout(_body);
+  const int32_t body_bottom = edge_bottom(_body) - lv_obj_get_style_pad_bottom(_body, LV_PART_MAIN);
+  for (lv_obj_t *squeezable : {_ct_row, _groups}) {
+    if (_sections_bottom() <= body_bottom || lv_obj_has_flag(squeezable, LV_OBJ_FLAG_HIDDEN)) {
+      continue;
+    }
+    Ui::set_visible(squeezable, false);
+    lv_obj_update_layout(_body);
+  }
+}
+
+void OverviewView::_fit_chips(int chips) {
+  lv_obj_update_layout(_body);
+  const int32_t body_bottom = edge_bottom(_body) - lv_obj_get_style_pad_bottom(_body, LV_PART_MAIN);
+  for (int i = 0; i < chips; i++) {
+    // Hidden chips take no room, so a chip is checked at its place with the ones before it showing.
+    Ui::set_visible(_chip[i], true);
+  }
+  lv_obj_update_layout(_body);
+  const int32_t room = edge_bottom(_chips);
+  for (int i = 0; i < chips; i++) {
+    if (edge_bottom(_chip[i]) > room || edge_bottom(_chip[i]) > body_bottom) {
+      Ui::set_visible(_chip[i], false);
+    }
+  }
+  const int32_t bottom = _sections_bottom();
   if (bottom > body_bottom && on_overflow != nullptr) {
     on_overflow(bottom - edge_top(_body), body_bottom - edge_top(_body));
   }

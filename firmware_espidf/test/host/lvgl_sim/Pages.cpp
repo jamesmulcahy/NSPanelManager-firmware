@@ -740,6 +740,45 @@ static void overview_long_names() {
   overview.scene_chips = {"Late Evening Relax", "Wake Up Slowly"};
 }
 
+
+// To-do rows (KIDS_ROUTINE.md step 3). "todo_*" are small rooms (a bedroom, the kitchen's lists alone); "full_todo" is the
+// Kitchen with all of its sections plus two rows (open item 1).
+static OverviewTodoRow todo_row(const char *name, int open, const char *next) {
+  OverviewTodoRow r;
+  r.name = name;
+  r.open_count = open;
+  r.next = next;
+  return r;
+}
+static void overview_todo_one() {
+  overview = OverviewState();
+  overview.chrome = room_chrome("Oliver", 0, 2);
+  overview.lights.shown = true;
+  overview.lights.on = true;
+  overview.lights.brightness = 60;
+  overview.todos = {todo_row("Oliver's Routine", 4, "Brush teeth")};
+  overview.scene_chips = {"Night", "Morning", "Off"};
+}
+static void overview_todo_two() {
+  overview_todo_one();
+  overview.chrome = room_chrome("Kitchen", 0, 4);
+  overview.todos = {todo_row("Alex's Routine", 2, "Eat breakfast"), todo_row("Oliver's Routine", 3, "Take meds")};
+}
+static void overview_todo_mixed() { // Oliver's list is all done: no row for it
+  overview_todo_one();
+  overview.chrome = room_chrome("Kitchen", 0, 4);
+  overview.todos = {todo_row("Alex's Routine", 1, "Shoes & bag")};
+}
+static void overview_todo_long() {
+  overview_todo_one();
+  overview.chrome = room_chrome("Kitchen", 0, 4);
+  overview.todos = {todo_row("Oliver's Morning Routine Before School", 12, "Put your lunchbox, water bottle and library book in your school bag")};
+}
+static void overview_full_todo() {
+  overview_full();
+  overview.todos = {todo_row("Alex's Routine", 2, "Eat breakfast"), todo_row("Oliver's Routine", 3, "Take meds")};
+}
+
 static void build_overview(lv_obj_t *root, bool landscape, const char *name, void (*fixture)()) {
   fixture();
   OverviewView::on_overflow = note_overflow;
@@ -755,6 +794,11 @@ OVERVIEW_CASE("room-overview-no_lights", no_lights)
 OVERVIEW_CASE("room-overview-climate_only", climate_only)
 OVERVIEW_CASE("room-overview-long_names", long_names)
 OVERVIEW_CASE("room-overview-living", living)
+OVERVIEW_CASE("room-overview-todo_one", todo_one)
+OVERVIEW_CASE("room-overview-todo_two", todo_two)
+OVERVIEW_CASE("room-overview-todo_mixed", todo_mixed)
+OVERVIEW_CASE("room-overview-todo_long", todo_long)
+OVERVIEW_CASE("room-overview-full_todo", full_todo)
 
 static void build_room_overview_full_mic(lv_obj_t *root, bool landscape) {
   fixture_has_mic = true;
@@ -1014,6 +1058,11 @@ const std::vector<PageCase> &page_cases() {
       {"room-overview-full-mic", build_room_overview_full_mic, "mic held, level 60", update_mic_recording},
       {"room-overview-full-mic-sent", build_room_overview_full_mic, "released: Sent toast", update_mic_toast},
       {"room-overview-living", build_room_overview_living, nullptr, nullptr},
+      {"room-overview-todo_one", build_room_overview_todo_one, nullptr, nullptr},
+      {"room-overview-todo_two", build_room_overview_todo_two, nullptr, nullptr},
+      {"room-overview-todo_mixed", build_room_overview_todo_mixed, nullptr, nullptr},
+      {"room-overview-todo_long", build_room_overview_todo_long, nullptr, nullptr},
+      {"room-overview-full_todo", build_room_overview_full_todo, nullptr, nullptr},
       {"room-overview-full-picker", build_room_overview_full, "room list opens", open_overview_picker},
       {"room-overview-lights_only", build_room_overview_lights_only, nullptr, nullptr},
       {"room-overview-no_lights", build_room_overview_no_lights, nullptr, nullptr},

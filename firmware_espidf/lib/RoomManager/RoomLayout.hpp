@@ -62,6 +62,8 @@ struct RoomTileState {
   std::string thermostat_mode; // The option named "mode" (any case), else the first option; "" if none
   char thermostat_mode_icon = 0; // That option's current_icon glyph (the HMI icon font's); 0 if none
   float step_size = 0;         // The thermostat's setpoint step; 0 when the manager sent none
+  int todo_open = 0;           // To-do list: items still to do (0 when unavailable)
+  std::string todo_next;       // To-do list: the first open item's summary in HA's order, cut to 64 bytes on a UTF-8 boundary; "" if none
 
   bool operator==(const RoomTileState &) const = default;
 };
