@@ -13,6 +13,7 @@
 #include <RoomPages.hpp>
 #include <TilesPage.hpp>
 #include <TilesView.hpp>
+#include <TodoPage.hpp>
 #include <algorithm>
 #include <esp_log.h>
 #include <memory>
@@ -33,11 +34,12 @@ static TileState::Kind view_kind(RoomTileKind kind) {
   case RoomTileKind::COVER: return TileState::Kind::COVER;
   case RoomTileKind::THERMOSTAT: return TileState::Kind::CLIMATE;
   case RoomTileKind::SCENE: return TileState::Kind::SCENE;
+  case RoomTileKind::TODO: return TileState::Kind::TODO;
   default: return TileState::Kind::LIGHT;
   }
 }
 
-// The glyph by kind and state: LvglText::slot_icon()'s type numbers (1 light, 2 switch, 3 button, 4 thermostat, 5 scene, 6 media, 7 cover).
+// The glyph by kind and state: LvglText::slot_icon()'s type numbers (1 light, 2 switch, 3 button, 4 thermostat, 5 scene, 6 media, 7 cover, 8 to-do).
 static int icon_type(RoomTileKind kind) {
   switch (kind) {
   case RoomTileKind::SWITCH: return 2;
@@ -46,6 +48,7 @@ static int icon_type(RoomTileKind kind) {
   case RoomTileKind::SCENE: return 5;
   case RoomTileKind::MEDIA_PLAYER: return 6;
   case RoomTileKind::COVER: return 7;
+  case RoomTileKind::TODO: return 8;
   default: return 1;
   }
 }
@@ -58,6 +61,9 @@ static TileState tile_state(const RoomTile &tile, const RoomTileState &state) {
   out.known = tile.state_topic.empty() || state.known;
   out.on = out.known && state.on;
   out.detail = out.known ? LvglText::utf8(state.detail) : "";
+  if (tile.kind == RoomTileKind::TODO) {
+    ESP_LOGD(TAG, "To-do tile '%s': '%s'.", tile.name.c_str(), out.detail.c_str());
+  }
   out.icon = LvglText::slot_icon(icon_type(tile.kind), out.on);
   return out;
 }
@@ -286,12 +292,24 @@ void TilesPage::_action(int action, int32_t value, const TileSlots::Snapshot &sn
       }
       return;
     }
+    if (tile.kind == RoomTileKind::TODO) {
+      if (!tile.state_topic.empty()) {
+        TodoPage::show(tile.state_topic, tile.id);
+      }
+      return;
+    }
     if (!tile.state_topic.empty() && tile.kind != RoomTileKind::SWITCH) {
       EntityPage::show(tile.state_topic);
     }
     return;
   }
   // A tap.
+  if (tile.kind == RoomTileKind::TODO) {
+    if (!tile.state_topic.empty()) {
+      TodoPage::show(tile.state_topic, tile.id); // Opens the list; nothing is sent
+    }
+    return;
+  }
   if (tile.kind == RoomTileKind::THERMOSTAT || tile.kind == RoomTileKind::MEDIA_PLAYER || tile.kind == RoomTileKind::COVER) {
     if (!tile.state_topic.empty()) {
       EntityPage::show(tile.state_topic); // As on the entities page: these open their page on a tap

@@ -141,6 +141,7 @@ inline const char *slot_icon(int type, bool on) {
   case 4: return NSPM_ICON_THERMOSTAT;
   case 5: return NSPM_ICON_PALETTE;
   case 6: return NSPM_ICON_SPEAKER;
+  case 8: return NSPM_ICON_CALENDAR; // Placeholder glyph for a to-do list
   case 7: return on ? NSPM_ICON_WINDOW_SHUTTER_OPEN : NSPM_ICON_WINDOW_SHUTTER;
   default: return on ? NSPM_ICON_TOGGLE_SWITCH : NSPM_ICON_TOGGLE_SWITCH_OFF_OUTLINE;
   }

@@ -49,6 +49,7 @@ _STATE_TOPIC_KIND = {
     TileKind.MEDIA_PLAYER: "media_players",
     TileKind.COVER: "covers",
     TileKind.THERMOSTAT: "thermostats",
+    TileKind.TODO: "todos",
 }
 
 
@@ -83,6 +84,12 @@ class Tile:
             state.cover.CopyFrom(entity.NSPanelEntityState.Cover(cover_id=self.id, name=self.name, **self.state))
         elif self.kind == TileKind.THERMOSTAT:
             state.thermostat.CopyFrom(entity.NSPanelEntityState.Thermostat(thermostat_id=self.id, name=self.name, **self.state))
+        elif self.kind == TileKind.TODO:
+            fields = dict(self.state)
+            items = [entity.NSPanelEntityState.Todo.Item(**item) for item in fields.pop("items", [])]
+            fields.setdefault("open_count", sum(1 for item in items if not item.completed))
+            fields.setdefault("available", True)
+            state.todo.CopyFrom(entity.NSPanelEntityState.Todo(todo_id=self.id, name=self.name, items=items, **fields))
         else:
             raise ValueError("a tile of kind %d has no state" % self.kind)
         return state
@@ -121,6 +128,11 @@ def cover_tile(id: int, name: str, state: str = "CLOSED", position: Optional[int
 def thermostat_tile(id: int, name: str, current: float = 71.0, setpoint: float = 68.0) -> Tile:
     return Tile(TileKind.THERMOSTAT, id, name, {"has_current_temperature": True, "current_temperature": current, "set_temperature": setpoint,
                                                 "step_size": 1})
+
+
+def todo_tile(id: int, name: str, items=()) -> Tile:
+    """A to-do list; `items` are (uid, summary, completed) tuples in HA's order."""
+    return Tile(TileKind.TODO, id, name, {"items": [{"uid": u, "summary": s, "completed": c} for u, s, c in items]})
 
 
 @dataclass

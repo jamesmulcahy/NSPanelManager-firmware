@@ -180,6 +180,7 @@ RoomPages::Sequence RoomPages::sequence() {
   // The rows it shows (media, covers, climate) count too.
   std::shared_ptr<NSPanelRoomStatus> room = RoomPages::status();
   bool content = room == nullptr || RoomPages::light_count(*room) > 0;
+  // To-do tiles are not overview content (the overview ignores them).
   for (const RoomTile &tile : layout->tiles) {
     content = content || tile.kind == RoomTileKind::SCENE || tile.kind == RoomTileKind::MEDIA_PLAYER || tile.kind == RoomTileKind::COVER ||
               tile.kind == RoomTileKind::THERMOSTAT;

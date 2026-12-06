@@ -484,6 +484,15 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
     }
     break;
   }
+  case RoomTileKind::TODO: {
+    if (state->entity_case != NSPANEL_ENTITY_STATE__ENTITY_TODO) {
+      return false;
+    }
+    const NSPanelEntityState__Todo *todo = state->todo;
+    decoded.on = todo->available && todo->open_count > 0;
+    decoded.detail = !todo->available ? "Unavailable" : todo->open_count > 0 ? std::to_string(todo->open_count) + " left" : "All done";
+    break;
+  }
   default:
     return false; // Buttons and scenes have no state topic
   }
