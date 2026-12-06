@@ -13,6 +13,7 @@
 #include <RoomManager_event.hpp>
 #include <RoomPages.hpp>
 #include <RoomRows.hpp>
+#include <TodoPage.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <esp_log.h>
@@ -92,6 +93,8 @@ void OverviewPage::_handle_roommanager_event(void *arg, esp_event_base_t event_b
         const RoomTileKind kind = layout->tiles[index].kind;
         if (kind == RoomTileKind::MEDIA_PLAYER || kind == RoomTileKind::COVER || kind == RoomTileKind::THERMOSTAT) {
           OverviewPage::render();
+        } else if (kind == RoomTileKind::TODO) {
+          RoomPages::request_reconcile(); // A list with open items is overview content: the overview may appear or go
         }
       }
     }
@@ -169,6 +172,23 @@ void OverviewPage::_fill_rows(OverviewState &state, Snapshot &snapshot, const Ro
     snapshot.media_playing = state.media.playing;
   }
 
+  // One row per to-do list with open items, in room order. The page is a different one when none has (RoomPages::sequence()).
+  for (size_t i = 0; i < layout.tiles.size() && i < tile_states.size(); i++) {
+    const RoomTile &tile = layout.tiles[i];
+    if (tile.kind != RoomTileKind::TODO || tile_states[i].todo_open <= 0 || tile.state_topic.empty()) {
+      continue;
+    }
+    if ((int)state.todos.size() >= OVERVIEW_MAX_TODO_ROWS) {
+      break;
+    }
+    OverviewTodoRow row;
+    row.name = LvglText::utf8(tile.name);
+    row.open_count = tile_states[i].todo_open;
+    row.next = LvglText::utf8(tile_states[i].todo_next);
+    state.todos.push_back(std::move(row));
+    snapshot.todo_rows.emplace_back(tile.id, tile.state_topic);
+  }
+
   const int covers = room_rows::count_covers(layout.tiles);
   if (covers > 0) {
     state.covers.shown = true;
@@ -209,12 +229,16 @@ void OverviewPage::_fill_rows(OverviewState &state, Snapshot &snapshot, const Ro
 void OverviewPage::_log_rows(const OverviewState &state) {
   // The rows as drawn, once per change (the tile states arrive often).
   static const char *const covers_names[] = {"unknown", "open", "closed", "opening", "closing", "mixed"};
-  char line[256];
-  snprintf(line, sizeof(line), "Rows: media %s [%s - %s] %s, covers %d %s, climate %s [%s > %s]",
+  std::string todos;
+  for (const OverviewTodoRow &todo : state.todos) {
+    todos += (todos.empty() ? "" : "; ") + todo.name + " " + std::to_string(todo.open_count) + " " + todo.next;
+  }
+  char line[320];
+  snprintf(line, sizeof(line), "Rows: media %s [%s - %s] %s, covers %d %s, climate %s [%s > %s], todo [%s]",
            state.media.shown ? state.media.player.c_str() : "-", state.media.title.c_str(), state.media.artist.c_str(),
            state.media.playing ? "playing" : "not playing", state.covers.shown ? state.covers.count : 0,
            state.covers.shown ? covers_names[(int)state.covers.state] : "-", state.climate.shown ? state.climate.name.c_str() : "-",
-           state.climate.current.c_str(), state.climate.setpoint.c_str());
+           state.climate.current.c_str(), state.climate.setpoint.c_str(), todos.c_str());
   static std::mutex mutex;
   static std::string last;
   std::lock_guard<std::mutex> lock(mutex);
@@ -460,6 +484,13 @@ void OverviewPage::_action(int action, int32_t value, const Snapshot &snapshot) 
   case OverviewView::Action::COVERS_STOP:
   case OverviewView::Action::COVERS_CLOSE:
     OverviewPage::_covers_action(action, snapshot);
+    break;
+  case OverviewView::Action::TODO_OPEN:
+    if (value < 0 || value >= (int)snapshot.todo_rows.size() || RoomManager::get_layout() != snapshot.layout) {
+      ESP_LOGD(TAG, "To-do row %d was redrawn since it was touched: dropped.", (int)value);
+      break;
+    }
+    TodoPage::show(snapshot.todo_rows[value].second, snapshot.todo_rows[value].first); // BACK returns here (RoomPages::show_remembered)
     break;
   case OverviewView::Action::CLIMATE_OPEN:
   case OverviewView::Action::CLIMATE_DOWN:
