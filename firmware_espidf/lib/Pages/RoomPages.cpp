@@ -180,10 +180,18 @@ RoomPages::Sequence RoomPages::sequence() {
   // The rows it shows (media, covers, climate) count too.
   std::shared_ptr<NSPanelRoomStatus> room = RoomPages::status();
   bool content = room == nullptr || RoomPages::light_count(*room) > 0;
-  // To-do tiles are not overview content (the overview ignores them).
-  for (const RoomTile &tile : layout->tiles) {
+  // A to-do list counts while it has open items. A room whose lists are all done has no overview for them: it opens on its
+  // tiles (the tile reads "All done").
+  for (size_t i = 0; i < layout->tiles.size(); i++) {
+    const RoomTile &tile = layout->tiles[i];
     content = content || tile.kind == RoomTileKind::SCENE || tile.kind == RoomTileKind::MEDIA_PLAYER || tile.kind == RoomTileKind::COVER ||
               tile.kind == RoomTileKind::THERMOSTAT;
+    if (!content && tile.kind == RoomTileKind::TODO) {
+      RoomTileState todo;
+      // Until its first state has arrived the list is not known: keep the overview, as for the lights, rather than open on the
+      // tiles and not move the user when the open items arrive.
+      content = !RoomManager::get_tile_state(layout, i, RoomTileKind::TODO, &todo) || !todo.known || todo.todo_open > 0;
+    }
   }
   return {content || tile_pages == 0, tile_pages};
 }

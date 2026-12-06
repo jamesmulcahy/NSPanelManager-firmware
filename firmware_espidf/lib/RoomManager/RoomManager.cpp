@@ -319,7 +319,7 @@ void RoomManager::get_row_states(std::shared_ptr<const RoomLayout> *layout, std:
         continue;
       }
       have_thermostat = true;
-    } else if (kind != RoomTileKind::MEDIA_PLAYER && kind != RoomTileKind::COVER) {
+    } else if (kind != RoomTileKind::MEDIA_PLAYER && kind != RoomTileKind::COVER && kind != RoomTileKind::TODO) {
       continue;
     }
     (*states)[i] = RoomManager::_tile_states[i];
@@ -490,6 +490,24 @@ static bool decode_tile_state(const NSPanelEntityState *state, RoomTileKind kind
     }
     const NSPanelEntityState__Todo *todo = state->todo;
     decoded.on = todo->available && todo->open_count > 0;
+    decoded.todo_open = todo->available ? todo->open_count : 0;
+    if (decoded.on) {
+      // The overview's row names the first open item: only that summary is kept (a short copy, no stack buffer).
+      for (size_t i = 0; i < todo->n_items; i++) {
+        const NSPanelEntityState__Todo__Item *item = todo->items[i];
+        if (item == NULL || item->completed || item->summary == NULL) {
+          continue;
+        }
+        size_t length = strnlen(item->summary, 64);
+        if (length == 64) {
+          while (length > 0 && ((uint8_t)item->summary[length] & 0xC0) == 0x80) {
+            length--; // Not in the middle of a character
+          }
+        }
+        decoded.todo_next.assign(item->summary, length);
+        break;
+      }
+    }
     decoded.detail = !todo->available ? "Unavailable" : todo->open_count > 0 ? std::to_string(todo->open_count) + " left" : "All done";
     break;
   }

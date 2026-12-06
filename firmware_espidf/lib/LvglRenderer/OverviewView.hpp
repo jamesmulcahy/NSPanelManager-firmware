@@ -12,6 +12,9 @@
 // handles the actions. The view never pages and never subscribes; swipes are the host's.
 
 constexpr int OVERVIEW_MAX_SCENE_CHIPS = 8; // D15
+// To-do rows (KIDS_ROUTINE.md step 3): one per list with open items. Three: a kitchen with both kids' lists and one more
+// (shopping) fits above a row of chips on the Kitchen layout; a fourth would push the chips off.
+constexpr int OVERVIEW_MAX_TODO_ROWS = 3;
 
 struct OverviewLightGroup {
   bool shown = false;      // The group has lights (from room status counts)
@@ -54,12 +57,19 @@ struct OverviewClimate {
   const char *mode_icon = NULL; // NSPM_ICON_* for the HVAC mode; NULL draws none
 };
 
+struct OverviewTodoRow {
+  std::string name;       // "Oliver's Routine"
+  int open_count = 0;     // "2 left"
+  std::string next;       // The first open item's summary, in list order; "" draws no second line
+};
+
 struct OverviewState {
   RoomChromeState chrome;
   OverviewLights lights;
   OverviewMedia media;
   OverviewCovers covers;
   OverviewClimate climate;
+  std::vector<OverviewTodoRow> todos;   // At most OVERVIEW_MAX_TODO_ROWS lists that have open items, in room order; empty hides the section
   std::vector<std::string> scene_chips; // At most OVERVIEW_MAX_SCENE_CHIPS, in room order; empty hides
 };
 
@@ -82,6 +92,7 @@ public:
     CLIMATE_OPEN,           // Tap on the climate row: the thermostat detail page
     CLIMATE_DOWN,           // Setpoint -
     CLIMATE_UP,             // Setpoint +
+    TODO_OPEN,              // value: index into todos; that list's detail page
     SCENE_CHIP,             // value: index into scene_chips
     SELECT_ROOM,            // value: index in the room list (from the chrome's picker)
     // Chrome actions are forwarded as these:
@@ -101,6 +112,8 @@ public:
 
 private:
   static void _fit_chips(int chips);
+  static void _make_room_for_todo();
+  static int32_t _sections_bottom();
   static inline bool _landscape = false;
   static inline RoomChrome _chrome;
   static inline lv_obj_t *_body = NULL;
@@ -142,6 +155,12 @@ private:
   static inline lv_obj_t *_climate_up = NULL;
   static inline lv_obj_t *_climate_mode = NULL;
 
+  static inline lv_obj_t *_todo = NULL;      // The section: a column of rows, hidden when there are none
+  static inline lv_obj_t *_todo_row[OVERVIEW_MAX_TODO_ROWS] = {};
+  static inline lv_obj_t *_todo_name[OVERVIEW_MAX_TODO_ROWS] = {};
+  static inline lv_obj_t *_todo_next[OVERVIEW_MAX_TODO_ROWS] = {};
+  static inline lv_obj_t *_todo_count[OVERVIEW_MAX_TODO_ROWS] = {};
+
   static inline lv_obj_t *_chips = NULL;
   static inline lv_obj_t *_chip[OVERVIEW_MAX_SCENE_CHIPS] = {};
   static inline lv_obj_t *_chip_label[OVERVIEW_MAX_SCENE_CHIPS] = {};
@@ -150,5 +169,6 @@ private:
   static void _build_media(lv_obj_t *parent);
   static void _build_covers(lv_obj_t *parent);
   static void _build_climate(lv_obj_t *parent);
+  static void _build_todo(lv_obj_t *parent);
   static void _build_chips(lv_obj_t *parent);
 };

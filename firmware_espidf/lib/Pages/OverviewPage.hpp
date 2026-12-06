@@ -64,6 +64,8 @@ private:
     int32_t climate_id = -1; // -1: no climate row
     int climate_index = -1;  // The thermostat's tile in `layout`
     std::string climate_topic;
+    // The to-do rows as drawn: the tile id and state topic each stood for.
+    std::vector<std::pair<int32_t, std::string>> todo_rows;
   };
 
   /**
