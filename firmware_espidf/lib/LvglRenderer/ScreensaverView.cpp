@@ -909,6 +909,9 @@ void ScreensaverView::show(const ScreensaverState &state) {
     lv_obj_clean(parent);
     ScreensaverView::_forget(NULL);
     ScreensaverView::_layout = layout;
+    if (ScreensaverView::on_built != nullptr) {
+      ScreensaverView::on_built();
+    }
     ScreensaverView::_background = state.background;
     // "With background": the page background preset shows through if there is one (Background.hpp);
     // "without": black, as the HMI's screensaver2.

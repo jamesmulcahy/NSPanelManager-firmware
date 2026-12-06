@@ -133,6 +133,10 @@ public:
   // it stays, in seconds. On the GUI task. For the page's log; the simulator leaves it unset.
   static inline void (*on_card)(const char *card, uint32_t seconds) = nullptr;
 
+  // The page was built anew (another mode or other cards; not a card joining or leaving the rotation). On the GUI task.
+  // For the page's log; the simulator leaves it unset.
+  static inline void (*on_built)() = nullptr;
+
   // The now-playing card's art is a square this many pixels a side: the largest that leaves room for
   // its text, a multiple of 8 and at most MAX_ART_SIZE. Worked out from the layout when the card is
   // built (0 until then), and the size to ask the manager for. on_art_size runs on the GUI task each

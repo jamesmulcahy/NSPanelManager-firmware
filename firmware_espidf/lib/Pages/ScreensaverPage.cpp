@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <TodoDue.hpp>
 #include <iterator>
 #include <ctime>
 #include <esp_http_client.h>
@@ -34,6 +35,8 @@ void ScreensaverPage::init() {
   esp_log_level_set("ScreensaverPage", ConfigManager::log_level);
   // The body turned to another card (GUI task): what the QEMU test and a log reader see of the rotation.
   ScreensaverView::on_card = [](const char *card, uint32_t seconds) { ESP_LOGD("ScreensaverPage", "Screensaver card: %s (%u s)", card, (unsigned)seconds); };
+
+  ScreensaverView::on_built = []() { ESP_LOGD("ScreensaverPage", "Screensaver page built"); };
 
   // The art's size comes with the card's layout, which is built when the screensaver first shows: fetch then.
   ScreensaverView::on_art_size = [](uint16_t) {
@@ -51,6 +54,7 @@ void ScreensaverPage::init() {
 
   ScreensaverPage::_subscribe_to_mqtt_topics();
   ScreensaverPage::_subscribe_media_player();
+  ScreensaverPage::_subscribe_todo();
 }
 
 std::vector<uint8_t> _download_data_store;
@@ -274,6 +278,127 @@ void ScreensaverPage::_subscribe_media_player() {
   }
 }
 
+// A to-do hold's context: the generation (24 bits) and the list's place (8 bits).
+static inline void *todo_context(uint32_t generation, size_t index) { return reinterpret_cast<void *>(static_cast<uintptr_t>(((generation & 0xFFFFFF) << 8) | (index & 0xFF))); }
+
+// `text` as UTF-8, cut to at most `max` bytes on a character boundary.
+static std::string cut_utf8(const char *text, size_t max) {
+  std::string out = LvglText::utf8(text != NULL ? text : "");
+  if (out.size() <= max) {
+    return out;
+  }
+  size_t end = max;
+  while (end > 0 && (static_cast<uint8_t>(out[end]) & 0xC0) == 0x80) {
+    end--; // Back to the start of the character the cut fell in
+  }
+  out.resize(end);
+  return out;
+}
+
+void ScreensaverPage::_handle_todo(const mqtt::Message &message, void *context) {
+  const uintptr_t value = reinterpret_cast<uintptr_t>(context);
+  const size_t index = value & 0xFF;
+  if (((value >> 8) & 0xFFFFFF) != (ScreensaverPage::_todo_generation.load() & 0xFFFFFF)) {
+    return;
+  }
+  // An empty payload is a cleared retained state: the list is not eligible. Anything but a to-do list's
+  // state is not a list either.
+  ScreensaverTodoList next;
+  if (!message.payload.empty()) {
+    NSPanelEntityState *state = nspanel_entity_state__unpack(psram_protobuf_allocator(), message.payload.size(), message.payload.data());
+    if (state == NULL) [[unlikely]] {
+      ESP_LOGE("ScreensaverPage", "Got a to-do state but failed to decode it. Keeping the previous one.");
+      return;
+    }
+    if (state->entity_case == NSPANEL_ENTITY_STATE__ENTITY_TODO && state->todo != NULL) {
+      const NSPanelEntityState__Todo *todo = state->todo;
+      next.eligible = todo->available && todo->open_count > 0;
+      next.name = cut_utf8(todo->name, 64);
+      next.open_count = todo->open_count;
+      for (size_t i = 0; i < todo->n_items; i++) {
+        const NSPanelEntityState__Todo__Item *item = todo->items[i];
+        if (item == NULL || item->completed) {
+          continue;
+        }
+        if (next.next.size() < (size_t)ScreensaverTodoCard::MAX_NEXT) {
+          next.next.push_back(cut_utf8(item->summary, 64));
+        }
+        if (item->due != 0 && !item->due_is_date && (next.due == 0 || item->due < next.due)) {
+          next.due = item->due;
+        }
+      }
+    }
+    nspanel_entity_state__free_unpacked(state, psram_protobuf_allocator());
+  }
+  if (!next.eligible) {
+    next.next.clear();
+    next.due = 0;
+  }
+  bool eligibility_changed;
+  {
+    std::lock_guard<std::mutex> lock(ScreensaverPage::_todo_mutex);
+    if (index >= ScreensaverPage::_todos.size() || next == ScreensaverPage::_todos[index]) {
+      return; // Nothing the card draws changed
+    }
+    eligibility_changed = next.eligible != ScreensaverPage::_todos[index].eligible;
+    ScreensaverPage::_todos[index] = next;
+  }
+  if (eligibility_changed) {
+    if (next.eligible) {
+      ESP_LOGI("ScreensaverPage", "To-do card '%s': eligible (%d open).", next.name.c_str(), next.open_count);
+    } else {
+      ESP_LOGI("ScreensaverPage", "To-do card %u: not eligible.", (unsigned)(index + 1));
+    }
+  }
+  ScreensaverPage::_request_lvgl_render();
+}
+
+void ScreensaverPage::_subscribe_todo() {
+  std::vector<std::string> topics;
+  std::shared_ptr<NSPanelConfig> config;
+  if (NSPM_ConfigManager::get_config(&config) == ESP_OK && config) {
+    bool card = false;
+    for (size_t i = 0; i < config->n_screensaver_cards; i++) {
+      if (config->screensaver_cards[i] != NULL && config->screensaver_cards[i]->type == NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_TODO) {
+        card = true;
+        break;
+      }
+    }
+    for (size_t i = 0; card && i < config->n_screensaver_todo_topics && topics.size() < _MAX_TODO; i++) {
+      if (config->screensaver_todo_topics[i] != NULL && config->screensaver_todo_topics[i][0] != 0) {
+        topics.push_back(config->screensaver_todo_topics[i]);
+      }
+    }
+  }
+  std::lock_guard<std::mutex> lock(ScreensaverPage::_subscriptions_mutex);
+  if (topics == ScreensaverPage::_todo_topics) {
+    bool all_active = true;
+    for (size_t i = 0; i < topics.size(); i++) {
+      all_active = all_active && ScreensaverPage::_todo_subscriptions[i].active();
+    }
+    if (all_active) {
+      return;
+    }
+  }
+  // Bumped first: the cached states are delivered as soon as the holds are taken.
+  uint32_t generation = ++ScreensaverPage::_todo_generation;
+  for (mqtt::Subscription &subscription : ScreensaverPage::_todo_subscriptions) {
+    subscription.reset();
+  }
+  {
+    std::lock_guard<std::mutex> todo_lock(ScreensaverPage::_todo_mutex);
+    ScreensaverPage::_todos.assign(topics.size(), ScreensaverTodoList());
+  }
+  ScreensaverPage::_todo_topics = topics;
+  for (size_t i = 0; i < topics.size(); i++) {
+    ESP_LOGI("ScreensaverPage", "Following the to-do list on %s for the to-do card.", topics[i].c_str());
+    ScreensaverPage::_todo_subscriptions[i] = mqtt::subscribe(topics[i], mqtt::Kind::STATE, &ScreensaverPage::_handle_todo, todo_context(generation, i), PanelMetrics::HANDLER_SCREENSAVER_PAGE);
+    if (!ScreensaverPage::_todo_subscriptions[i].active()) [[unlikely]] {
+      ESP_LOGE("ScreensaverPage", "Failed to subscribe to the to-do state topic %s.", topics[i].c_str());
+    }
+  }
+}
+
 bool ScreensaverPage::_update_art() {
   std::string url;
   {
@@ -334,6 +459,7 @@ void ScreensaverPage::_nspm_config_event_handler(void *arg, esp_event_base_t eve
     // Only touches MQTT if the manager address or inside temperature topic changed.
     ScreensaverPage::_subscribe_to_mqtt_topics();
     ScreensaverPage::_subscribe_media_player();
+    ScreensaverPage::_subscribe_todo();
     {
       // The rotation's cards or times changed: draw the screensaver again, on LvglUi's task. Cheap (a string
       // compare) and kept up to date while another page is shown, so the next load does not draw for nothing.
@@ -557,6 +683,7 @@ void ScreensaverPage::_lvgl_render() {
   bool calendar_card = false;
   bool energy_card = false;
   bool now_playing_card = false;
+  bool todo_card = false;
   // "No screensaver" shows no cards: the backlight is off and nothing rotates.
   for (size_t i = 0; mode != NSPANEL_CONFIG__NSPANEL_SCREENSAVER_MODE__NO_SCREENSAVER && i < config->n_screensaver_cards; i++) {
     const NSPanelConfig__ScreensaverCard *card = config->screensaver_cards[i];
@@ -578,8 +705,34 @@ void ScreensaverPage::_lvgl_render() {
       state.cards.push_back({ScreensaverCardType::NOW_PLAYING, seconds});
       now_playing_card = true;
       break;
+    case NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_TODO:
+      // The manager drops the card when the room has no list; the view expands the first entry only.
+      state.cards.push_back({ScreensaverCardType::TODO, seconds});
+      todo_card = true;
+      break;
     default:
       break;
+    }
+  }
+  if (todo_card) {
+    // One entry per held topic, eligible or not (the view builds a body for each).
+    const bool wall_clock = PanelClock::is_set();
+    const int64_t now = time(NULL);
+    std::lock_guard<std::mutex> lock(ScreensaverPage::_todo_mutex);
+    for (const ScreensaverTodoList &list : ScreensaverPage::_todos) {
+      ScreensaverTodoCard entry;
+      entry.eligible = list.eligible;
+      if (list.eligible) {
+        entry.name = list.name;
+        entry.open_count = list.open_count;
+        entry.next = list.next;
+        if (wall_clock && list.due != 0) {
+          TodoDueText due = todo_due_text(now, list.due, !config->clock_us_style);
+          entry.due = due.text;
+          entry.urgency = due.urgency;
+        }
+      }
+      state.todos.push_back(std::move(entry));
     }
   }
   if (now_playing_card) {
@@ -616,6 +769,9 @@ std::string ScreensaverPage::_cards_signature(const NSPanelConfig &config) {
     if (config.screensaver_cards[i] != NULL) {
       signature += "," + std::to_string((int)config.screensaver_cards[i]->type) + ":" + std::to_string(config.screensaver_cards[i]->seconds);
     }
+  }
+  for (size_t i = 0; i < config.n_screensaver_todo_topics; i++) {
+    signature += std::string("|") + (config.screensaver_todo_topics[i] != NULL ? config.screensaver_todo_topics[i] : "");
   }
   return signature;
 }
