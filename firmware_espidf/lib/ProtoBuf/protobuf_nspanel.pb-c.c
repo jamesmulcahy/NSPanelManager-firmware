@@ -813,21 +813,23 @@ const ProtobufCEnumDescriptor nspanel_config__nspanel_sound_event__descriptor =
   nspanel_config__nspanel_sound_event__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCEnumValue nspanel_config__nspanel_screensaver_card_type__enum_values_by_number[4] =
+static const ProtobufCEnumValue nspanel_config__nspanel_screensaver_card_type__enum_values_by_number[5] =
 {
   { "SCREENSAVER_CARD_UNSPECIFIED", "NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_UNSPECIFIED", 0 },
   { "SCREENSAVER_CARD_CALENDAR", "NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_CALENDAR", 1 },
   { "SCREENSAVER_CARD_ENERGY", "NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_ENERGY", 2 },
   { "SCREENSAVER_CARD_NOW_PLAYING", "NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_NOW_PLAYING", 3 },
+  { "SCREENSAVER_CARD_TODO", "NSPANEL_CONFIG__NSPANEL_SCREENSAVER_CARD_TYPE__SCREENSAVER_CARD_TODO", 4 },
 };
 static const ProtobufCIntRange nspanel_config__nspanel_screensaver_card_type__value_ranges[] = {
-{0, 0},{0, 4}
+{0, 0},{0, 5}
 };
-static const ProtobufCEnumValueIndex nspanel_config__nspanel_screensaver_card_type__enum_values_by_name[4] =
+static const ProtobufCEnumValueIndex nspanel_config__nspanel_screensaver_card_type__enum_values_by_name[5] =
 {
   { "SCREENSAVER_CARD_CALENDAR", 1 },
   { "SCREENSAVER_CARD_ENERGY", 2 },
   { "SCREENSAVER_CARD_NOW_PLAYING", 3 },
+  { "SCREENSAVER_CARD_TODO", 4 },
   { "SCREENSAVER_CARD_UNSPECIFIED", 0 },
 };
 const ProtobufCEnumDescriptor nspanel_config__nspanel_screensaver_card_type__descriptor =
@@ -837,15 +839,15 @@ const ProtobufCEnumDescriptor nspanel_config__nspanel_screensaver_card_type__des
   "NSPanelScreensaverCardType",
   "NSPanelConfig__NSPanelScreensaverCardType",
   "",
-  4,
+  5,
   nspanel_config__nspanel_screensaver_card_type__enum_values_by_number,
-  4,
+  5,
   nspanel_config__nspanel_screensaver_card_type__enum_values_by_name,
   1,
   nspanel_config__nspanel_screensaver_card_type__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[43] =
+static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[44] =
 {
   {
     "name",
@@ -1363,6 +1365,18 @@ static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[43] =
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "screensaver_todo_topics",
+    54,
+    PROTOBUF_C_LABEL_REPEATED,
+    PROTOBUF_C_TYPE_STRING,
+    offsetof(NSPanelConfig, n_screensaver_todo_topics),
+    offsetof(NSPanelConfig, screensaver_todo_topics),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_config__field_indices_by_name[] = {
   36,   /* field[36] = button1_entity_page_topic */
@@ -1400,6 +1414,7 @@ static const unsigned nspanel_config__field_indices_by_name[] = {
   8,   /* field[8] = screensaver_dim_level */
   42,   /* field[42] = screensaver_media_player_topic */
   9,   /* field[9] = screensaver_mode */
+  43,   /* field[43] = screensaver_todo_topics */
   10,   /* field[10] = show_screensaver_inside_temperature */
   11,   /* field[11] = show_screensaver_outside_temperature */
   34,   /* field[34] = sounds */
@@ -1417,7 +1432,7 @@ static const ProtobufCIntRange nspanel_config__number_ranges[6 + 1] =
   { 31, 22 },
   { 35, 25 },
   { 37, 26 },
-  { 0, 43 }
+  { 0, 44 }
 };
 const ProtobufCMessageDescriptor nspanel_config__descriptor =
 {
@@ -1427,7 +1442,7 @@ const ProtobufCMessageDescriptor nspanel_config__descriptor =
   "NSPanelConfig",
   "",
   sizeof(NSPanelConfig),
-  43,
+  44,
   nspanel_config__field_descriptors,
   nspanel_config__field_indices_by_name,
   6,  nspanel_config__number_ranges,

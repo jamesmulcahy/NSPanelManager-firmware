@@ -23,6 +23,17 @@ struct ScreensaverNowPlaying {
   bool operator==(const ScreensaverNowPlaying &other) const = default;
 };
 
+// What the to-do card keeps of one list's state: eligible while the list is available and has open items.
+// `next` is the first open items in list order (cut to 64 bytes each), `due` the earliest timed due among all
+// open items (0: none).
+struct ScreensaverTodoList {
+  bool eligible = false;
+  std::string name;
+  int open_count = 0;
+  std::vector<std::string> next;
+  int64_t due = 0;
+  bool operator==(const ScreensaverTodoList &other) const = default;
+};
 
 class ScreensaverPage {
 public:
@@ -152,6 +163,19 @@ private:
   static void _subscribe_media_player();
 
   /**
+   * A to-do list's state topic's callback, from its mqtt::Subscription handle (on mqtt_dispatch). context
+   * holds the generation of the hold and the list's place in the config. The NSPanelEntityState is unpacked
+   * with the PSRAM allocator, what the card needs copied out and the rest freed at once.
+   */
+  static void _handle_todo(const mqtt::Message &message, void *context);
+
+  /**
+   * Hold one state topic per entry of the config's screensaver_todo_topics (at most three) for as long as a
+   * to-do card is configured, replacing the holds when the topics change and dropping them when the card is gone.
+   */
+  static void _subscribe_todo();
+
+  /**
    * Bring the card's art up to date with the player: the art for the current URL at the card's size
    * (ScreensaverView::art_size()), from LvglArt's cache or, if it isn't there, fetched at once, whichever
    * card is showing. Dropped while the player isn't eligible. Any task. True if what the card draws
@@ -215,6 +239,15 @@ private:
   static inline mqtt::Subscription _media_subscription;
   static inline std::atomic<uint32_t> _media_generation = 0;
   static inline MutexWrapped<std::string> _media_topic;
+
+  // The to-do card's lists, in config order (one per held topic), as last decoded. _todo_mutex guards _todos;
+  // the holds, their topics and the generation are replaced under _subscriptions_mutex.
+  static constexpr size_t _MAX_TODO = 3;
+  static inline std::mutex _todo_mutex;
+  static inline std::vector<ScreensaverTodoList> _todos;
+  static inline mqtt::Subscription _todo_subscriptions[_MAX_TODO];
+  static inline std::atomic<uint32_t> _todo_generation = 0;
+  static inline std::vector<std::string> _todo_topics;
 
   // The art the card wants: for _art_url (empty while nothing is eligible) at _art_size, held in _art once
   // it is in LvglArt's cache. The hold keeps the pixels from being evicted for as long as the card may
