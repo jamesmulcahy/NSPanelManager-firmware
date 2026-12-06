@@ -43,7 +43,8 @@ def topic(rig, list_id):
 
 
 def publish_list(rig, list_id, name, items, **fields):
-    state = todo_tile(list_id, name, items)
+    state = todo_tile(list_id, name)
+    state.state["items"] = [i if isinstance(i, dict) else dict(uid=i[0], summary=i[1], completed=i[2]) for i in items]
     state.state.update(fields)
     rig.broker.publish(topic(rig, list_id), state.entity_state().SerializeToString(), retain=True)
 
@@ -75,7 +76,7 @@ def test_the_rotation_follows_the_lists_with_open_items(rig):
     items = [dict(uid=u, summary=s, completed=c) for u, s, c in OPEN]
     items[1].update(due=now + 12 * 60)
     items[2].update(due=now + 3 * 3600)
-    publish_list(rig, OLIVER, "Oliver's Routine", [], items=items)
+    publish_list(rig, OLIVER, "Oliver's Routine", items)
     publish_list(rig, ALEX, "Alex's Routine", DONE)  # nothing left to do: no turn
     rig.boot()
     rig.panel.wait_for_log(r"To-do card 'Oliver's Routine': eligible \(3 open\)", timeout=60)
@@ -132,7 +133,7 @@ def test_a_config_without_to_do_topics_has_no_to_do_card(rig):
     rig.manager.publish_config()
     time.sleep(2 * (3 + CARD_SECONDS) + 2)  # a turn under way
     mark = rig.panel.mark()
-    wait_for_turns(rig, 3, since=mark)
+    time.sleep(3 * (3 + CARD_SECONDS))  # with no other card the weather alone does not rotate: no turns at all
     assert todo_turns(rig, mark) == [], todo_turns(rig, mark)
     deadline = time.monotonic() + 30
     while topic(rig, OLIVER) in rig.broker.subscriptions(rig.panel.client_id) and time.monotonic() < deadline:
