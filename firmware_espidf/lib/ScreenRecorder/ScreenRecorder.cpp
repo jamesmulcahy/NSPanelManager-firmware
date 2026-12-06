@@ -2,6 +2,8 @@
 #include "ScreenRecorder.hpp"
 #include "ScreenRecorderPure.hpp"
 
+// ConfigManager first: PlatformIO finds a library by its includes, and PanelMetrics.hpp needs its ConfigSaveCaller.hpp.
+#include <ConfigManager.hpp>
 #include <DsiDisplay.hpp>
 #include <PanelMetrics.hpp>
 #include <algorithm>
