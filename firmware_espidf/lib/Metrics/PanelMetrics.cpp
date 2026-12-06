@@ -1,6 +1,7 @@
 #include <AllocFailMonitor.hpp>
 #include <HeapMetrics.hpp>
 #include <atomic>
+#include <MqttDisconnectLog.hpp>
 #include <MqttManager.hpp>
 #include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
@@ -18,6 +19,8 @@ namespace PanelMetrics {
 LatencyHistogram subscribe_latency[CAUSE_COUNT][STAGE_COUNT];
 Counter mqtt_connects;
 Counter mqtt_disconnects;
+Counter mqtt_disconnects_by_reason[MQTT_DISCONNECT_REASON_COUNT];
+Gauge mqtt_last_connection_seconds;
 FastHistogram publish_duration;
 Counter publish_failures_error;
 Counter publish_failures_disconnected;
@@ -226,6 +229,10 @@ bool sample_firmware_image_bytes(int64_t *value) {
 
 #define CONFIG_SAVE(caller, caller_label, outcome, outcome_label) \
   metric("nspanel_config_saves_total", config_saves[caller][outcome], {"caller", caller_label}, {"outcome", outcome_label})
+// The reason label is disconnect_reason_name(), so it cannot drift from the log lines.
+#define MQTT_DISCONNECTS_BY(reason) \
+  metric("nspanel_mqtt_disconnects_by_reason_total", mqtt_disconnects_by_reason[static_cast<size_t>(reason)], {"reason", mqtt::disconnect_reason_name(reason)})
+static_assert(static_cast<size_t>(mqtt::DisconnectReason::COUNT) == MQTT_DISCONNECT_REASON_COUNT);
 #define CONFIG_SAVES_BY(caller, caller_label)                                                          \
   CONFIG_SAVE(caller, caller_label, CONFIG_SAVE_WRITTEN, "written"),                                   \
       CONFIG_SAVE(caller, caller_label, CONFIG_SAVE_UNCHANGED, "unchanged"),                           \
@@ -309,6 +316,17 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_wifi_power_save_set_failures_total", power_save_set_failures),
     metric("nspanel_mqtt_connects_total", mqtt_connects),
     metric("nspanel_mqtt_disconnects_total", mqtt_disconnects),
+    // The same disconnects by why (mqtt::DisconnectReason). The panel also logs each one, with its raw error codes
+    // and the heap at the time, once it is connected again.
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::NETWORK_DOWN),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::REQUESTED),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::NO_MEM),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::CLOSED_BY_BROKER),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::CONNECTION_REFUSED),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::TRANSPORT),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::TIMEOUT),
+    MQTT_DISCONNECTS_BY(mqtt::DisconnectReason::UNKNOWN),
+    metric("nspanel_mqtt_last_connection_seconds", mqtt_last_connection_seconds),
     // The subscriptions core (MqttSubscriptions): filters it keeps subscribed at the broker, and the
     // released STATE filters it keeps for 60 s in case they are wanted again.
     metric("nspanel_mqtt_subscriptions", sample_mqtt_stat<&mqtt::Stats::filters_active>, {"state", "active"}),

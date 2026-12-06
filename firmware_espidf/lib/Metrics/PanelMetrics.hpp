@@ -24,6 +24,13 @@ extern LatencyHistogram subscribe_latency[CAUSE_COUNT][STAGE_COUNT];
 
 extern Counter mqtt_connects;
 extern Counter mqtt_disconnects;
+// nspanel_mqtt_disconnects_by_reason_total{reason}: every MQTT_EVENT_DISCONNECTED (so failed connect attempts too,
+// and the same total as nspanel_mqtt_disconnects_total), by mqtt::DisconnectReason (MqttDisconnectLog.hpp), the
+// reason label being disconnect_reason_name(). nspanel_mqtt_last_connection_seconds: how long the last connection
+// that came up lasted before it dropped. Both recorded in MqttManager.cpp's record_disconnect().
+constexpr size_t MQTT_DISCONNECT_REASON_COUNT = 8;
+extern Counter mqtt_disconnects_by_reason[MQTT_DISCONNECT_REASON_COUNT];
+extern Gauge mqtt_last_connection_seconds;
 extern FastHistogram publish_duration;
 extern Counter publish_failures_error;
 extern Counter publish_failures_disconnected;

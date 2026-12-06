@@ -4,6 +4,7 @@
 #include <MqttManager.hpp>
 #include <iterator>
 #include <EspMqttTransport.hpp>
+#include <MqttDisconnectLog.hpp>
 #include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
 #include <PanelMetrics.hpp>
@@ -15,11 +16,13 @@
 #include <algorithm>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
+#include <esp_tls_errors.h>
 #include <esp_transport.h>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <lwip/sockets.h>
+#include <errno.h>
 
 // SUBSCRIBEs allowed to be awaiting a SUBACK at once. esp_mqtt_client_subscribe_single() holds
 // esp-mqtt's internal API lock across its socket write, and the MQTT client task needs that same
@@ -269,6 +272,100 @@ static mqtt::Outbound outbound([] {
   return hooks;
 }());
 
+// Why each MQTT connection dropped (issue #124). The panel's logs travel over MQTT, so a disconnect cannot be logged
+// while it happens: each one is classified and recorded here, and the records are logged once the next connection is
+// up. Every MQTT event reaches _handle_event() under esp-mqtt's API lock (whichever task it is dispatched on), so these
+// are only touched by one task at a time and need no lock of their own. All static: disconnects come in bursts when
+// internal RAM is short, so nothing here allocates.
+#define DISCONNECT_LOG_LENGTH 8
+static mqtt::DisconnectLog<DISCONNECT_LOG_LENGTH> disconnect_log;
+// The last MQTT_EVENT_ERROR since the last connect or disconnect: esp-mqtt reports the error just before the
+// MQTT_EVENT_DISCONNECTED it causes.
+static mqtt::DisconnectError disconnect_error;
+// The connection that is up: when it came up (0 while disconnected), the interface it went over, and that
+// interface's loss count then, so a disconnect can tell whether the network went away underneath it.
+static int64_t connection_up_since_us = 0;
+static NetworkManager::Interface connection_interface = NetworkManager::Interface::NONE;
+static uint32_t connection_interface_losses = 0;
+
+// classify_disconnect() works on copies of these, to stay buildable without ESP-IDF.
+static_assert(mqtt::disconnect_codes::ERROR_TYPE_NONE == MQTT_ERROR_TYPE_NONE);
+static_assert(mqtt::disconnect_codes::ERROR_TYPE_TCP_TRANSPORT == MQTT_ERROR_TYPE_TCP_TRANSPORT);
+static_assert(mqtt::disconnect_codes::ERROR_TYPE_CONNECTION_REFUSED == MQTT_ERROR_TYPE_CONNECTION_REFUSED);
+static_assert(mqtt::disconnect_codes::ESP_ERR_NO_MEM_CODE == ESP_ERR_NO_MEM);
+static_assert(mqtt::disconnect_codes::TLS_TCP_CLOSED_FIN == ESP_ERR_ESP_TLS_TCP_CLOSED_FIN);
+static_assert(mqtt::disconnect_codes::ERRNO_ENOMEM == ENOMEM);
+static_assert(mqtt::disconnect_codes::ERRNO_ENOBUFS == ENOBUFS);
+
+static void record_disconnect_error(const esp_mqtt_error_codes_t *error) {
+  // A failed SUBSCRIBE is reported in MQTT_EVENT_SUBSCRIBED's error handle and drops nothing.
+  if (error == NULL || error->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED) {
+    return;
+  }
+  disconnect_error.seen = true;
+  disconnect_error.error_type = error->error_type;
+  disconnect_error.esp_tls_last_esp_err = error->esp_tls_last_esp_err;
+  disconnect_error.esp_transport_sock_errno = error->esp_transport_sock_errno;
+  disconnect_error.connect_return_code = error->connect_return_code;
+}
+
+static void record_connect() {
+  connection_up_since_us = esp_timer_get_time();
+  connection_interface = NetworkManager::active_interface();
+  connection_interface_losses = NetworkManager::losses(connection_interface);
+  disconnect_error = {};
+}
+
+// Classify the disconnect, count it and keep its record. esp-mqtt sends MQTT_EVENT_DISCONNECTED for a failed connect
+// attempt too, so this sees those as well (connected_ms 0).
+static void record_disconnect(bool requested) {
+  int64_t now_us = esp_timer_get_time();
+  bool was_connected = connection_up_since_us != 0;
+  mqtt::DisconnectInputs inputs;
+  inputs.error = disconnect_error;
+  inputs.requested = requested;
+  inputs.network_lost = was_connected && NetworkManager::losses(connection_interface) != connection_interface_losses;
+
+  mqtt::DisconnectRecord record;
+  record.reason = mqtt::classify_disconnect(inputs);
+  record.uptime_ms = static_cast<uint32_t>(now_us / 1000);
+  record.connected_ms = was_connected ? static_cast<uint32_t>(std::max<int64_t>((now_us - connection_up_since_us) / 1000, 1)) : 0;
+  record.heap_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  record.heap_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  record.error_type = static_cast<uint8_t>(disconnect_error.error_type);
+  record.tls_err = disconnect_error.esp_tls_last_esp_err;
+  record.sock_errno = disconnect_error.esp_transport_sock_errno;
+  record.connect_return_code = static_cast<uint8_t>(disconnect_error.connect_return_code);
+  NetworkManager::Interface interface = was_connected ? connection_interface : NetworkManager::active_interface();
+  record.interface = static_cast<uint8_t>(interface);
+  if (inputs.network_lost && interface == NetworkManager::Interface::WIFI) {
+    record.wifi_reason = NetworkManager::last_wifi_disconnect_reason();
+  }
+  disconnect_log.push(record);
+
+  PanelMetrics::mqtt_disconnects_by_reason[static_cast<size_t>(record.reason)].add();
+  if (was_connected) {
+    PanelMetrics::mqtt_last_connection_seconds.set(static_cast<int32_t>(record.connected_ms / 1000));
+  }
+  connection_up_since_us = 0;
+  disconnect_error = {};
+}
+
+// Log the disconnects that could not be logged when they happened. Called once connected, so the lines are queued
+// for MQTT. One line each, at most DISCONNECT_LOG_LENGTH, which leaves room in the 16-line log queue.
+static void report_disconnects() {
+  disconnect_log.take_unreported([](const mqtt::DisconnectRecord &r, uint32_t lost) {
+    if (lost > 0) {
+      ESP_LOGW("MqttManager", "MQTT disconnect history: %lu older records were overwritten before they could be reported.", lost);
+    }
+    ESP_LOGW("MqttManager",
+             "MQTT disconnect at %lu ms: reason %s, up %lu ms, x%u, iface %s, wifi_reason %u, error_type %u, tls_err 0x%lx, errno %ld, connack %u, internal heap free %lu largest %lu.",
+             r.uptime_ms, mqtt::disconnect_reason_name(r.reason), r.connected_ms, r.repeats,
+             NetworkManager::interface_name(static_cast<NetworkManager::Interface>(r.interface)), r.wifi_reason, r.error_type,
+             static_cast<unsigned long>(r.tls_err), static_cast<long>(r.sock_errno), r.connect_return_code, r.heap_free, r.heap_largest);
+  });
+}
+
 static EspMqttTransport transport;
 static mqtt::Subscriptions subscriptions(transport, subscriptions_hooks(), subscriptions_limits());
 
@@ -424,6 +521,7 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
   case MQTT_EVENT_CONNECTED:
     MqttManager::_connected = true;
     PanelMetrics::mqtt_connects.add();
+    record_connect();
     {
       // Turn off Nagle's algorithm on the broker connection. With it on, a small packet such as a
       // SUBSCRIBE is held back until everything sent before it has been acknowledged, and the panel
@@ -443,6 +541,8 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
     // mqtt_subs to publish the retained "online" status for this one, before its SUBSCRIBEs.
     MqttManager::_online_update_generation++;
     ESP_LOGI("MqttManager", "Connected to MQTT server. Online status generation %lu.", MqttManager::_online_update_generation.load());
+    // Now that log lines reach MQTT again, say why the previous connections dropped.
+    report_disconnects();
 
     // Sessions are clean (disable_clean_session is not set), so the broker has dropped all
     // our subscriptions: subscribe to everything again, and there is nothing left to unsubscribe
@@ -469,9 +569,12 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
     subscriptions.on_data(EspMqttTransport::data_event(event));
     break;
 
-  case MQTT_EVENT_DISCONNECTED:
+  case MQTT_EVENT_DISCONNECTED: {
     MqttManager::_connected = false;
     PanelMetrics::mqtt_disconnects.add();
+    // Read the flag here, but only clear it below where the reconnect is decided.
+    bool requested = MqttManager::_reconnect_on_disconnect.load();
+    record_disconnect(requested);
     // Stop any online-status retry still running for the connection that just dropped. This
     // handler can be running on that very task — esp_mqtt_client_publish() dispatches
     // MQTT_EVENT_DISCONNECTED inline when its write fails — so it must never delete it.
@@ -487,9 +590,11 @@ void MqttManager::_handle_event(int32_t event_id, void *event_data) {
       }
     }
     break;
+  }
 
   case MQTT_EVENT_ERROR:
     ESP_LOGI("MqttManager", "MQTT_EVENT_ERROR");
+    record_disconnect_error(event->error_handle);
     if (event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
       if (event->error_handle->esp_tls_last_esp_err != 0) {
         ESP_LOGE("MqttManager", "Error report from esp-tls!");

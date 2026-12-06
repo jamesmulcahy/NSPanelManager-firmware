@@ -52,10 +52,12 @@ void NetworkManager::_event_handler(void *arg, esp_event_base_t event_base, int3
       break;
     case IP_EVENT_STA_LOST_IP:
       _wifi_has_ip = false;
+      _wifi_losses++;
       cause = "Wi-Fi lost its IP";
       break;
     case IP_EVENT_ETH_LOST_IP:
       _eth_has_ip = false;
+      _eth_losses++;
       cause = "Ethernet lost its IP";
       break;
     default:
@@ -64,10 +66,14 @@ void NetworkManager::_event_handler(void *arg, esp_event_base_t event_base, int3
   } else if (event_base == WIFI_EVENT) {
     // The lost-IP event only follows a disconnect after a long timer, so the link event clears it.
     _wifi_has_ip = false;
+    // Stored before the count, so a reader that sees the new count sees this reason.
+    _last_wifi_reason = ((wifi_event_sta_disconnected_t *)event_data)->reason;
+    _wifi_losses++;
     cause = "Wi-Fi disconnected";
 #ifdef NSPM_HAS_ETH
   } else if (event_base == ETH_EVENT) {
     _eth_has_ip = false;
+    _eth_losses++;
     cause = event_id == ETHERNET_EVENT_STOP ? "Ethernet stopped" : "Ethernet link down";
 #endif
   } else {
@@ -152,6 +158,21 @@ void NetworkManager::mac(uint8_t out[6]) {
 
 const char *NetworkManager::mac_string() {
   return WiFiManager::mac_string();
+}
+
+uint32_t NetworkManager::losses(Interface interface) {
+  switch (interface) {
+  case Interface::WIFI:
+    return _wifi_losses;
+  case Interface::ETHERNET:
+    return _eth_losses;
+  default:
+    return 0;
+  }
+}
+
+uint8_t NetworkManager::last_wifi_disconnect_reason() {
+  return _last_wifi_reason;
 }
 
 void NetworkManager::set_interface_change_listener(void (*listener)(Interface from, Interface to)) {
