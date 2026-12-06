@@ -10,6 +10,7 @@
 #include <NextionTerminal.hpp>
 #if defined(BOARD_CUSTOM)
 #include <DsiDisplay.hpp>
+#include <ScreenRecorder.hpp>
 #endif
 #include <PanelClock.hpp>
 #include <Theme.hpp>
@@ -178,6 +179,11 @@ bool LvglRenderer::post(std::function<void()> work) {
 }
 
 void LvglRenderer::inject_touch(bool down, uint16_t x, uint16_t y) {
+#if defined(BOARD_CUSTOM)
+  // Every touch the UI is offered, from the GT911 and from lvgl_tap, goes to a running screencast. Called from
+  // more than one task; on_touch() is a no-op while not recording and never blocks.
+  ScreenRecorder::on_touch(down, x, y);
+#endif
   if (LvglRenderer::touch_filter != nullptr && LvglRenderer::touch_filter(down, x, y)) {
     return;
   }

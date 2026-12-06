@@ -18,7 +18,8 @@
  *   screenrec:    (prio 2, core 0) frame-rate gate -> JPEG engine -> one of SLOTS output slots (PSRAM)
  *   screencast:   (prio 2, core 0) sends the newest slot and the touches, bounded; ends the recording when
  *                 the client is gone
- *   touch task:   on_touch() pushes into a lock-free ring while recording
+ *   any task:     on_touch() (from LvglRenderer::inject_touch: the touch task and lvgl_tap) pushes into a
+ *                 lock-free multi-producer ring while recording
  *
  * One client at a time. Nothing here runs, and nothing is allocated, until the first /screencast.
  */

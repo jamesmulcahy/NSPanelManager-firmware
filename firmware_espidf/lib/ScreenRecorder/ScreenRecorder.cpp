@@ -81,7 +81,7 @@ std::atomic<bool> touches_flag{false};
 std::atomic<bool> busy{false}; // A client has the stream (or is about to)
 std::atomic<bool> session_pending{false};
 Session session;
-SpscRing<TouchEvent, 64> touch_ring;
+MpscRing<TouchEvent, 64> touch_ring;
 
 uint32_t ticks_for_us(int64_t us) { return delay_ticks(us, 1000000 / configTICK_RATE_HZ); }
 

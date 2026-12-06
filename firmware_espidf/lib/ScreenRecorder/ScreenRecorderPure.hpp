@@ -206,39 +206,68 @@ struct TouchEvent {
   bool down;
 };
 
-// Single producer (the touch task), single consumer (the streamer), lock-free. A full ring drops the new
-// event (counted), so the producer never waits.
+// Any number of producers (the touch task, and whichever task runs an lvgl_tap), one consumer (the streamer).
+// Lock-free, and a bounded sequence-numbered ring (after Vyukov): a producer claims a slot with a CAS on the
+// head and publishes it by setting the slot's sequence, so the consumer never sees a half-written event and no
+// producer ever waits for another (a producer preempted mid-write only delays that one event). A full ring
+// drops the new event (counted), so a producer never waits for the consumer either.
 template <typename T, size_t N>
-class SpscRing {
+class MpscRing {
   static_assert((N & (N - 1)) == 0, "N must be a power of two");
 
 public:
-  bool push(const T &value) {
-    const size_t head = _head.load(std::memory_order_relaxed);
-    if (head - _tail.load(std::memory_order_acquire) >= N) {
-      _dropped.fetch_add(1, std::memory_order_relaxed);
-      return false;
+  MpscRing() {
+    for (size_t i = 0; i < N; i++) {
+      _cells[i].seq.store(i, std::memory_order_relaxed);
     }
-    _items[head & (N - 1)] = value;
-    _head.store(head + 1, std::memory_order_release);
-    return true;
   }
-  bool pop(T *value) {
-    const size_t tail = _tail.load(std::memory_order_relaxed);
-    if (tail == _head.load(std::memory_order_acquire)) {
-      return false;
+  bool push(const T &value) {
+    size_t pos = _head.load(std::memory_order_relaxed);
+    for (;;) {
+      Cell &cell = _cells[pos & (N - 1)];
+      const intptr_t diff = static_cast<intptr_t>(cell.seq.load(std::memory_order_acquire)) - static_cast<intptr_t>(pos);
+      if (diff == 0) {
+        if (_head.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) {
+          cell.value = value;
+          cell.seq.store(pos + 1, std::memory_order_release);
+          return true;
+        }
+        // pos was reloaded by the failed CAS; try again
+      } else if (diff < 0) {
+        _dropped.fetch_add(1, std::memory_order_relaxed);
+        return false; // The consumer has not freed this slot yet: full
+      } else {
+        pos = _head.load(std::memory_order_relaxed);
+      }
     }
-    *value = _items[tail & (N - 1)];
-    _tail.store(tail + 1, std::memory_order_release);
+  }
+  // Consumer only.
+  bool pop(T *value) {
+    Cell &cell = _cells[_tail & (N - 1)];
+    if (cell.seq.load(std::memory_order_acquire) != _tail + 1) {
+      return false; // Empty, or the producer has claimed the slot and not finished writing it
+    }
+    *value = cell.value;
+    cell.seq.store(_tail + N, std::memory_order_release);
+    _tail++;
     return true;
   }
   // Consumer only: forget everything queued.
-  void clear() { _tail.store(_head.load(std::memory_order_acquire), std::memory_order_release); }
+  void clear() {
+    T ignored;
+    while (pop(&ignored)) {
+    }
+  }
   uint32_t dropped() const { return _dropped.load(std::memory_order_relaxed); }
 
 private:
-  T _items[N];
-  std::atomic<size_t> _head{0}, _tail{0};
+  struct Cell {
+    std::atomic<size_t> seq;
+    T value;
+  };
+  Cell _cells[N];
+  std::atomic<size_t> _head{0};
+  size_t _tail = 0; // Consumer only
   std::atomic<uint32_t> _dropped{0};
 };
 

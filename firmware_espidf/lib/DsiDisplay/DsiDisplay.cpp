@@ -257,7 +257,6 @@ void DsiDisplay::_touch_task(void *param) {
     }
     down = pressed;
     // A release comes at the last point the finger was.
-    ScreenRecorder::on_touch(pressed, last_x, last_y); // Only does anything while a screencast has touches on
     if (DsiDisplay::on_touch != nullptr) {
       DsiDisplay::on_touch(pressed, last_x, last_y);
     }
