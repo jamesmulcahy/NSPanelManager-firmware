@@ -14,15 +14,18 @@
  * 16 bits at 16 kHz, MCLK 256 x fs (4.096 MHz), the P4 the I2S master and the ES7210 the slave.
  *
  *   MCLK GPIO 13, BCLK GPIO 12, WS GPIO 10, ES7210 SDOUT -> P4 GPIO 11
- *   (P4 -> ES8311 on GPIO 9 is the playback side, unused, as is the speaker amplifier's enable, GPIO 53)
+ *
+ * I2S 0 is BoardAudio's, shared with the speaker (lib/Speaker, P4 -> ES8311 on GPIO 9): the microphones'
+ * RX channel runs on the speaker's TX clocks, so the two can run at once. See BoardAudio.hpp.
  *
  * The ES7210's inputs: MIC1 the front-left microphone, MIC2 the front-right, MIC3 the ES8311's output
  * looped back (the reference for echo cancellation), MIC4 not connected. The TDM slots carry MIC1, MIC3,
  * MIC2, MIC4, in that order (Waveshare's, verified on their hardware); record() hands back MIC1, MIC2 and
  * the reference.
  *
- * Nothing starts at boot. The capture task, the I2S channel and the codec come up on the first record(),
- * and between recordings the ES7210 is powered down and I2S stopped. The I2S reads run on the capture
+ * Nothing starts at boot. The capture task, the I2S channels and the codec come up on the first record(),
+ * and between recordings the ES7210 is powered down and the RX channel stopped (and the clocks too, unless
+ * the speaker is playing). The I2S reads run on the capture
  * task, not the caller's.
  *
  * Processing (on the capture task, as the audio comes in). The voice path (MODE_VOICE, what the recorder

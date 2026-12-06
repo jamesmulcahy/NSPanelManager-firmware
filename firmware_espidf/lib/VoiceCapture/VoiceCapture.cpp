@@ -1,12 +1,12 @@
 #if defined(BOARD_CUSTOM)
 #include "VoiceCapture.hpp"
 
+#include <BoardAudio.hpp>
 #include <BoardI2c.hpp>
 #include <ConfigManager.hpp>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <driver/i2s_tdm.h>
 #include <es7210_adc.h>
 #include <esp_codec_dev.h>
 #include <esp_codec_dev_defaults.h>
@@ -20,16 +20,13 @@
 static const char *TAG = "VoiceCapture";
 
 // Waveshare's schematic and board definition (waveshare/waveshare_boards 0.3.7, esp32_p4_wifi6_touch_lcd_4b).
-static constexpr int I2S_PORT = 0;
-static constexpr gpio_num_t I2S_MCLK_GPIO = GPIO_NUM_13;
-static constexpr gpio_num_t I2S_BCLK_GPIO = GPIO_NUM_12;
-static constexpr gpio_num_t I2S_WS_GPIO = GPIO_NUM_10;
-static constexpr gpio_num_t I2S_DIN_GPIO = GPIO_NUM_11; // ES7210 SDOUT
+// The I2S side (I2S 0, its pins, the frame format and the DMA) is BoardAudio's, shared with the speaker.
 static constexpr uint8_t ES7210_ADDRESS = 0x40;         // 7-bit; esp_codec_dev takes it shifted (0x80)
 static constexpr uint8_t ES8311_ADDRESS = 0x18;
 static constexpr int I2C_HZ = 100000;
-static constexpr int MCLK_MULTIPLE = 256; // 4.096 MHz at 16 kHz
-static constexpr int SLOTS = 4;
+static constexpr int MCLK_MULTIPLE = BoardAudio::MCLK_MULTIPLE; // 4.096 MHz at 16 kHz
+static constexpr int SLOTS = BoardAudio::SLOTS;
+static_assert(VoiceCapture::SAMPLE_RATE == BoardAudio::SAMPLE_RATE, "the microphones run at the bus's rate");
 // Where each TDM slot goes in a recording: MIC1, MIC3 (the reference), MIC2, MIC4 (not connected, dropped).
 static constexpr int SLOT_CHANNEL[SLOTS] = {VoiceCapture::MIC1, VoiceCapture::REF, VoiceCapture::MIC2, -1};
 static constexpr const char *SLOT_NAME[SLOTS] = {"MIC1", "MIC3 (ref)", "MIC2", "MIC4 (NC)"};
@@ -44,15 +41,12 @@ static_assert(CHUNK_FRAMES % GSC_FRAMES == 0 && CHUNK_FRAMES % NS_FRAMES == 0, "
 // 20 ms (320 frames) is not a whole number of GSC frames, so the streaming start()/stop() of phase 2
 // (a sink fed 320-frame mono chunks) keeps these 40 ms chunks and hands each one's output to its sink
 // as two halves; the Pipeline below already keeps every stage's state from one chunk to the next.
-// The DMA in 20 ms buffers (2,560 bytes each: a DMA buffer is at most 4,092), 8 of them (160 ms): how long
-// the capture task may be held up, a 40 ms chunk's processing included.
-static constexpr size_t DMA_FRAMES = VoiceCapture::SAMPLE_RATE / 50;
-static constexpr uint32_t DMA_DESCRIPTORS = 8;
+// The DMA (BoardAudio's RX) is in 20 ms buffers (2,560 bytes each: a DMA buffer is at most 4,092), 8 of them
+// (160 ms): how long the capture task may be held up, a 40 ms chunk's processing included.
 // Dropped after the ES7210 is enabled: its start (and its high-pass filter settling) clicks.
 static constexpr size_t SETTLE_FRAMES = VoiceCapture::SAMPLE_RATE / 10;
 
 // esp_codec_dev's handles, after _init_codec(). Only the capture task uses them.
-static i2s_chan_handle_t rx_channel = nullptr;
 static const audio_codec_data_if_t *data_if = nullptr;
 static const audio_codec_ctrl_if_t *ctrl_if = nullptr;
 static const audio_codec_if_t *codec_if = nullptr;
@@ -243,7 +237,7 @@ esp_err_t VoiceCapture::_init_codec() {
     return ESP_FAIL;
   }
   // The IDs: the ES7210's 0x3D-0x3F (chip ID 0x72 0x10 by its datasheet, then the version), the ES8311's
-  // 0xFD-0xFE (0x83 0x11). The ES8311 is only looked at: it plays, and nothing plays yet.
+  // 0xFD-0xFE (0x83 0x11). The ES8311 is only looked at here: lib/Speaker drives it.
   if (i2c_master_probe(bus, ES7210_ADDRESS, 50) != ESP_OK) {
     ESP_LOGE(TAG, "No ES7210 on I2C 0x%02X.", ES7210_ADDRESS);
     return ESP_ERR_NOT_FOUND;
@@ -251,44 +245,15 @@ esp_err_t VoiceCapture::_init_codec() {
   ESP_LOGI(TAG, "ES7210 on 0x%02X: chip ID %02X %02X, version %02X.", ES7210_ADDRESS, read_register(bus, ES7210_ADDRESS, 0x3D) & 0xFF,
            read_register(bus, ES7210_ADDRESS, 0x3E) & 0xFF, read_register(bus, ES7210_ADDRESS, 0x3F) & 0xFF);
   if (i2c_master_probe(bus, ES8311_ADDRESS, 50) == ESP_OK) {
-    ESP_LOGI(TAG, "ES8311 on 0x%02X: chip ID %02X %02X (playback, not used).", ES8311_ADDRESS, read_register(bus, ES8311_ADDRESS, 0xFD) & 0xFF,
+    ESP_LOGI(TAG, "ES8311 on 0x%02X: chip ID %02X %02X (playback, lib/Speaker).", ES8311_ADDRESS, read_register(bus, ES8311_ADDRESS, 0xFD) & 0xFF,
              read_register(bus, ES8311_ADDRESS, 0xFE) & 0xFF);
   } else {
     ESP_LOGW(TAG, "No ES8311 on I2C 0x%02X.", ES8311_ADDRESS);
   }
 
-  // RX only, the P4 the master: it drives MCLK, BCLK and WS. esp_codec_dev sets the slots and clock again
-  // on every esp_codec_dev_open(), from the stream's format.
-  i2s_chan_config_t channel_config = I2S_CHANNEL_DEFAULT_CONFIG(I2S_PORT, I2S_ROLE_MASTER);
-  channel_config.dma_desc_num = DMA_DESCRIPTORS;
-  channel_config.dma_frame_num = DMA_FRAMES;
-  esp_err_t err = i2s_new_channel(&channel_config, NULL, &rx_channel);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "I2S %d RX channel: %s", (int)I2S_PORT, esp_err_to_name(err));
-    rx_channel = nullptr;
-    return err;
-  }
-  i2s_tdm_config_t tdm_config = {};
-  tdm_config.clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(SAMPLE_RATE);
-  tdm_config.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
-  tdm_config.slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO,
-                                                            static_cast<i2s_tdm_slot_mask_t>(I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3));
-  tdm_config.gpio_cfg.mclk = I2S_MCLK_GPIO;
-  tdm_config.gpio_cfg.bclk = I2S_BCLK_GPIO;
-  tdm_config.gpio_cfg.ws = I2S_WS_GPIO;
-  tdm_config.gpio_cfg.dout = I2S_GPIO_UNUSED;
-  tdm_config.gpio_cfg.din = I2S_DIN_GPIO;
-  err = i2s_channel_init_tdm_mode(rx_channel, &tdm_config);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "I2S TDM mode: %s", esp_err_to_name(err));
-    VoiceCapture::_deinit_codec();
-    return err;
-  }
-
-  audio_codec_i2s_cfg_t i2s_config = {};
-  i2s_config.port = I2S_PORT;
-  i2s_config.rx_handle = rx_channel;
-  data_if = audio_codec_new_i2s_data(&i2s_config);
+  // The data goes through BoardAudio's RX channel, which runs on the speaker's TX clocks (see BoardAudio.hpp):
+  // opening the codec device acquires the bus, closing it releases it. Nothing here reconfigures I2S.
+  data_if = BoardAudio::new_capture_data_if();
   audio_codec_i2c_cfg_t i2c_config = {};
   i2c_config.port = I2C_NUM_1;
   i2c_config.addr = ES7210_CODEC_DEFAULT_ADDR; // 0x40 << 1
@@ -324,7 +289,7 @@ esp_err_t VoiceCapture::_init_codec() {
     VoiceCapture::_deinit_codec();
     return ESP_ERR_NO_MEM;
   }
-  ESP_LOGI(TAG, "ES7210 ready: I2S %d TDM RX, %lu Hz, %d slots of 16 bits, MCLK %lu Hz (esp_codec_dev %s).", (int)I2S_PORT,
+  ESP_LOGI(TAG, "ES7210 ready: I2S 0 TDM RX, %lu Hz, %d slots of 16 bits, MCLK %lu Hz (esp_codec_dev %s).",
            (unsigned long)SAMPLE_RATE, SLOTS, (unsigned long)(SAMPLE_RATE * MCLK_MULTIPLE), esp_codec_dev_get_version());
   return ESP_OK;
 }
@@ -345,10 +310,6 @@ void VoiceCapture::_deinit_codec() {
   if (data_if != nullptr) {
     audio_codec_delete_data_if(data_if);
     data_if = nullptr;
-  }
-  if (rx_channel != nullptr) {
-    i2s_del_channel(rx_channel);
-    rx_channel = nullptr;
   }
 }
 
@@ -775,6 +736,7 @@ esp_err_t VoiceCapture::_capture(Request *request) {
   int ret = esp_codec_dev_open(codec_dev, &format);
   if (ret != ESP_CODEC_DEV_OK) {
     ESP_LOGE(TAG, "Codec did not open: %d.", ret);
+    esp_codec_dev_close(codec_dev); // Releases the bus if the open got that far
     heap_caps_free(tdm);
     pipeline.stop();
     return ESP_FAIL;
