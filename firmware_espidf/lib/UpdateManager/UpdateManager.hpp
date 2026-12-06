@@ -64,6 +64,15 @@ private:
   static void _task_reboot(void *param);
 
   /**
+   * Start an update task as _current_update_task. Its stack comes from internal RAM, and with that
+   * fragmented the task cannot be created: this says so, with the heap numbers that explain it,
+   * rather than drop the command without a trace. _current_update_task stays NULL then, so that
+   * the next command can retry.
+   * @return true if the task was created.
+   */
+  static bool _start_update_task(TaskFunction_t task, const char *name);
+
+  /**
    * @brief Handle events triggered from Nextion display.
    */
   static void _nextion_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
