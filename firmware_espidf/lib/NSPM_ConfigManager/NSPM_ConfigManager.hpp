@@ -105,6 +105,8 @@ private:
    * @brief sending request_requests to any manager.
    */
   static void _task_send_register_request(void *arg);
+  /** _task_send_register_request's work: publish register_request every 5 s until register_accept arrives. */
+  static void _send_register_requests_until_accepted();
 
   /**
    * @brief Spawn the register-request task if it isn't already running, and
