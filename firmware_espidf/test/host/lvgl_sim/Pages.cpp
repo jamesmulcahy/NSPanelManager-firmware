@@ -436,6 +436,72 @@ static void build_saver_datetime_calendar_bg(lv_obj_t *root, bool landscape) {
   ScreensaverView::show(saver);
 }
 
+// The to-do card. Lists as ScreensaverPage fills them: the first open items in HA's order, and the due line
+// through todo_due_text. Shown after `turns` turns of the rotation (weather first, then each eligible list).
+static ScreensaverTodoCard todo_card(const char *name, int open, std::vector<std::string> next, const char *due = "", ScreensaverTodoCard::Urgency urgency = ScreensaverTodoCard::Urgency::NONE) {
+  ScreensaverTodoCard card;
+  card.eligible = open > 0;
+  card.name = name;
+  card.open_count = open;
+  card.next = std::move(next);
+  card.due = due;
+  card.urgency = urgency;
+  return card;
+}
+static void saver_todo(lv_obj_t *root, bool landscape, std::vector<ScreensaverTodoCard> lists, int turns = 1, bool background = true) {
+  ScreensaverView::build(root, landscape);
+  saver_mock();
+  saver.background = background;
+  saver.base_seconds = 10;
+  saver.cards = {{ScreensaverCardType::TODO, 15}};
+  saver.todos = std::move(lists);
+  ScreensaverView::show(saver);
+  for (int i = 0; i < turns; i++) {
+    ScreensaverView::next_card();
+  }
+}
+using Urgency = ScreensaverTodoCard::Urgency;
+static const std::vector<std::string> ROUTINE = {"Brush teeth", "Get dressed", "Shoes & bag", "Pack lunch"};
+static void build_saver_todo_1(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 1, {"Brush teeth"})}); }
+static void build_saver_todo_5(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 5, ROUTINE, "by 7:55 AM")}); }
+static void build_saver_todo_3(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 3, {"Brush teeth", "Get dressed", "Shoes & bag"})}); }
+static void build_saver_todo_wrap(lv_obj_t *root, bool landscape) {
+  saver_todo(root, landscape,
+             {todo_card("Oliver's Routine", 3, {"Brush your teeth for two whole minutes and rinse the sink out properly afterwards", "Get dressed for school", "Shoes & bag"}, "in 12 min")});
+}
+static void build_saver_todo_due_12(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 3, ROUTINE, "in 12 min")}); }
+static void build_saver_todo_due_3(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 3, ROUTINE, "in 3 min", Urgency::SOON)}); }
+static void build_saver_todo_due_by(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 3, ROUTINE, "by 7:55 AM")}); }
+static void build_saver_todo_late(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 3, ROUTINE, "5 min late", Urgency::LATE)}); }
+static void build_saver_todo_plain(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, {todo_card("Oliver's Routine", 5, ROUTINE, "in 3 min", Urgency::SOON)}, 1, false); }
+// Two lists in the rotation: weather, list one, list two. Each card is rendered.
+static std::vector<ScreensaverTodoCard> two_lists() {
+  return {todo_card("Oliver's Routine", 3, {"Brush teeth", "Get dressed", "Shoes & bag"}, "in 12 min"),
+          todo_card("Alex's Routine", 4, {"Wake up", "Breakfast", "Pack lunch", "Water bottle"}, "by 7:55 AM")};
+}
+static void build_saver_todo_two_a(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, two_lists(), 1); }
+static void build_saver_todo_two_b(lv_obj_t *root, bool landscape) { saver_todo(root, landscape, two_lists(), 2); }
+// A list that is done drops out of the rotation: the update empties list one, so the card turns to the next.
+static void update_saver_todo_done() {
+  saver.todos[0] = todo_card("Oliver's Routine", 0, {});
+  ScreensaverView::show(saver);
+}
+// The date-time screensaver with only a to-do card and no list open: the centred clock, then the header and card
+// when a list opens.
+static void build_saver_datetime_todo_none(lv_obj_t *root, bool landscape) {
+  ScreensaverView::build(root, landscape);
+  saver_mock();
+  saver.weather = false;
+  saver.background = false;
+  saver.cards = {{ScreensaverCardType::TODO, 15}};
+  saver.todos = {todo_card("Oliver's Routine", 0, {}), todo_card("Alex's Routine", 0, {})};
+  ScreensaverView::show(saver);
+}
+static void update_saver_todo_opens() {
+  saver.todos[1] = todo_card("Alex's Routine", 2, {"Wake up", "Breakfast"}, "in 12 min");
+  ScreensaverView::show(saver);
+}
+
 // The energy card, through the page's formatting (EnergyFormat): $9.38 a day at 3.6 kW, 6 lights on.
 static EnergyValues energy_values() {
   EnergyValues v;
@@ -1035,6 +1101,18 @@ const std::vector<PageCase> &page_cases() {
       {"screensaver-calendar-plain", build_saver_calendar_plain, nullptr, nullptr},
       {"screensaver-datetime-calendar", build_saver_datetime_calendar, "clock 12:34 -> 12:35", update_saver_tick},
       {"screensaver-datetime-calendar-bg", build_saver_datetime_calendar_bg, nullptr, nullptr},
+      {"screensaver-todo-1", build_saver_todo_1, nullptr, nullptr},
+      {"screensaver-todo-3", build_saver_todo_3, nullptr, nullptr},
+      {"screensaver-todo-5", build_saver_todo_5, nullptr, nullptr},
+      {"screensaver-todo-wrap", build_saver_todo_wrap, nullptr, nullptr},
+      {"screensaver-todo-due-in-12", build_saver_todo_due_12, nullptr, nullptr},
+      {"screensaver-todo-due-in-3", build_saver_todo_due_3, nullptr, nullptr},
+      {"screensaver-todo-due-by", build_saver_todo_due_by, nullptr, nullptr},
+      {"screensaver-todo-late", build_saver_todo_late, nullptr, nullptr},
+      {"screensaver-todo-plain", build_saver_todo_plain, nullptr, nullptr},
+      {"screensaver-todo-two-first", build_saver_todo_two_a, "list one done: turns to list two", update_saver_todo_done},
+      {"screensaver-todo-two-second", build_saver_todo_two_b, nullptr, nullptr},
+      {"screensaver-datetime-todo-none", build_saver_datetime_todo_none, "list two opens: header and card", update_saver_todo_opens},
       {"screensaver-energy", build_saver_energy, "lights 6 -> 16, alert", update_saver_energy_alert},
       {"screensaver-energy-alert", build_saver_energy_alert, nullptr, nullptr},
       {"screensaver-energy-no-price", build_saver_energy_no_price, nullptr, nullptr},

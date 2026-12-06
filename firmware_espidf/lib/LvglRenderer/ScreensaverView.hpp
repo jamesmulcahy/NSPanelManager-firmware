@@ -1,6 +1,7 @@
 #pragma once
 #include "EnergyFormat.hpp"
 #include "Theme.hpp"
+#include "TodoDue.hpp"
 #include <atomic>
 #include <cstdint>
 #include <lvgl.h>
@@ -23,8 +24,10 @@
 // A card is built whenever it is configured, but takes its turn only while it has something to show:
 // the now-playing card joins the rotation while its player plays (ScreensaverState::now_playing_eligible).
 // That changes the rotation and nothing else, so playback starting or stopping never rebuilds the page.
-// The one exception is a DATETIME_* mode whose only card is now-playing: with nothing playing it is the
-// centred clock, and the header and card are built when playback starts.
+// The to-do cards work the same way: a to-do card entry expands, in its place, into one card per list that
+// is eligible (has open items), so a list filling or emptying changes the rotation and nothing else.
+// The one exception is a DATETIME_* mode whose every card is gated like that (now-playing, to-do) with none
+// eligible: it is the centred clock, and the header and cards are built when one becomes eligible.
 
 struct ForecastDay {
   std::string day;         // "Sat"
@@ -40,6 +43,7 @@ enum class ScreensaverCardType : uint8_t {
   CALENDAR = 1,
   ENERGY = 2,
   NOW_PLAYING = 3,
+  TODO = 4,
 };
 
 // One event: the time column and the title. `now`: under way (drawn in the accent colour).
@@ -65,6 +69,20 @@ struct NowPlayingState {
   // Keeps art's pixels valid (an LvglArt::Handle on the panel). The view holds it for as long as it
   // draws art: until a show() with other art, or until the view is deleted.
   std::shared_ptr<const void> art_hold;
+};
+
+constexpr int SCREENSAVER_MAX_TODO_CARDS = 3;
+
+// One to-do list's card. The page fills one per configured list, in config order.
+struct ScreensaverTodoCard {
+  bool eligible = false;         // In the rotation: state received, available and open_count > 0
+  std::string name;              // "Oliver's Routine"
+  int open_count = 0;            // "3 left"
+  std::vector<std::string> next; // Up to MAX_NEXT open items in list order; [0] is drawn large
+  static constexpr int MAX_NEXT = 4;
+  std::string due; // "in 12 min", "by 7:55 AM", "5 min late" (todo_due_text); "" draws no due line
+  using Urgency = TodoDueUrgency;
+  Urgency urgency = Urgency::NONE; // SOON: the due line in the warning colour; LATE: the alert colour
 };
 
 struct ScreensaverState {
@@ -100,6 +118,10 @@ struct ScreensaverState {
   // eligible, that is while its player is playing and not muted.
   bool now_playing_eligible = false;
   NowPlayingState now_playing;
+  // The to-do cards, one per configured list (at most SCREENSAVER_MAX_TODO_CARDS), in config order, eligible
+  // or not: one body is built for each, so the rotation changes as lists fill and empty but the page does
+  // not. Used only while a Card of type TODO is configured; a card's seconds is each list's time.
+  std::vector<ScreensaverTodoCard> todos;
 };
 
 class ScreensaverView {
@@ -107,7 +129,7 @@ public:
   // Any touch wakes the panel.
   static inline void (*on_touch)() = nullptr;
 
-  // The body turned to a card (also when it first shows one): `weather`, `calendar` or `energy`, and how long
+  // The body turned to a card (also when it first shows one): `weather`, `calendar`, `energy`, `now_playing` or `todo_1` .. `todo_3` (by the list's place in ScreensaverState::todos), and how long
   // it stays, in seconds. On the GUI task. For the page's log; the simulator leaves it unset.
   static inline void (*on_card)(const char *card, uint32_t seconds) = nullptr;
 
@@ -144,7 +166,7 @@ private:
     lv_obj_t *day, *icon, *max_min, *rain, *wind;
   };
   // The body's cards, each built once and shown in turn.
-  enum Body : uint8_t { WEATHER, CALENDAR, ENERGY, NOW_PLAYING, BODY_COUNT };
+  enum Body : uint8_t { WEATHER, CALENDAR, ENERGY, NOW_PLAYING, TODO_1, TODO_2, TODO_3, BODY_COUNT };
   struct Step {
     Body body;
     uint32_t ms;
@@ -155,16 +177,24 @@ private:
     lv_obj_t *row, *time, *summary;
   };
   static constexpr int CALENDAR_COLUMNS_MAX = 2;
+  // A to-do card: the list's name and count over the first open item (large), the next ones (small) and the due line.
+  struct TodoBody {
+    lv_obj_t *name, *count, *first, *more, *due_row, *due_icon, *due;
+    lv_obj_t *first_row, *next_row[ScreensaverTodoCard::MAX_NEXT - 1], *next[ScreensaverTodoCard::MAX_NEXT - 1];
+    int32_t room_with_due, room_without_due, small_h; // The height the small lines have, with and without the due line, and one's height
+  };
 
   static void _build_header(bool landscape, bool outside);
   static lv_obj_t *_build_weather(bool landscape);
   static lv_obj_t *_build_calendar(bool landscape);
   static lv_obj_t *_build_energy(bool landscape);
   static lv_obj_t *_build_now_playing(bool landscape);
+  static lv_obj_t *_build_todo(bool landscape, TodoBody &todo);
   static void _build_clock();
   static void _show_calendar(const ScreensaverState &state);
   static void _show_energy(const EnergyState &energy);
   static void _show_now_playing(const NowPlayingState &now_playing);
+  static void _show_todo(const TodoBody &body, const ScreensaverTodoCard &card);
   static void _set_sequence(const std::vector<Step> &sequence);
   static void _show_current();
   static void _rotate(lv_timer_t *timer);
@@ -229,4 +259,6 @@ private:
   static inline lv_obj_t *_np_artist = NULL;
   static inline lv_obj_t *_np_player_row = NULL;
   static inline lv_obj_t *_np_player = NULL;
+  // To-do cards: one per configured list.
+  static inline TodoBody _todo[SCREENSAVER_MAX_TODO_CARDS] = {};
 };

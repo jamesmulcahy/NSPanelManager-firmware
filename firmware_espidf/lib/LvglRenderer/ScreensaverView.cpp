@@ -57,6 +57,9 @@ void ScreensaverView::_forget(lv_event_t *) {
   ScreensaverView::_lights_text = ScreensaverView::_lights_alert = NULL;
   ScreensaverView::_np_art = ScreensaverView::_np_placeholder = NULL;
   ScreensaverView::_np_title = ScreensaverView::_np_artist = ScreensaverView::_np_player_row = ScreensaverView::_np_player = NULL;
+  for (TodoBody &todo : ScreensaverView::_todo) {
+    todo = TodoBody{};
+  }
 }
 
 // A card, or with no background just the layout: text straight on black, as screensaver2 does.
@@ -468,6 +471,91 @@ lv_obj_t *ScreensaverView::_build_now_playing(bool landscape) {
   return now;
 }
 
+// A checkbox and a label in a row, for the to-do card: the empty box of the to-do page, smaller for the small lines.
+static lv_obj_t *item_row(lv_obj_t *parent, bool large, lv_obj_t **label) {
+  lv_obj_t *row = Theme::group(parent, LV_FLEX_FLOW_ROW);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(row, large ? Theme::SPACE_L : Theme::SPACE_M, 0);
+  lv_obj_t *box = lv_obj_create(row);
+  lv_obj_remove_style_all(box);
+  lv_obj_remove_flag(box, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_size(box, Theme::px(large ? 24 : 16), Theme::px(large ? 24 : 16));
+  lv_obj_set_style_radius(box, Theme::RADIUS_BAR, 0);
+  lv_obj_set_style_border_width(box, Theme::px(large ? 3 : 2), 0);
+  lv_obj_set_style_border_color(box, large ? Theme::text() : Theme::muted(), 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
+  const lv_font_t *font = large ? Theme::title_font() : Theme::body_font();
+  *label = Theme::label(row, "", font, large ? Theme::text() : Theme::muted());
+  lv_obj_set_style_text_align(*label, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_width(*label, 0);
+  lv_obj_set_flex_grow(*label, 1);
+  if (large) {
+    // Two lines, then dots: whole words wrap, as LVGL breaks at spaces.
+    lv_label_set_long_mode(*label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(*label, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(*label, 2 * lv_font_get_line_height(font), 0);
+  } else {
+    lv_label_set_long_mode(*label, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(*label, lv_font_get_line_height(font));
+  }
+  return row;
+}
+
+// The to-do card: the list's name and "3 left", the first open item large (it wraps to two lines), the
+// next ones small, "+ 2 more" for what doesn't fit, and the due line at the bottom. How many small lines
+// fit is measured here, from the card as laid out; the lines themselves are shown and hidden by _show_todo.
+lv_obj_t *ScreensaverView::_build_todo(bool landscape, TodoBody &todo) {
+  (void)landscape;
+  lv_obj_t *page = body(ScreensaverView::_parent);
+  lv_obj_t *card = panel(page, ScreensaverView::_background);
+  lv_obj_set_width(card, lv_pct(100));
+  lv_obj_set_flex_grow(card, 1);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_gap(card, Theme::SPACE_M, 0);
+
+  lv_obj_t *header = Theme::group(card, LV_FLEX_FLOW_ROW);
+  lv_obj_set_width(header, lv_pct(100));
+  lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(header, Theme::SPACE_M, 0);
+  todo.name = one_line(header, Theme::title_font(), Theme::text(), false);
+  lv_obj_set_width(todo.name, 0);
+  lv_obj_set_flex_grow(todo.name, 1);
+  todo.count = Theme::label(header, "", Theme::body_font(), Theme::on());
+
+  lv_obj_t *list = Theme::group(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_width(list, lv_pct(100));
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_style_pad_gap(list, Theme::SPACE_M, 0);
+  todo.first_row = item_row(list, true, &todo.first);
+  for (int i = 0; i < ScreensaverTodoCard::MAX_NEXT - 1; i++) {
+    todo.next_row[i] = item_row(list, false, &todo.next[i]);
+  }
+  // "+ 2 more", in the place of a small line (as the calendar's last line).
+  todo.more = one_line(list, Theme::body_font(), Theme::muted(), false);
+
+  todo.due_row = reading(card, NSPM_ICON_TIMER_OUTLINE, &todo.due_icon, &todo.due, Theme::body_font());
+  lv_obj_set_width(todo.due_row, lv_pct(100));
+
+  // Measure with every line there to be laid out, then work out how many small lines the list has room for.
+  Ui::set_text(todo.first, "Wxyz");
+  Ui::set_text(todo.due, "in 12 min");
+  Ui::set_text(todo.more, "+ 1 more");
+  for (lv_obj_t *label : todo.next) {
+    Ui::set_text(label, "Wxyz");
+  }
+  lv_obj_update_layout(ScreensaverView::_parent);
+  const int32_t gap = Theme::SPACE_M;
+  const int32_t first_h = std::max<int32_t>(2 * lv_font_get_line_height(Theme::title_font()), Theme::px(24));
+  const int32_t small_h = lv_obj_get_height(todo.next_row[0]);
+  const int32_t list_h = lv_obj_get_height(list);
+  const int32_t room = list_h - first_h - gap;
+  todo.small_h = small_h;
+  todo.room_with_due = room;
+  todo.room_without_due = room + lv_obj_get_height(todo.due_row) + gap;
+  return page;
+}
+
 void ScreensaverView::_build_clock() {
   lv_obj_t *parent = ScreensaverView::_parent;
   // Outside temperature top left, the room's top right, the clock in the middle (screensaver2).
@@ -631,6 +719,49 @@ void ScreensaverView::_show_now_playing(const NowPlayingState &now_playing) {
   Ui::set_text(ScreensaverView::_np_player, now_playing.player);
 }
 
+// How many small lines fit in `room` pixels: they are `small_h` high with a gap between.
+static int lines_in(int32_t room, int32_t small_h) {
+  const int32_t gap = Theme::SPACE_M;
+  return room < small_h ? 0 : (int)((room + gap) / (small_h + gap));
+}
+
+void ScreensaverView::_show_todo(const TodoBody &todo, const ScreensaverTodoCard &card) {
+  if (todo.first == NULL) {
+    return;
+  }
+  Ui::set_text(todo.name, card.name);
+  Ui::set_text(todo.count, std::to_string(card.open_count) + " left");
+  const int items = std::min<int>((int)card.next.size(), ScreensaverTodoCard::MAX_NEXT);
+  Ui::set_visible(todo.first_row, items > 0);
+  Ui::set_text(todo.first, items > 0 ? card.next[0] : std::string());
+  const bool due = !card.due.empty();
+  Ui::set_visible(todo.due_row, due);
+  lv_color_t color = card.urgency == ScreensaverTodoCard::Urgency::LATE   ? Theme::danger()
+                     : card.urgency == ScreensaverTodoCard::Urgency::SOON ? Theme::warm()
+                                                                          : Theme::text();
+  Ui::set_text(todo.due, card.due);
+  Ui::set_text_color(todo.due, color);
+  Ui::set_text_color(todo.due_icon, card.urgency == ScreensaverTodoCard::Urgency::NONE ? Theme::muted() : color);
+  // The small lines: as many of the next items as fit. When items are left out, the last slot is "+ N more"
+  // (the first, large item counts as drawn).
+  // One slot more than there are small items to draw, for the "+ N more" line.
+  const int slots = std::min(lines_in(due ? todo.room_with_due : todo.room_without_due, todo.small_h), ScreensaverTodoCard::MAX_NEXT);
+  const int wanted = std::max(items - 1, 0);
+  int drawn = wanted;
+  if (card.open_count > 1 + wanted || wanted > slots) {
+    drawn = std::min(wanted, std::max(slots - 1, 0));
+  }
+  const int hidden = std::max(card.open_count - 1 - drawn, 0);
+  for (int i = 0; i < ScreensaverTodoCard::MAX_NEXT - 1; i++) {
+    Ui::set_visible(todo.next_row[i], i < drawn);
+    if (i < drawn) {
+      Ui::set_text(todo.next[i], card.next[i + 1]);
+    }
+  }
+  Ui::set_visible(todo.more, hidden > 0 && slots > 0 && items > 0);
+  Ui::set_text(todo.more, "+ " + std::to_string(hidden) + " more");
+}
+
 static const char *body_name(int body) {
   switch (body) {
   case 1:
@@ -639,6 +770,12 @@ static const char *body_name(int body) {
     return "energy";
   case 3:
     return "now_playing";
+  case 4:
+    return "todo_1";
+  case 5:
+    return "todo_2";
+  case 6:
+    return "todo_3";
   default:
     return "weather";
   }
@@ -731,6 +868,7 @@ void ScreensaverView::show(const ScreensaverState &state) {
   // while it has something to show: the now-playing card, while its player plays.
   std::vector<Step> sequence;
   int built = 0;
+  bool todo_seen = false; // Only the first to-do card entry counts: the lists would show twice
   if (state.weather) {
     sequence.push_back({WEATHER, card_ms(state.base_seconds)});
     built |= 1 << WEATHER;
@@ -747,10 +885,21 @@ void ScreensaverView::show(const ScreensaverState &state) {
         sequence.push_back({NOW_PLAYING, card_ms(card.seconds)});
       }
       built |= 1 << NOW_PLAYING;
+    } else if (card.type == ScreensaverCardType::TODO && !todo_seen) {
+      // One card per list, in its place: a list's body is built whether or not it is eligible, and
+      // takes its turn only while it is.
+      todo_seen = true;
+      const int lists = std::min<int>((int)state.todos.size(), SCREENSAVER_MAX_TODO_CARDS);
+      for (int i = 0; i < lists; i++) {
+        if (state.todos[i].eligible) {
+          sequence.push_back({(Body)(TODO_1 + i), card_ms(card.seconds)});
+        }
+        built |= 1 << (TODO_1 + i);
+      }
     }
   }
-  // The date-time screensaver with nothing to rotate (no cards, or only a now-playing card with nothing
-  // playing): the centred clock. That is the one case where playback starting or stopping builds the page.
+  // The date-time screensaver with nothing to rotate (no cards, or only gated cards, now-playing and to-do,
+  // with none eligible): the centred clock. That is the one case where a card becoming eligible builds the page.
   int bodies = !state.weather && sequence.empty() ? 0 : built;
 
   int layout = (state.weather ? 1 : 0) | (state.background ? 2 : 0) | bodies << 2;
@@ -785,6 +934,12 @@ void ScreensaverView::show(const ScreensaverState &state) {
         ScreensaverView::_bodies[NOW_PLAYING] = ScreensaverView::_build_now_playing(landscape);
         lv_obj_add_flag(ScreensaverView::_bodies[NOW_PLAYING], LV_OBJ_FLAG_HIDDEN);
       }
+      for (int i = 0; i < SCREENSAVER_MAX_TODO_CARDS; i++) {
+        if (bodies & (1 << (TODO_1 + i))) {
+          ScreensaverView::_bodies[TODO_1 + i] = ScreensaverView::_build_todo(landscape, ScreensaverView::_todo[i]);
+          lv_obj_add_flag(ScreensaverView::_bodies[TODO_1 + i], LV_OBJ_FLAG_HIDDEN);
+        }
+      }
       if (bodies & (1 << CALENDAR)) {
         // Built while the only body shown: it sizes its lines to the space it has.
         ScreensaverView::_bodies[CALENDAR] = ScreensaverView::_build_calendar(landscape);
@@ -810,6 +965,9 @@ void ScreensaverView::show(const ScreensaverState &state) {
   ScreensaverView::_show_calendar(state);
   ScreensaverView::_show_energy(state.energy);
   ScreensaverView::_show_now_playing(state.now_playing);
+  for (int i = 0; i < SCREENSAVER_MAX_TODO_CARDS && i < (int)state.todos.size(); i++) {
+    ScreensaverView::_show_todo(ScreensaverView::_todo[i], state.todos[i]);
+  }
   if (ScreensaverView::_bodies[WEATHER] == NULL) {
     return;
   }
