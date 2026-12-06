@@ -153,8 +153,9 @@ buffer until the *next* `show()` returns. The hardware JPEG engine (`esp_driver_
 place, with no copy; `show()` waits for it to let go of the old buffer before returning, at most 30 ms. If that runs
 out the frame is marked torn and dropped, so the screen never waits longer. Encoding runs on the `screenrec` task
 (priority 2, core 0), sending on `screencast` (priority 2, core 0), and the web server's own task is free
-meanwhile (`httpd_req_async_handler_begin`). A client that falls behind loses the older frames. The touch task
-queues the touches in a lock-free ring (64 entries) that the sender drains.
+meanwhile (`httpd_req_async_handler_begin`). A client that falls behind loses the older frames. Touches are queued by
+`LvglRenderer::inject_touch`, so the GT911 and scripted `lvgl_tap` touches are both included, in a lock-free
+multi-producer ring (64 entries) that the sender drains.
 
 While a client streams, the log has a line every 5 s: frames encoded, skipped (the fps cap, or a newer frame came
 first), torn, dropped and failed, the encode time (p50 and max), the longest `show()` wait, KB/s and send stalls.

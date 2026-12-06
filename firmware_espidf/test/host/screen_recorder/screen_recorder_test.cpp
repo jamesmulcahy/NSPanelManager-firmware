@@ -134,7 +134,7 @@ static void framing() {
 }
 
 static void ring() {
-  SpscRing<TouchEvent, 4> r;
+  MpscRing<TouchEvent, 4> r;
   TouchEvent e{};
   CHECK(!r.pop(&e));
   for (int i = 0; i < 4; i++) {
@@ -152,7 +152,7 @@ static void ring() {
   CHECK(r.push({8, 1, 2, true}) && r.pop(&e) && e.t_us == 8);
 
   // A producer and a consumer on two threads: every event arrives once, in order.
-  static SpscRing<TouchEvent, 64> big;
+  static MpscRing<TouchEvent, 64> big;
   const int total = 200000;
   std::thread producer([&] {
     for (int i = 0; i < total;) {
@@ -172,6 +172,33 @@ static void ring() {
   }
   producer.join();
   CHECK(ordered);
+
+  // Two producers (the touch task and an lvgl_tap) and a consumer: nothing is lost or duplicated, and each
+  // producer's own events stay in order. x carries the producer, t_us its sequence number.
+  static MpscRing<TouchEvent, 64> multi;
+  const int each = 100000;
+  auto produce = [&](uint16_t who) {
+    for (int i = 0; i < each;) {
+      if (multi.push({i, who, 0, false})) {
+        i++;
+      }
+    }
+  };
+  std::thread p0(produce, 0), p1(produce, 1);
+  int seen[2] = {0, 0};
+  bool in_order = true;
+  while (seen[0] < each || seen[1] < each) {
+    TouchEvent got;
+    if (multi.pop(&got)) {
+      in_order = in_order && got.x < 2 && got.t_us == seen[got.x];
+      seen[got.x & 1]++;
+    }
+  }
+  p0.join();
+  p1.join();
+  TouchEvent extra;
+  CHECK(in_order);
+  CHECK(!multi.pop(&extra));
 }
 
 static void stats() {
