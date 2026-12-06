@@ -42,6 +42,7 @@ typedef struct NSPanelMQTTManagerCommand__CoverCommand NSPanelMQTTManagerCommand
 typedef struct NSPanelMQTTManagerCommand__TileTap NSPanelMQTTManagerCommand__TileTap;
 typedef struct NSPanelMQTTManagerCommand__SaveScene NSPanelMQTTManagerCommand__SaveScene;
 typedef struct NSPanelMQTTManagerCommand__RoomCoversCommand NSPanelMQTTManagerCommand__RoomCoversCommand;
+typedef struct NSPanelMQTTManagerCommand__TodoItemCommand NSPanelMQTTManagerCommand__TodoItemCommand;
 typedef struct NSPanelMQTTManagerCommand__LvglLook NSPanelMQTTManagerCommand__LvglLook;
 
 
@@ -186,7 +187,11 @@ typedef enum _NSPanelRoomLayout__Tile__Kind {
   NSPANEL_ROOM_LAYOUT__TILE__KIND__MEDIA_PLAYER = 4,
   NSPANEL_ROOM_LAYOUT__TILE__KIND__COVER = 5,
   NSPANEL_ROOM_LAYOUT__TILE__KIND__THERMOSTAT = 6,
-  NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE = 7
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE = 7,
+  /*
+   * A to-do list (Home Assistant todo.*). A tap opens its detail page and sends nothing
+   */
+  NSPANEL_ROOM_LAYOUT__TILE__KIND__TODO = 8
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ROOM_LAYOUT__TILE__KIND)
 } NSPanelRoomLayout__Tile__Kind;
 typedef enum _NSPanelEnergyUpdate__Availability {
@@ -901,6 +906,31 @@ struct  NSPanelMQTTManagerCommand__RoomCoversCommand
 
 
 /*
+ * A tick or untick on a to-do item. The manager calls todo.update_item and fires the Home Assistant event
+ * nspanel_todo_item_toggled, which names the panel the tap came from.
+ */
+struct  NSPanelMQTTManagerCommand__TodoItemCommand
+{
+  ProtobufCMessage base;
+  /*
+   * Entity id, as in the tile
+   */
+  int32_t todo_id;
+  /*
+   * Item uid, from NSPanelEntityState.Todo.Item
+   */
+  char *uid;
+  /*
+   * true: tick, false: reopen
+   */
+  protobuf_c_boolean completed;
+};
+#define NSPANEL_MQTTMANAGER_COMMAND__TODO_ITEM_COMMAND__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_mqttmanager_command__todo_item_command__descriptor) \
+    , 0, (char *)protobuf_c_empty_string, 0 }
+
+
+/*
  * A look chosen on the panel (LVGL mode), to be saved as the panel's lvgl_theme and lvgl_background.
  * The manager confirms it with a config that carries the same look (NSPanelConfig fields 49 and 50).
  */
@@ -934,7 +964,8 @@ typedef enum {
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_LVGL_LOOK = 11,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TILE_TAP = 12,
   NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_ROOM_COVERS_COMMAND = 13,
-  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE = 14
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_SAVE_SCENE = 14,
+  NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA_TODO_ITEM_COMMAND = 15
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_MQTTMANAGER_COMMAND__COMMAND_DATA__CASE)
 } NSPanelMQTTManagerCommand__CommandDataCase;
 
@@ -959,6 +990,7 @@ struct  NSPanelMQTTManagerCommand
     NSPanelMQTTManagerCommand__TileTap *tile_tap;
     NSPanelMQTTManagerCommand__RoomCoversCommand *room_covers_command;
     NSPanelMQTTManagerCommand__SaveScene *save_scene;
+    NSPanelMQTTManagerCommand__TodoItemCommand *todo_item_command;
   };
 };
 #define NSPANEL_MQTTMANAGER_COMMAND__INIT \
@@ -1188,6 +1220,9 @@ void   nspanel_mqttmanager_command__save_scene__init
 /* NSPanelMQTTManagerCommand__RoomCoversCommand methods */
 void   nspanel_mqttmanager_command__room_covers_command__init
                      (NSPanelMQTTManagerCommand__RoomCoversCommand         *message);
+/* NSPanelMQTTManagerCommand__TodoItemCommand methods */
+void   nspanel_mqttmanager_command__todo_item_command__init
+                     (NSPanelMQTTManagerCommand__TodoItemCommand         *message);
 /* NSPanelMQTTManagerCommand__LvglLook methods */
 void   nspanel_mqttmanager_command__lvgl_look__init
                      (NSPanelMQTTManagerCommand__LvglLook         *message);
@@ -1290,6 +1325,9 @@ typedef void (*NSPanelMQTTManagerCommand__SaveScene_Closure)
 typedef void (*NSPanelMQTTManagerCommand__RoomCoversCommand_Closure)
                  (const NSPanelMQTTManagerCommand__RoomCoversCommand *message,
                   void *closure_data);
+typedef void (*NSPanelMQTTManagerCommand__TodoItemCommand_Closure)
+                 (const NSPanelMQTTManagerCommand__TodoItemCommand *message,
+                  void *closure_data);
 typedef void (*NSPanelMQTTManagerCommand__LvglLook_Closure)
                  (const NSPanelMQTTManagerCommand__LvglLook *message,
                   void *closure_data);
@@ -1342,6 +1380,7 @@ extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__cover_comma
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__tile_tap__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__save_scene__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__room_covers_command__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__todo_item_command__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_mqttmanager_command__lvgl_look__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_mqttmanager_command__affect_lights_options__descriptor;
 

@@ -10,7 +10,7 @@
 // The view never pages and never subscribes; swipes are the host's.
 
 struct TileState {
-  enum class Kind { LIGHT, SWITCH, BUTTON, MEDIA, COVER, CLIMATE, SCENE };
+  enum class Kind { LIGHT, SWITCH, BUTTON, MEDIA, COVER, CLIMATE, SCENE, TODO };
   Kind kind = Kind::LIGHT;
   std::string name;          // "Island"
   const char *icon = NULL;   // NSPM_ICON_*

@@ -24,6 +24,8 @@ typedef struct NSPanelEntityState__MediaPlayer NSPanelEntityState__MediaPlayer;
 typedef struct NSPanelEntityState__MediaPlayer__SourceSelection NSPanelEntityState__MediaPlayer__SourceSelection;
 typedef struct NSPanelEntityState__Cover NSPanelEntityState__Cover;
 typedef struct NSPanelEntityState__Switch NSPanelEntityState__Switch;
+typedef struct NSPanelEntityState__Todo NSPanelEntityState__Todo;
+typedef struct NSPanelEntityState__Todo__Item NSPanelEntityState__Todo__Item;
 
 
 /* --- enums --- */
@@ -268,13 +270,68 @@ struct  NSPanelEntityState__Switch
     , 0, (char *)protobuf_c_empty_string, 0 }
 
 
+struct  NSPanelEntityState__Todo__Item
+{
+  ProtobufCMessage base;
+  char *uid;
+  /*
+   * At most 120 bytes, cut on a UTF-8 character boundary
+   */
+  char *summary;
+  protobuf_c_boolean completed;
+  /*
+   * "toothbrush" when the item's description starts with "mdi:toothbrush", else empty
+   */
+  char *icon;
+  /*
+   * Unix time in seconds, 0 if none. A date-only due is local midnight of that date
+   */
+  int64_t due;
+  /*
+   * The due date has no time of day
+   */
+  protobuf_c_boolean due_is_date;
+};
+#define NSPANEL_ENTITY_STATE__TODO__ITEM__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_entity_state__todo__item__descriptor) \
+    , (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, (char *)protobuf_c_empty_string, 0, 0 }
+
+
+/*
+ * A to-do list (Home Assistant todo.*), republished whenever Home Assistant pushes a change to its items.
+ */
+struct  NSPanelEntityState__Todo
+{
+  ProtobufCMessage base;
+  int32_t todo_id;
+  char *name;
+  /*
+   * In Home Assistant's list order, open and completed alike; at most 40
+   */
+  size_t n_items;
+  NSPanelEntityState__Todo__Item **items;
+  /*
+   * Items still to do (status needs_action), counting any past the 40 sent
+   */
+  int32_t open_count;
+  /*
+   * false: the list is unavailable in Home Assistant, or the manager can't follow it
+   */
+  protobuf_c_boolean available;
+};
+#define NSPANEL_ENTITY_STATE__TODO__INIT \
+ { PROTOBUF_C_MESSAGE_INIT (&nspanel_entity_state__todo__descriptor) \
+    , 0, (char *)protobuf_c_empty_string, 0,NULL, 0, 0 }
+
+
 typedef enum {
   NSPANEL_ENTITY_STATE__ENTITY__NOT_SET = 0,
   NSPANEL_ENTITY_STATE__ENTITY_LIGHT = 1,
   NSPANEL_ENTITY_STATE__ENTITY_THERMOSTAT = 2,
   NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER = 3,
   NSPANEL_ENTITY_STATE__ENTITY_COVER = 4,
-  NSPANEL_ENTITY_STATE__ENTITY_SWITCH = 5
+  NSPANEL_ENTITY_STATE__ENTITY_SWITCH = 5,
+  NSPANEL_ENTITY_STATE__ENTITY_TODO = 6
     PROTOBUF_C__FORCE_ENUM_TO_BE_INT_SIZE(NSPANEL_ENTITY_STATE__ENTITY__CASE)
 } NSPanelEntityState__EntityCase;
 
@@ -288,6 +345,7 @@ struct  NSPanelEntityState
     NSPanelEntityState__MediaPlayer *media_player;
     NSPanelEntityState__Cover *cover;
     NSPanelEntityState__Switch *switch_;
+    NSPanelEntityState__Todo *todo;
   };
 };
 #define NSPANEL_ENTITY_STATE__INIT \
@@ -319,6 +377,12 @@ void   nspanel_entity_state__cover__init
 /* NSPanelEntityState__Switch methods */
 void   nspanel_entity_state__switch__init
                      (NSPanelEntityState__Switch         *message);
+/* NSPanelEntityState__Todo__Item methods */
+void   nspanel_entity_state__todo__item__init
+                     (NSPanelEntityState__Todo__Item         *message);
+/* NSPanelEntityState__Todo methods */
+void   nspanel_entity_state__todo__init
+                     (NSPanelEntityState__Todo         *message);
 /* NSPanelEntityState methods */
 void   nspanel_entity_state__init
                      (NSPanelEntityState         *message);
@@ -364,6 +428,12 @@ typedef void (*NSPanelEntityState__Cover_Closure)
 typedef void (*NSPanelEntityState__Switch_Closure)
                  (const NSPanelEntityState__Switch *message,
                   void *closure_data);
+typedef void (*NSPanelEntityState__Todo__Item_Closure)
+                 (const NSPanelEntityState__Todo__Item *message,
+                  void *closure_data);
+typedef void (*NSPanelEntityState__Todo_Closure)
+                 (const NSPanelEntityState__Todo *message,
+                  void *closure_data);
 typedef void (*NSPanelEntityState_Closure)
                  (const NSPanelEntityState *message,
                   void *closure_data);
@@ -385,6 +455,8 @@ extern const ProtobufCEnumDescriptor    nspanel_entity_state__media_player__play
 extern const ProtobufCMessageDescriptor nspanel_entity_state__cover__descriptor;
 extern const ProtobufCEnumDescriptor    nspanel_entity_state__cover__cover_state__descriptor;
 extern const ProtobufCMessageDescriptor nspanel_entity_state__switch__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_entity_state__todo__descriptor;
+extern const ProtobufCMessageDescriptor nspanel_entity_state__todo__item__descriptor;
 
 PROTOBUF_C__END_DECLS
 

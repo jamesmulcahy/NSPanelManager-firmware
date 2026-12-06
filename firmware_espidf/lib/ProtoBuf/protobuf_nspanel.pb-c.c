@@ -514,6 +514,12 @@ void   nspanel_mqttmanager_command__room_covers_command__init
   static const NSPanelMQTTManagerCommand__RoomCoversCommand init_value = NSPANEL_MQTTMANAGER_COMMAND__ROOM_COVERS_COMMAND__INIT;
   *message = init_value;
 }
+void   nspanel_mqttmanager_command__todo_item_command__init
+                     (NSPanelMQTTManagerCommand__TodoItemCommand         *message)
+{
+  static const NSPanelMQTTManagerCommand__TodoItemCommand init_value = NSPANEL_MQTTMANAGER_COMMAND__TODO_ITEM_COMMAND__INIT;
+  *message = init_value;
+}
 void   nspanel_mqttmanager_command__lvgl_look__init
                      (NSPanelMQTTManagerCommand__LvglLook         *message)
 {
@@ -2062,7 +2068,7 @@ const ProtobufCMessageDescriptor build_info__descriptor =
   (ProtobufCMessageInit) build_info__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCEnumValue nspanel_room_layout__tile__kind__enum_values_by_number[8] =
+static const ProtobufCEnumValue nspanel_room_layout__tile__kind__enum_values_by_number[9] =
 {
   { "KIND_UNSPECIFIED", "NSPANEL_ROOM_LAYOUT__TILE__KIND__KIND_UNSPECIFIED", 0 },
   { "LIGHT", "NSPANEL_ROOM_LAYOUT__TILE__KIND__LIGHT", 1 },
@@ -2072,11 +2078,12 @@ static const ProtobufCEnumValue nspanel_room_layout__tile__kind__enum_values_by_
   { "COVER", "NSPANEL_ROOM_LAYOUT__TILE__KIND__COVER", 5 },
   { "THERMOSTAT", "NSPANEL_ROOM_LAYOUT__TILE__KIND__THERMOSTAT", 6 },
   { "SCENE", "NSPANEL_ROOM_LAYOUT__TILE__KIND__SCENE", 7 },
+  { "TODO", "NSPANEL_ROOM_LAYOUT__TILE__KIND__TODO", 8 },
 };
 static const ProtobufCIntRange nspanel_room_layout__tile__kind__value_ranges[] = {
-{0, 0},{0, 8}
+{0, 0},{0, 9}
 };
-static const ProtobufCEnumValueIndex nspanel_room_layout__tile__kind__enum_values_by_name[8] =
+static const ProtobufCEnumValueIndex nspanel_room_layout__tile__kind__enum_values_by_name[9] =
 {
   { "BUTTON", 3 },
   { "COVER", 5 },
@@ -2086,6 +2093,7 @@ static const ProtobufCEnumValueIndex nspanel_room_layout__tile__kind__enum_value
   { "SCENE", 7 },
   { "SWITCH", 2 },
   { "THERMOSTAT", 6 },
+  { "TODO", 8 },
 };
 const ProtobufCEnumDescriptor nspanel_room_layout__tile__kind__descriptor =
 {
@@ -2094,9 +2102,9 @@ const ProtobufCEnumDescriptor nspanel_room_layout__tile__kind__descriptor =
   "Kind",
   "NSPanelRoomLayout__Tile__Kind",
   "",
-  8,
+  9,
   nspanel_room_layout__tile__kind__enum_values_by_number,
-  8,
+  9,
   nspanel_room_layout__tile__kind__enum_values_by_name,
   1,
   nspanel_room_layout__tile__kind__value_ranges,
@@ -4007,6 +4015,70 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__room_covers_comman
   (ProtobufCMessageInit) nspanel_mqttmanager_command__room_covers_command__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__todo_item_command__field_descriptors[3] =
+{
+  {
+    "todo_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__TodoItemCommand, todo_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "uid",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__TodoItemCommand, uid),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "completed",
+    3,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelMQTTManagerCommand__TodoItemCommand, completed),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_mqttmanager_command__todo_item_command__field_indices_by_name[] = {
+  2,   /* field[2] = completed */
+  0,   /* field[0] = todo_id */
+  1,   /* field[1] = uid */
+};
+static const ProtobufCIntRange nspanel_mqttmanager_command__todo_item_command__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 3 }
+};
+const ProtobufCMessageDescriptor nspanel_mqttmanager_command__todo_item_command__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelMQTTManagerCommand.TodoItemCommand",
+  "TodoItemCommand",
+  "NSPanelMQTTManagerCommand__TodoItemCommand",
+  "",
+  sizeof(NSPanelMQTTManagerCommand__TodoItemCommand),
+  3,
+  nspanel_mqttmanager_command__todo_item_command__field_descriptors,
+  nspanel_mqttmanager_command__todo_item_command__field_indices_by_name,
+  1,  nspanel_mqttmanager_command__todo_item_command__number_ranges,
+  (ProtobufCMessageInit) nspanel_mqttmanager_command__todo_item_command__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
 static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__lvgl_look__field_descriptors[2] =
 {
   {
@@ -4088,7 +4160,7 @@ const ProtobufCEnumDescriptor nspanel_mqttmanager_command__affect_lights_options
   nspanel_mqttmanager_command__affect_lights_options__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[13] =
+static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descriptors[14] =
 {
   {
     "first_page_turn_on",
@@ -4235,6 +4307,18 @@ static const ProtobufCFieldDescriptor nspanel_mqttmanager_command__field_descrip
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
   {
+    "todo_item_command",
+    15,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelMQTTManagerCommand, command_data_case),
+    offsetof(NSPanelMQTTManagerCommand, todo_item_command),
+    &nspanel_mqttmanager_command__todo_item_command__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
     "nspanel_id",
     100,
     PROTOBUF_C_LABEL_NONE,
@@ -4255,19 +4339,20 @@ static const unsigned nspanel_mqttmanager_command__field_indices_by_name[] = {
   2,   /* field[2] = light_command */
   8,   /* field[8] = lvgl_look */
   6,   /* field[6] = media_player_command */
-  12,   /* field[12] = nspanel_id */
+  13,   /* field[13] = nspanel_id */
   10,   /* field[10] = room_covers_command */
   11,   /* field[11] = save_scene */
   5,   /* field[5] = thermostat_command */
   4,   /* field[4] = thermostat_temperature_command */
   9,   /* field[9] = tile_tap */
+  12,   /* field[12] = todo_item_command */
 };
 static const ProtobufCIntRange nspanel_mqttmanager_command__number_ranges[3 + 1] =
 {
   { 1, 0 },
   { 6, 3 },
-  { 100, 12 },
-  { 0, 13 }
+  { 100, 13 },
+  { 0, 14 }
 };
 const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
 {
@@ -4277,7 +4362,7 @@ const ProtobufCMessageDescriptor nspanel_mqttmanager_command__descriptor =
   "NSPanelMQTTManagerCommand",
   "",
   sizeof(NSPanelMQTTManagerCommand),
-  13,
+  14,
   nspanel_mqttmanager_command__field_descriptors,
   nspanel_mqttmanager_command__field_indices_by_name,
   3,  nspanel_mqttmanager_command__number_ranges,
