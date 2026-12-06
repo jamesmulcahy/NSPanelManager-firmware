@@ -414,6 +414,7 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_esp_timer_callback_duration_seconds", esp_timer_callback_duration[TIMER_BUTTON], {"callback", "button"}),
     metric("nspanel_esp_timer_callback_duration_seconds", esp_timer_callback_duration[TIMER_SPECIAL_MODE], {"callback", "special_mode"}),
     metric("nspanel_esp_timer_callback_duration_seconds", esp_timer_callback_duration[TIMER_SPECIAL_MODE_TIMEOUT], {"callback", "special_mode_timeout"}),
+    metric("nspanel_esp_timer_callback_duration_seconds", esp_timer_callback_duration[TIMER_ALLOC_FAIL_REPORT], {"callback", "alloc_fail_report"}),
     metric("nspanel_heap_size_bytes", sample_heap_size<HEAP_INTERNAL>, {"pool", "internal"}),
     metric("nspanel_heap_size_bytes", sample_heap_size<HEAP_PSRAM>, {"pool", "psram"}),
     metric("nspanel_heap_free_bytes", sample_heap_free<HEAP_INTERNAL>, {"pool", "internal"}),

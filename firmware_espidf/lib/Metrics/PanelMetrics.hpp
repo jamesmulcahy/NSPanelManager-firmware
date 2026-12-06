@@ -64,6 +64,7 @@ enum EspTimerCallback { TIMER_STATUS_UPDATE,
                         TIMER_BUTTON, // ButtonManager's iot_button callbacks (they only queue an event).
                         TIMER_SPECIAL_MODE,
                         TIMER_SPECIAL_MODE_TIMEOUT,
+                        TIMER_ALLOC_FAIL_REPORT,
                         TIMER_COUNT };
 extern FastHistogram esp_timer_callback_duration[TIMER_COUNT];
 

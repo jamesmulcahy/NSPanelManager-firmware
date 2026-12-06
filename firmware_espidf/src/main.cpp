@@ -239,6 +239,7 @@ extern "C" void app_main() {
 
   // The reset reason, and whether the previous boot ended in a failed allocation, for the same reason.
   AllocFailMonitor::log_boot_report();
+  AllocFailMonitor::start_reporting(); // From now on each failed allocation is logged with its task and backtrace.
 
   // Nextion::init() logged how the display link came up before panel logs reached MQTT; repeat it now.
   Nextion::log_link_baud();

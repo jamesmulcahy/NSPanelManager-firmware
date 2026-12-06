@@ -9,7 +9,11 @@
 //  - nspanel_heap_alloc_failures_total{pool} and nspanel_heap_alloc_failure_last_size_bytes count them;
 //  - the last one is also written to an RTC_NOINIT record that survives the reset, and the next boot
 //    reports it (nspanel_boot_after_alloc_failure, and a WARNING line once MQTT logging is up);
-//  - nspanel_reset_reason{reason} names why the previous boot ended.
+//  - nspanel_reset_reason{reason} names why the previous boot ended;
+//  - each failure, live: a WARNING line with the size, caps, task, heap function and backtrace, logged within
+//    5 s (start_reporting()). A call site that keeps failing gets a line a minute with its count since the
+//    last one (AllocFailReport.hpp). Decode the backtrace against the build's firmware.elf, e.g.
+//    `xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf 0x400d1234 ...` (the ESP32 only: none on the P4).
 namespace AllocFailMonitor {
 
 /**
@@ -20,6 +24,12 @@ void init();
 
 /** The line to log, once MQTT logging is up, about the previous boot; always set after init(). */
 void log_boot_report();
+
+/**
+ * Start logging failed allocations as they happen (a 5 s esp_timer). Call once MQTT logging is up; failures
+ * before then wait on a small ring, and those it could not hold are counted in the first line.
+ */
+void start_reporting();
 
 /** Reset reason name for the nspanel_reset_reason series, e.g. "poweron", "sw", "panic", "task_wdt". */
 const char *reset_reason_name();

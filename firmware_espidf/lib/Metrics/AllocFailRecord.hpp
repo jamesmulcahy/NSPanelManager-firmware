@@ -13,9 +13,12 @@ namespace AllocFailRecord {
 // The callback that uses these runs in IRAM, possibly with the flash cache off, so they must be inlined into it.
 #define ALLOC_FAIL_INLINE inline __attribute__((always_inline))
 
-constexpr uint32_t MAGIC = 0x4e53464c; // "NSFL"
+constexpr uint32_t MAGIC = 0x4e534632; // "NSF2": the layout with a backtrace (a "NSFL" record from older firmware is discarded).
 constexpr size_t FUNCTION_LEN = 24;
 constexpr size_t TASK_LEN = 16; // FreeRTOS' configMAX_TASK_NAME_LEN.
+// Return addresses kept per failure. The first three or four are the heap's own frames (the callback's caller,
+// heap_caps_malloc_default, malloc or operator new), so this leaves about eight frames of the code that asked.
+constexpr size_t BACKTRACE_LEN = 12;
 
 struct Record {
   uint32_t magic;
@@ -25,6 +28,8 @@ struct Record {
   uint32_t uptime_ms;
   char function[FUNCTION_LEN]; // The heap's function name, e.g. "heap_caps_malloc", NUL-terminated.
   char task[TASK_LEN];         // The task that asked, NUL-terminated; empty if unknown (ISR, flash cache off).
+  uint32_t depth;              // How many of `backtrace` are set: 0 where there is none (RISC-V, the custom_pcb's ESP32-P4).
+  uint32_t backtrace[BACKTRACE_LEN]; // PCs, innermost first; decode with addr2line or gdb against the build's firmware.elf.
   uint32_t checksum;
 };
 
@@ -67,6 +72,24 @@ ALLOC_FAIL_INLINE void copy_text(char *dest, size_t capacity, const char *src) {
 }
 
 ALLOC_FAIL_INLINE uint32_t saturate(size_t value) { return value > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(value); }
+
+// Identifies where a failure came from (task context only: not for the callback), so that repeats of one call site can be counted instead of logged:
+// the request (size and caps), the task and the backtrace. Not the count, uptime or checksum.
+inline uint32_t site_of(const Record &r) {
+  uint32_t hash = 2166136261u;
+  auto mix = [&hash](const void *data, size_t len) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    for (size_t i = 0; i < len; i++) {
+      hash = (hash ^ bytes[i]) * 16777619u;
+    }
+  };
+  mix(&r.size, sizeof(r.size));
+  mix(&r.caps, sizeof(r.caps));
+  mix(r.task, sizeof(r.task));
+  const uint32_t depth = r.depth < BACKTRACE_LEN ? r.depth : BACKTRACE_LEN;
+  mix(r.backtrace, depth * sizeof(r.backtrace[0]));
+  return hash;
+}
 
 // The pool a request was for, as the `pool` label of nspanel_heap_alloc_failures_total.
 enum class Pool : uint8_t { INTERNAL, PSRAM, OTHER };
