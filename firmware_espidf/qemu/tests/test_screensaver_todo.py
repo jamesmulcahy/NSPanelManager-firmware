@@ -62,7 +62,7 @@ def todo_turns(rig, since):
 def wait_for_todo(rig, name, since, count=1, timeout=120):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        seen = [t for t in todo_turns(rig, since) if t[0] == name]
+        seen = [t for t in turns(rig, since) if t[0] == name]
         if len(seen) >= count:
             return seen
         rig.panel.check_alive()
