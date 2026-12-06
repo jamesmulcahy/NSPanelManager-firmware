@@ -55,6 +55,18 @@ void   nspanel_entity_state__switch__init
   static const NSPanelEntityState__Switch init_value = NSPANEL_ENTITY_STATE__SWITCH__INIT;
   *message = init_value;
 }
+void   nspanel_entity_state__todo__item__init
+                     (NSPanelEntityState__Todo__Item         *message)
+{
+  static const NSPanelEntityState__Todo__Item init_value = NSPANEL_ENTITY_STATE__TODO__ITEM__INIT;
+  *message = init_value;
+}
+void   nspanel_entity_state__todo__init
+                     (NSPanelEntityState__Todo         *message)
+{
+  static const NSPanelEntityState__Todo init_value = NSPANEL_ENTITY_STATE__TODO__INIT;
+  *message = init_value;
+}
 void   nspanel_entity_state__init
                      (NSPanelEntityState         *message)
 {
@@ -1364,7 +1376,200 @@ const ProtobufCMessageDescriptor nspanel_entity_state__switch__descriptor =
   (ProtobufCMessageInit) nspanel_entity_state__switch__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[5] =
+static const ProtobufCFieldDescriptor nspanel_entity_state__todo__item__field_descriptors[6] =
+{
+  {
+    "uid",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, uid),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "summary",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, summary),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "completed",
+    3,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, completed),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "icon",
+    4,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, icon),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "due",
+    5,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT64,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, due),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "due_is_date",
+    6,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo__Item, due_is_date),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_entity_state__todo__item__field_indices_by_name[] = {
+  2,   /* field[2] = completed */
+  4,   /* field[4] = due */
+  5,   /* field[5] = due_is_date */
+  3,   /* field[3] = icon */
+  1,   /* field[1] = summary */
+  0,   /* field[0] = uid */
+};
+static const ProtobufCIntRange nspanel_entity_state__todo__item__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 6 }
+};
+const ProtobufCMessageDescriptor nspanel_entity_state__todo__item__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelEntityState.Todo.Item",
+  "Item",
+  "NSPanelEntityState__Todo__Item",
+  "",
+  sizeof(NSPanelEntityState__Todo__Item),
+  6,
+  nspanel_entity_state__todo__item__field_descriptors,
+  nspanel_entity_state__todo__item__field_indices_by_name,
+  1,  nspanel_entity_state__todo__item__number_ranges,
+  (ProtobufCMessageInit) nspanel_entity_state__todo__item__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCFieldDescriptor nspanel_entity_state__todo__field_descriptors[5] =
+{
+  {
+    "todo_id",
+    1,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, todo_id),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "name",
+    2,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, name),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "items",
+    3,
+    PROTOBUF_C_LABEL_REPEATED,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelEntityState__Todo, n_items),
+    offsetof(NSPanelEntityState__Todo, items),
+    &nspanel_entity_state__todo__item__descriptor,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "open_count",
+    4,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, open_count),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "available",
+    5,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, available),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+};
+static const unsigned nspanel_entity_state__todo__field_indices_by_name[] = {
+  4,   /* field[4] = available */
+  2,   /* field[2] = items */
+  1,   /* field[1] = name */
+  3,   /* field[3] = open_count */
+  0,   /* field[0] = todo_id */
+};
+static const ProtobufCIntRange nspanel_entity_state__todo__number_ranges[1 + 1] =
+{
+  { 1, 0 },
+  { 0, 5 }
+};
+const ProtobufCMessageDescriptor nspanel_entity_state__todo__descriptor =
+{
+  PROTOBUF_C__MESSAGE_DESCRIPTOR_MAGIC,
+  "NSPanelEntityState.Todo",
+  "Todo",
+  "NSPanelEntityState__Todo",
+  "",
+  sizeof(NSPanelEntityState__Todo),
+  5,
+  nspanel_entity_state__todo__field_descriptors,
+  nspanel_entity_state__todo__field_indices_by_name,
+  1,  nspanel_entity_state__todo__number_ranges,
+  (ProtobufCMessageInit) nspanel_entity_state__todo__init,
+  NULL,NULL,NULL    /* reserved[123] */
+};
+static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[6] =
 {
   {
     "light",
@@ -1426,6 +1631,18 @@ static const ProtobufCFieldDescriptor nspanel_entity_state__field_descriptors[5]
     0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "todo",
+    6,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_MESSAGE,
+    offsetof(NSPanelEntityState, entity_case),
+    offsetof(NSPanelEntityState, todo),
+    &nspanel_entity_state__todo__descriptor,
+    NULL,
+    0 | PROTOBUF_C_FIELD_FLAG_ONEOF,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_entity_state__field_indices_by_name[] = {
   3,   /* field[3] = cover */
@@ -1433,11 +1650,12 @@ static const unsigned nspanel_entity_state__field_indices_by_name[] = {
   2,   /* field[2] = media_player */
   4,   /* field[4] = switch */
   1,   /* field[1] = thermostat */
+  5,   /* field[5] = todo */
 };
 static const ProtobufCIntRange nspanel_entity_state__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 5 }
+  { 0, 6 }
 };
 const ProtobufCMessageDescriptor nspanel_entity_state__descriptor =
 {
@@ -1447,7 +1665,7 @@ const ProtobufCMessageDescriptor nspanel_entity_state__descriptor =
   "NSPanelEntityState",
   "",
   sizeof(NSPanelEntityState),
-  5,
+  6,
   nspanel_entity_state__field_descriptors,
   nspanel_entity_state__field_indices_by_name,
   1,  nspanel_entity_state__number_ranges,

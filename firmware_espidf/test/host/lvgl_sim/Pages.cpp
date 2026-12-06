@@ -16,6 +16,7 @@
 #include "ScreensaverView.hpp"
 #include "ThermostatView.hpp"
 #include "TilesView.hpp"
+#include "TodoView.hpp"
 #include "Ui.hpp"
 
 #include <algorithm>
@@ -894,6 +895,78 @@ static void update_tile() {
   TilesView::show_tile(0, t);
 }
 
+// The to-do view: this page's rows from `items` (summary, completed), `open` open items in the whole list.
+struct TodoRow {
+  const char *summary;
+  bool completed;
+  bool pending;
+};
+static TodoState todo;
+static void build_todo(lv_obj_t *root, bool landscape, const char *name, std::vector<TodoRow> rows, int open, int page, int page_count, bool available = true,
+                       const char *empty_text = "Nothing to do") {
+  todo = TodoState();
+  todo.name = name;
+  todo.available = available;
+  todo.open_count = open;
+  todo.page = page;
+  todo.page_count = page_count;
+  todo.empty_text = empty_text;
+  todo.count = std::min<int>(rows.size(), std::min(TodoView::rows_per_page(landscape), (int)TodoState::MAX_ROWS));
+  for (int i = 0; i < todo.count; i++) {
+    todo.rows[i].uid = "uid" + std::to_string(i);
+    todo.rows[i].summary = rows[i].summary;
+    todo.rows[i].completed = rows[i].completed;
+    todo.rows[i].pending = rows[i].pending;
+  }
+  TodoView::build(root, landscape);
+  TodoView::show(todo);
+}
+static const std::vector<TodoRow> routine = {
+    {"Get dressed", false, false}, {"Brush teeth", false, false}, {"Pack school bag", false, false}, {"Put shoes on", false, false}, {"Feed the cat", false, false}};
+static void build_todo_open(lv_obj_t *root, bool landscape) { build_todo(root, landscape, "Oliver's Routine", routine, 5, 0, 1); }
+static void build_todo_mixed(lv_obj_t *root, bool landscape) {
+  build_todo(root, landscape, "Oliver's Routine",
+             {{"Pack school bag", false, false}, {"Put shoes on", false, false}, {"Get dressed", true, false}, {"Brush teeth", true, false}, {"Feed the cat", true, false}}, 2, 0, 1);
+}
+static void build_todo_paged(lv_obj_t *root, bool landscape) {
+  build_todo(root, landscape, "Chores", {{"Empty the dishwasher", false, false}, {"Tidy your room", false, false}, {"Water the plants", false, false}, {"Take out the bins", false, false}, {"Set the table", false, false}, {"Walk the dog", false, false}}, 8, 0, 2);
+}
+static void build_todo_done(lv_obj_t *root, bool landscape) {
+  build_todo(root, landscape, "Oliver's Routine", {{"Get dressed", true, false}, {"Brush teeth", true, false}, {"Pack school bag", true, false}}, 0, 0, 1);
+}
+static void build_todo_unavailable(lv_obj_t *root, bool landscape) { build_todo(root, landscape, "Oliver's Routine", {}, 0, 0, 1, false); }
+static void build_todo_empty(lv_obj_t *root, bool landscape) { build_todo(root, landscape, "Shopping", {}, 0, 0, 1, true, "Nothing to do"); }
+static void build_todo_long(lv_obj_t *root, bool landscape) {
+  build_todo(root, landscape, "Master Bedroom Ensuite Weekend Routine",
+             {{"Pick up all of the dirty clothes from the bedroom floor and put them in the laundry basket", false, false},
+              {"Brush teeth", false, false},
+              {"Supercalifragilisticexpialidocious homework folder", false, false},
+              {"Say goodbye to Grandma", true, false}},
+             3, 0, 1);
+}
+static void build_todo_pending(lv_obj_t *root, bool landscape) {
+  build_todo(root, landscape, "Oliver's Routine",
+             {{"Brush teeth", false, false}, {"Put shoes on", false, false}, {"Get dressed", true, true}, {"Pack school bag", false, true}, {"Feed the cat", true, false}}, 3, 0, 1);
+}
+static void update_todo_done() {
+  todo.rows[0].completed = true;
+  todo.rows[0].pending = false;
+  todo.open_count = todo.open_count > 0 ? todo.open_count - 1 : 0;
+  TodoView::show(todo);
+}
+static void build_room_tiles_todo(lv_obj_t *root, bool landscape) {
+  using K = TileState::Kind;
+  std::vector<TileState> t = {
+      tile(K::LIGHT, "Ceiling", NSPM_ICON_CEILING_LIGHT, true, true, "70%"),
+      tile(K::TODO, "Oliver's Routine", NSPM_ICON_CALENDAR, true, true, "3 left"),
+      tile(K::TODO, "Chores", NSPM_ICON_CALENDAR, true, false, "All done"),
+      tile(K::TODO, "Shopping", NSPM_ICON_CALENDAR, false, false),
+      tile(K::SWITCH, "Fan", NSPM_ICON_FAN, true, false, "Off"),
+      tile(K::SCENE, "Movie", NSPM_ICON_TELEVISION, true, false),
+  };
+  build_tiles(root, landscape, "Kitchen", t, 0, 6, 1, 1);
+}
+
 const std::vector<PageCase> &page_cases() {
   static const std::vector<PageCase> cases = {
       {"boot", build_boot, "loading text changes", update_boot},
@@ -953,6 +1026,15 @@ const std::vector<PageCase> &page_cases() {
       {"room-tiles-big-6-first", build_room_tiles_big_6_first, "light turns on (show_tile)", update_tile},
       {"room-tiles-save-6", build_room_tiles_save_6, "save bar 40% -> 80%", update_save},
       {"room-tiles-big-6-last", build_room_tiles_big_6_last, nullptr, nullptr},
+      {"todo-open", build_todo_open, nullptr, nullptr},
+      {"todo-mixed", build_todo_mixed, nullptr, nullptr},
+      {"todo-paged", build_todo_paged, nullptr, nullptr},
+      {"todo-done", build_todo_done, nullptr, nullptr},
+      {"todo-unavailable", build_todo_unavailable, nullptr, nullptr},
+      {"todo-empty", build_todo_empty, nullptr, nullptr},
+      {"todo-long", build_todo_long, nullptr, nullptr},
+      {"todo-pending", build_todo_pending, "pending row confirmed", update_todo_done},
+      {"room-tiles-todo", build_room_tiles_todo, nullptr, nullptr},
       {"room-tiles-long_names-6", build_room_tiles_long_names_6, "light turns on (show_tile)", update_tile},
   };
   return cases;
