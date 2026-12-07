@@ -139,6 +139,7 @@ private:
   static inline std::atomic<int64_t> _last_activity_us = 0;
   // A SLEEP_EVENT was posted and the screensaver has not been left since.
   static inline std::atomic<bool> _sleep_posted = false;
+  static inline std::atomic<int64_t> _sleep_posted_us = 0;
   // Between the press that woke the screen and its release: touches go nowhere.
   static inline std::atomic<bool> _swallowing = false;
   // The press being tracked, for swipes: where and when it started (terminal task only).

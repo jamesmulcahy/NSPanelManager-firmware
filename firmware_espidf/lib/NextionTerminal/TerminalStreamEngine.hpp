@@ -1,6 +1,7 @@
 // Ported from nspanel-terminal f0c1394 (components/nspanel_terminal/stream_engine.h), MIT licence,
 // Copyright (c) 2026 NSPanel public contributors. Changed: the namespace and include names, and
-// the idle reverse timeout (reverse_timed_out()), and the receive-side counters a failure is
+// the idle reverse timeout (reverse_timed_out()), the reverse clock restarting with a brightness
+// record (as with RECT and EXIT), and the receive-side counters a failure is
 // reported with (last_rx(), rx_bytes(), owed(), failed_stage(), ...).
 // See lib/NextionTerminal/README.md.
 #pragma once
@@ -111,6 +112,10 @@ class StreamEngine {
           tx_ = protocol::record(session_, seq_++, protocol::BRIGHTNESS, brightness_percent_, 0, 0, 0, {});
           brightness_pending_ = false;
           stage_ = Stage::BRIGHTNESS_ACK;
+          // Its ACK is due from now. An idle report can be over a second old (one per ~256 ping
+          // bytes), and BRIGHTNESS_ACK keeps the plain 1 s limit: without this, a backlight change
+          // could fail the session the moment it was queued.
+          last_report_ = now;
         } else if (uint32_t(now - last_wire_) >= 80) {
           tx_ = protocol::record(session_, seq_++, protocol::PING, 0, 0, 0, 0, {});
         }

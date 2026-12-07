@@ -27,6 +27,9 @@
 static const char *TAG = "LvglUi";
 // How often the task checks the screensaver timeout and that the terminal runs.
 static constexpr int64_t TICK_US = 1000 * 1000;
+// How long a sleep request may go without the screensaver showing at a tick before the timeout
+// starts again. Longer than a tick, so a screensaver that came up is always seen.
+static constexpr int64_t SLEEP_RETRY_US = 3 * TICK_US;
 // Between attempts to bring the terminal back after it gave up (3 failed sessions in a row).
 static constexpr int64_t RESTART_INTERVAL_US = 10 * 1000 * 1000;
 // A swipe: at least this far, within this long.
@@ -405,6 +408,14 @@ void LvglUi::_tick() {
     LvglUi::_sleep_posted = false;
   }
   LvglUi::_was_screensaver = screensaver;
+  // A screensaver that was replaced between two ticks (a display restart shows the default page at
+  // once), or a sleep request that was dropped or turned away, never shows here: without this the
+  // latch stays set and the screen stays on until it is touched.
+  if (LvglUi::_sleep_posted && !screensaver && now - LvglUi::_sleep_posted_us >= SLEEP_RETRY_US) {
+    ESP_LOGD(TAG, "No screensaver since the sleep request; the timeout starts again.");
+    LvglUi::_last_activity_us = now;
+    LvglUi::_sleep_posted = false;
+  }
   if (screensaver || LoadingPage::showing() || LvglUi::_sleep_posted) {
     return;
   }
@@ -415,6 +426,7 @@ void LvglUi::_tick() {
   if (now - LvglUi::_last_activity_us >= (int64_t)config->screensaver_activation_timeout * 1000) {
     ESP_LOGD(TAG, "No touch for %ld ms: screensaver.", (long)config->screensaver_activation_timeout);
     LvglUi::_sleep_posted = true;
+    LvglUi::_sleep_posted_us = now;
     esp_event_post(NEXTION_EVENT, nextion_event_t::SLEEP_EVENT, NULL, 0, pdMS_TO_TICKS(100));
   }
 }
