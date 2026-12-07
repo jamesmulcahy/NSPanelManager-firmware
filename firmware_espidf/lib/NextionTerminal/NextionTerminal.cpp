@@ -55,6 +55,26 @@ uint32_t NextionTerminal::_now() {
   return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+static const char *stage_name(nspanel_terminal::StreamEngine::Stage stage) {
+  switch (stage) {
+    case nspanel_terminal::StreamEngine::Stage::READY: return "READY";
+    case nspanel_terminal::StreamEngine::Stage::IDLE: return "IDLE";
+    case nspanel_terminal::StreamEngine::Stage::RECT: return "RECT";
+    case nspanel_terminal::StreamEngine::Stage::DATA: return "DATA";
+    case nspanel_terminal::StreamEngine::Stage::END: return "END";
+    case nspanel_terminal::StreamEngine::Stage::BETWEEN: return "BETWEEN";
+    case nspanel_terminal::StreamEngine::Stage::DONE: return "DONE";
+    case nspanel_terminal::StreamEngine::Stage::SYNC: return "SYNC";
+    case nspanel_terminal::StreamEngine::Stage::SYNCED: return "SYNCED";
+    case nspanel_terminal::StreamEngine::Stage::BRIGHTNESS_ACK: return "BRIGHTNESS_ACK";
+    case nspanel_terminal::StreamEngine::Stage::EXIT: return "EXIT";
+    case nspanel_terminal::StreamEngine::Stage::BYE: return "BYE";
+    case nspanel_terminal::StreamEngine::Stage::STOPPED: return "STOPPED";
+    case nspanel_terminal::StreamEngine::Stage::FAILED: return "FAILED";
+  }
+  return "?";
+}
+
 // nspanel-terminal's native versions: 94 (protocol 8) up to, not including, NSPM's 128.
 static constexpr int RECEIVER_NATIVE_MIN = 94;
 static constexpr int RECEIVER_NATIVE_MAX = 127;
@@ -529,14 +549,18 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
   bool exit_sent = false;
   bool wrote = true;
   int64_t last_stats = esp_timer_get_time();
+  // How long the task went between passes (normally a tick or two): a long one means it was starved,
+  // and a reverse timeout after it says nothing about the receiver.
+  uint32_t pass_at = NextionTerminal::_now();
+  uint32_t pass_gap = 0, max_gap = 0, max_gap_at = pass_at, stats_max_gap = 0;
   uint32_t stats_rects = NextionTerminal::_rectangles, stats_bytes = NextionTerminal::_bytes;
 
   for (;;) {
     // Read: when nothing went out last time, wait (briefly) for the rest of the reply under way.
     // Between the rectangles of a burst with none handed over yet, wait for draw() (a notification),
     // not for reply bytes: the next band is what holds things up.
-    const bool between = engine.stage() == StreamEngine::Stage::BETWEEN && !engine.pending();
-    bool busy = job_active || exit_sent || engine.stage() == StreamEngine::Stage::READY || (!engine.idle() && !between);
+    const bool between = engine.stage() == nspanel_terminal::StreamEngine::Stage::BETWEEN && !engine.pending();
+    bool busy = job_active || exit_sent || engine.stage() == nspanel_terminal::StreamEngine::Stage::READY || (!engine.idle() && !between);
     int n;
     if (!wrote && busy) {
       n = Nextion::terminal_read(buffer, protocol::RESPONSE - fed % protocol::RESPONSE, 1);
@@ -551,13 +575,20 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
       n = Nextion::terminal_read(buffer, sizeof(buffer), 0);
     }
     uint32_t now = NextionTerminal::_now();
+    pass_gap = now - pass_at;
+    pass_at = now;
+    if (pass_gap >= max_gap) {
+      max_gap = pass_gap;
+      max_gap_at = now;
+    }
+    stats_max_gap = std::max(stats_max_gap, pass_gap);
     for (int i = 0; i < n; i++) {
       protocol::Reply reply;
       fed++;
       if (!engine.feed(buffer[i], now, reply)) {
         continue;
       }
-      if ((reply.status == protocol::READY || reply.status == protocol::READY_BRIGHTNESS) && engine.stage() == StreamEngine::Stage::IDLE) {
+      if ((reply.status == protocol::READY || reply.status == protocol::READY_BRIGHTNESS) && engine.stage() == nspanel_terminal::StreamEngine::Stage::IDLE) {
         ESP_LOGD(TAG, "Receiver ready%s.", reply.status == protocol::READY_BRIGHTNESS ? " (live brightness)" : "");
         BootTiming::mark(BootTiming::RECEIVER_READY);
         NextionTerminal::_brightness_changed = true; // A new session starts at the TFT's own level.
@@ -602,12 +633,26 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
     }
     if (engine.failed()) {
       ESP_LOGE(TAG, "Session %u stopped: %s.", session, engine.error());
+      // What the reverse channel looked like, to tell a silent receiver from a starved task. Read
+      // after the failure: `n` bytes arrived in this pass (the engine no longer took them) and
+      // `buffered` more were waiting, so a receiver that was merely late shows up here.
+      const uint32_t at = NextionTerminal::_now();
+      ESP_LOGW(TAG,
+               "Session %u at failure: stage %s; last report %lu ms ago (status %u, %u in session); last receiver byte %lu ms ago "
+               "(%lu in session, %u of a report under way, %u bad-header slides); owed %lu bytes (over %u for %lu ms); last write %lu ms ago; "
+               "%d bytes arrived after, %u buffered.",
+               session, stage_name(engine.failed_stage()), (unsigned long)(at - engine.last_report()), engine.last_status(), engine.reports(),
+               (unsigned long)(at - engine.last_rx()), (unsigned long)engine.rx_bytes(), engine.partial(), engine.reverse_misses(),
+               (unsigned long)engine.owed(), 256u, (unsigned long)(engine.owed() > 256 ? at - engine.owed_since() : 0),
+               (unsigned long)(at - engine.last_wire()), n > 0 ? n : 0, (unsigned)Nextion::terminal_buffered());
+      ESP_LOGW(TAG, "Session %u at failure: this pass came %lu ms after the last; longest gap between passes %lu ms, %lu ms ago.", session,
+               (unsigned long)pass_gap, (unsigned long)max_gap, (unsigned long)(at - max_gap_at));
       if (job_active) {
         NextionTerminal::_finish_job(false);
       }
       return false;
     }
-    if (engine.stage() == StreamEngine::Stage::STOPPED) {
+    if (engine.stage() == nspanel_terminal::StreamEngine::Stage::STOPPED) {
       ESP_LOGI(TAG, "Session %u ended; the receiver said goodbye.", session);
       if (job_active) {
         NextionTerminal::_finish_job(false);
@@ -617,7 +662,7 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
 
     // A rectangle that ends its burst is done at its DONE; one with more to follow as soon as its END
     // is queued (BETWEEN): the engine has read all its pixels, so draw() may reuse the buffer.
-    const bool job_done = job_final ? engine.completed() != completed_before : engine.stage() == StreamEngine::Stage::BETWEEN;
+    const bool job_done = job_final ? engine.completed() != completed_before : engine.stage() == nspanel_terminal::StreamEngine::Stage::BETWEEN;
     if (job_active && job_done) {
       job_active = false;
       NextionTerminal::_rectangles++;
@@ -671,10 +716,14 @@ IRAM_ATTR bool NextionTerminal::_stream_session(uint16_t session) {
       uint32_t rects = NextionTerminal::_rectangles - stats_rects;
       uint32_t bytes = NextionTerminal::_bytes - stats_bytes;
       if (rects > 0) {
-        ESP_LOGD(TAG, "Last %lld s: %lu rectangles, %lu KB on the wire (%lu KB/s), %lu resyncs since boot.", (now_us - last_stats) / 1000000,
-                 (unsigned long)rects, (unsigned long)(bytes / 1024), (unsigned long)(bytes * 1000000ULL / (now_us - last_stats) / 1024),
-                 (unsigned long)NextionTerminal::_resyncs);
+        ESP_LOGD(TAG, "Last %lld s: %lu rectangles, %lu KB on the wire (%lu KB/s), %lu resyncs since boot, longest gap between passes %lu ms.",
+                 (now_us - last_stats) / 1000000, (unsigned long)rects, (unsigned long)(bytes / 1024),
+                 (unsigned long)(bytes * 1000000ULL / (now_us - last_stats) / 1024), (unsigned long)NextionTerminal::_resyncs,
+                 (unsigned long)stats_max_gap);
+      } else if (stats_max_gap >= 500) {
+        ESP_LOGD(TAG, "Last %lld s: no rectangles, longest gap between passes %lu ms.", (now_us - last_stats) / 1000000, (unsigned long)stats_max_gap);
       }
+      stats_max_gap = 0;
       last_stats = now_us;
       stats_rects = NextionTerminal::_rectangles;
       stats_bytes = NextionTerminal::_bytes;

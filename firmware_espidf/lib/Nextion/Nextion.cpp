@@ -879,6 +879,11 @@ int Nextion::terminal_read(uint8_t *data, size_t size, TickType_t timeout) {
   return uart_read_bytes(UART_NUM_2, data, size, timeout);
 }
 
+size_t Nextion::terminal_buffered() {
+  size_t length = 0;
+  return uart_get_buffered_data_len(UART_NUM_2, &length) == ESP_OK ? length : 0;
+}
+
 void Nextion::terminal_drain() {
   uart_flush_input(UART_NUM_2);
 }
