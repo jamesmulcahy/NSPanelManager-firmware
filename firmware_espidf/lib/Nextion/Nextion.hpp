@@ -153,6 +153,8 @@ public:
   static int terminal_write(const uint8_t *data, size_t size);
   static int terminal_read(uint8_t *data, size_t size, TickType_t timeout);
   static void terminal_drain();
+  // Bytes received and not yet read.
+  static size_t terminal_buffered();
   // Wait (up to `timeout` ticks) until everything written has left the UART.
   static void terminal_wait_tx_done(TickType_t timeout);
   // Wait for everything written to leave, then move the UART (not the display) to `baud`.

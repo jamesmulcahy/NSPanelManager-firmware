@@ -1,6 +1,8 @@
 // Ported from nspanel-terminal f0c1394 (components/nspanel_terminal/stream_engine.h), MIT licence,
 // Copyright (c) 2026 NSPanel public contributors. Changed: the namespace and include names, and
-// the idle reverse timeout (reverse_timed_out()).
+// the idle reverse timeout (reverse_timed_out()), the reverse clock restarting with a brightness
+// record (as with RECT and EXIT), and the receive-side counters a failure is
+// reported with (last_rx(), rx_bytes(), owed(), failed_stage(), ...).
 // See lib/NextionTerminal/README.md.
 #pragma once
 #include <cstring>
@@ -61,7 +63,7 @@ class StreamEngine {
     width_ = width;
     height_ = height;
     stage_ = Stage::READY;
-    last_report_ = last_wire_ = now;
+    last_report_ = last_wire_ = last_rx_ = now;
   }
   bool submit(unsigned x, unsigned y, unsigned w, unsigned h, const uint8_t *snapshot, uint32_t now,
               bool final = true) {
@@ -110,6 +112,10 @@ class StreamEngine {
           tx_ = protocol::record(session_, seq_++, protocol::BRIGHTNESS, brightness_percent_, 0, 0, 0, {});
           brightness_pending_ = false;
           stage_ = Stage::BRIGHTNESS_ACK;
+          // Its ACK is due from now. An idle report can be over a second old (one per ~256 ping
+          // bytes), and BRIGHTNESS_ACK keeps the plain 1 s limit: without this, a backlight change
+          // could fail the session the moment it was queued.
+          last_report_ = now;
         } else if (uint32_t(now - last_wire_) >= 80) {
           tx_ = protocol::record(session_, seq_++, protocol::PING, 0, 0, 0, 0, {});
         }
@@ -202,6 +208,8 @@ class StreamEngine {
   // Return true for each validated report, including ERROR and touch samples.
   bool feed(uint8_t b, uint32_t now, protocol::Reply &r) {
     if (failed() || stage_ == Stage::STOPPED) return false;
+    last_rx_ = now;
+    ++rx_bytes_;
     if (have_ == protocol::RESPONSE) {
       // Defensive: invalid frames normally leave have_ at RESPONSE - 1.
       std::memmove(rx_, rx_ + 1, protocol::RESPONSE - 1);
@@ -231,6 +239,8 @@ class StreamEngine {
     }
     consumed_ = r.consumed;
     last_report_ = now;
+    last_status_ = r.status;
+    ++reports_;
     mask_ = r.mask;
     if (r.flags) {
       fail("receiver fault");
@@ -300,6 +310,7 @@ class StreamEngine {
   }
   bool live_brightness() const { return live_brightness_; }
   void fail(const char *reason) {
+    if (stage_ != Stage::FAILED) failed_stage_ = stage_;
     error_ = reason;
     stage_ = Stage::FAILED;
   }
@@ -325,6 +336,18 @@ class StreamEngine {
   uint32_t sent_bytes() const { return sent_; }
   unsigned touch_faults() const { return touch_faults_; }
   const char *error() const { return error_; }
+  // For the failure report: what the reverse channel looked like.
+  uint32_t last_report() const { return last_report_; }  // Last validated report.
+  uint32_t last_rx() const { return last_rx_; }          // Last byte of any kind fed.
+  uint32_t last_wire() const { return last_wire_; }      // Last byte written.
+  uint32_t owed() const { return sent_ - consumed_; }    // Written, not yet acknowledged.
+  uint32_t owed_since() const { return owed_since_; }    // When owed() last crossed IDLE_REPORT_BYTES.
+  uint32_t rx_bytes() const { return rx_bytes_; }
+  unsigned reports() const { return reports_; }
+  unsigned last_status() const { return last_status_; }
+  unsigned reverse_misses() const { return reverse_misses_; }  // Consecutive bad-header slides.
+  unsigned partial() const { return have_; }                   // Bytes of a report under way.
+  Stage failed_stage() const { return failed_stage_; }
 
  private:
   // The receiver reports about every 256 consumed bytes, and otherwise only on record events
@@ -341,11 +364,13 @@ class StreamEngine {
     if (stage_ != Stage::IDLE) return true;
     return sent_ - consumed_ > IDLE_REPORT_BYTES && uint32_t(now - owed_since_) > 1000u;
   }
-  Stage stage_ = Stage::STOPPED;
+  Stage stage_ = Stage::STOPPED, failed_stage_ = Stage::STOPPED;
   unsigned session_ = 0, seq_ = 0, x_ = 0, y_ = 0, w_ = 0, h_ = 0, retries_ = 0, mask_ = 0;
   unsigned width_ = 454, height_ = 320, burst_rects_ = 0;
   uint16_t completed_ = 0;
   uint32_t sent_ = 0, consumed_ = 0, last_wire_ = 0, last_report_ = 0, owed_since_ = 0;
+  uint32_t last_rx_ = 0, rx_bytes_ = 0;
+  unsigned reports_ = 0, last_status_ = 0;
   bool exit_ = false, final_ = true;
   bool live_brightness_ = false, brightness_pending_ = false;
   uint8_t brightness_percent_ = 100;
