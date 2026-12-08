@@ -1,6 +1,7 @@
 #include <NetworkManager.hpp>
 #include <BuildIdentity.hpp>
 #include <PanelRestart.hpp>
+#include <PsramTask.hpp>
 #include <ConfigManager.hpp>
 #include <LvglLook.hpp>
 #include <LvglUi.hpp>
@@ -107,7 +108,10 @@ void StatusUpdateManager::init() {
 #if !defined(BOARD_CUSTOM)
   // Start the task that is responsible for reading new temperature data
   // We use a task for this instead of a periodic timer as a periodic timer does not wake CPU from light sleep
-  if (xTaskCreatePinnedToCore(StatusUpdateManager::_measure_temperature, "measure_temp", 3072, NULL, 1, NULL, 1) != pdTRUE) {
+  // PSRAM STACK (fleet min unused 1880 of 3072 B over 3 weeks, 2026-12; #124). Flash audit: the task reads the ADC
+  // (adc_oneshot_read, adc_cali_raw_to_voltage), averages, esp_event_post()s the result (handlers run on sys_evt) and logs.
+  // It touches no NVS, LittleFS, OTA or save_config(), and nothing in it is IRAM or ISR code.
+  if (create_task_psram_stack(StatusUpdateManager::_measure_temperature, "measure_temp", 3072, NULL, 1, NULL, 1) != pdPASS) {
     ESP_LOGE("StatusUpdateManager", "Failed to create task to read temperature.");
   }
 #endif

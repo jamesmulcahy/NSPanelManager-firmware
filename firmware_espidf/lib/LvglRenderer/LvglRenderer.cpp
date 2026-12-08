@@ -30,7 +30,9 @@ static constexpr uint32_t MAX_SLEEP_MS = 500;
 
 // The GUI task's stack, in internal RAM. The deepest page leaves ~5 KB unused; see the
 // "GUI task stack" log line.
-static constexpr uint32_t GUI_TASK_STACK = 12288;
+// Trimmed from 12288: fleet min unused 4464 B over 3 weeks (2026-12; #124) = 7.8 KB peak, so this keeps 3.4 KB over it.
+// A hot path, so it stays in internal RAM.
+static constexpr uint32_t GUI_TASK_STACK = 11264;
 // How often the GUI task logs how much of its stack it has used, at debug.
 static constexpr int64_t STACK_LOG_INTERVAL_US = 60 * 1000 * 1000;
 

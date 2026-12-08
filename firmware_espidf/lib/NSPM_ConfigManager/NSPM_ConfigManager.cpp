@@ -5,6 +5,7 @@
 #include <MqttManager.hpp>
 #include <MqttSubscriptions.hpp>
 #include <PsramProtobuf.hpp>
+#include <PsramTask.hpp>
 #include <PanelMetrics.hpp>
 #include <NSPM_ConfigManager_event.hpp>
 #include <NSPM_version.hpp>
@@ -23,7 +24,9 @@ void NSPM_ConfigManager::init() {
   ESP_LOGI("NSPM_ConfigManager", "Initializing NSPM_ConfigManager.");
   NSPM_ConfigManager::_config_mutex = xSemaphoreCreateMutex();
   NSPM_ConfigManager::_register_request_task_mutex = xSemaphoreCreateMutex();
-  if (xTaskCreatePinnedToCore(NSPM_ConfigManager::_task_post_events, "nspm_cfg_events", 2048, NULL, 2, &NSPM_ConfigManager::_task_post_events_handle, 1) != pdPASS) {
+  // PSRAM STACK (fleet min unused 1160 of 2048 B over 3 weeks, 2026-12; #124). Flash audit: _task_post_events only waits
+  // on a notification, esp_event_post()s with a zero timeout (the handlers run on sys_evt, not here) and logs.
+  if (create_task_psram_stack(NSPM_ConfigManager::_task_post_events, "nspm_cfg_events", 2048, NULL, 2, &NSPM_ConfigManager::_task_post_events_handle, 1) != pdPASS) {
     ESP_LOGE("NSPM_ConfigManager", "Failed to create task to post NSPM_ConfigManager events. CONFIG_LOADED will be posted inline, MANAGER_STATE_CHANGE not at all.");
     NSPM_ConfigManager::_task_post_events_handle = NULL;
   }

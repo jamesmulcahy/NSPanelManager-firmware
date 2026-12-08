@@ -27,12 +27,13 @@ void RoomManager::init() {
   RoomManager::_home_page_mutex = xSemaphoreCreateMutex();
   RoomManager::_load_all_rooms_task_handle = NULL;
 
-  // Initialize local event loop
+  // Initialize local event loop. Stack trimmed 8192 -> 6144: fleet min unused 5316 B over 3 weeks (2026-12; #124) =
+  // 2.9 KB peak (worst on a P4). The loop runs every page's room handlers, so it stays in internal RAM.
   RoomManager::_local_event_loop_args = {
       .queue_size = 128,
       .task_name = "roommanager_event_loop",
       .task_priority = 4,
-      .task_stack_size = 8192,
+      .task_stack_size = 6144,
       .task_core_id = 1};
   esp_event_loop_create(&RoomManager::_local_event_loop_args, &RoomManager::_local_event_loop);
 
