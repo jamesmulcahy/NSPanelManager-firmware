@@ -212,7 +212,7 @@ for (;;) {
 A notification is pending at most once, so ten updates during one slow redraw cost one more redraw, not ten.
 Prefer it to a queue whenever only the newest state matters, which is nearly always for display state. Built this
 way: `MqttManager::_task_manage_subscriptions`, `MqttManager::_task_dispatch`,
-`NSPM_ConfigManager::_task_post_events`, `MediaPlayerPage::_task_position`. On the UI side the same
+`NSPM_ConfigManager::_task_post_events`. On the UI side the same
 idea is `LvglUi::defer()` / `LvglRenderer::post()`: `EntityPage`'s MQTT callback stores the state and defers
 the render.
 
@@ -307,7 +307,7 @@ Current map (2026-12-04, Sonoff build; `configMAX_PRIORITIES` = 25, `CONFIG_FREE
 | 5 | `lvgl_ui`, `httpd` | 1, — | `LvglUi::defer()` work; the web UI and `/metrics` |
 | 4 | `terminal`, `roommanager_event_loop`, `mqtt_subs` | 0, 1, 1 | `terminal` encodes and sends frames while LVGL renders the next band |
 | 3 | `nextion_window`, `mqtt_out` | 1 | Write-window monitor; MQTT outbound sender (`publish_async` messages, then log lines) |
-| 2 | `lvgl`, `lvgl_art`, `bg_art`, `media_position`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `buttons` (ButtonManager's event queue, blocked when idle), `screenrec` (JPEG encoder) and `screencast` (sender), both custom_pcb only, started by the first `GET /screencast` | 1 (`bg_art`, `screenrec`, `screencast` 0) | Drawing and background work |
+| 2 | `lvgl`, `lvgl_art`, `bg_art`, `register_request_task`, `nspm_cfg_events`, `update_firmware`/`update_gui`, `reboot`, `loop_watchdog`, `buttons` (ButtonManager's event queue, blocked when idle), `screenrec` (JPEG encoder) and `screencast` (sender), both custom_pcb only, started by the first `GET /screencast` | 1 (`bg_art`, `screenrec`, `screencast` 0) | Drawing and background work |
 | 1 | `save_scene`, `measure_temp`, `start_ap_fallback` | 1 | |
 
 Rules:
