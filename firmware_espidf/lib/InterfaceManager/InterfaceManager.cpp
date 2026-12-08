@@ -86,9 +86,13 @@ esp_err_t InterfaceManager::_wait_for_display() {
 void InterfaceManager::init() {
   esp_log_level_set("InterfaceManager", ConfigManager::log_level);
   InterfaceManager::_unshow_queue = xQueueCreate(8, sizeof(ShownPage *));
-  xTaskCreatePinnedToCore(InterfaceManager::_task_unshow_page, "unshow_task", 4096, NULL, 6, NULL, 1);
+  // Stack trimmed 4096 -> 3072: fleet min unused 3264 B over 3 weeks (2026-12; #124) = 0.8 KB peak. It runs the pages'
+  // unshow callbacks (LVGL work, no flash audit possible for arbitrary page code), so it stays in internal RAM.
+  xTaskCreatePinnedToCore(InterfaceManager::_task_unshow_page, "unshow_task", 3072, NULL, 6, NULL, 1);
   // Must exist before any handler below can notify it.
-  xTaskCreatePinnedToCore(InterfaceManager::_task_page_transitions, "page_transitions", 8192, NULL, 6, &InterfaceManager::_page_transitions_task, 1);
+  // Stack trimmed 8192 -> 6144: fleet min unused 5464 B over 3 weeks (2026-12; #124) = 2.7 KB peak. It runs page
+  // show code and the manager association, wide enough call graphs to keep it in internal RAM and keep a 3.4 KB margin.
+  xTaskCreatePinnedToCore(InterfaceManager::_task_page_transitions, "page_transitions", 6144, NULL, 6, &InterfaceManager::_page_transitions_task, 1);
   esp_err_t nextion_init_result = InterfaceManager::_wait_for_display();
   if (nextion_init_result != ESP_OK) {
     ESP_LOGE("InterfaceManager", "Failed to initialize Nextion display. Will not continue with InterfaceManager!");

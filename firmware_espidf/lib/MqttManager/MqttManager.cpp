@@ -8,6 +8,7 @@
 #include <MqttOutbound.hpp>
 #include <MqttSubscriptions.hpp>
 #include <PanelMetrics.hpp>
+#include <PsramTask.hpp>
 #include <NSPM_ConfigManager.hpp>
 #include <WiFiManager.hpp>
 #include <esp_log.h>
@@ -189,6 +190,9 @@ static mqtt::Limits subscriptions_limits() {
 #define OUTBOUND_QUEUE_LENGTH 16
 #define LOG_QUEUE_LENGTH 16
 // mqtt_out publishes (and so can run _handle_event and the connection listeners from inside it, like mqtt_subs).
+// PSRAM STACK (fleet min unused 2544 of 4096 B over 3 weeks, 2026-12; #124). Flash audit: it drains the publish_async()
+// queue and the log queue into esp_mqtt_client_publish() and frees the buffers; the only other code it can reach is the
+// listeners described at mqtt_subs's create site. No NVS, LittleFS, OTA or save_config().
 #define OUTBOUND_TASK_STACK 4096
 // Below the UI (5) and mqtt_dispatch (7), so callers of publish_async() always return first.
 #define OUTBOUND_TASK_PRIORITY 3
@@ -379,7 +383,13 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     ESP_LOGE("MqttManager", "Failed to create MQTT dispatch task!");
     dispatch_task_handle = NULL;
   }
-  if (xTaskCreatePinnedToCore(MqttManager::_task_manage_subscriptions, "mqtt_subs", 4096, NULL, 4, &manage_subscriptions_task_handle, 1) != pdPASS) {
+  // PSRAM STACK, flash audit (fleet min unused 2616 of 4096 B over 3 weeks, 2026-12; moved to give internal RAM back, #124).
+  // mqtt_subs only publishes the online status and sends SUBSCRIBE/UNSUBSCRIBE (esp_mqtt_client_*, socket writes), and
+  // logs. publish() can run _handle_event() and the connection listeners on this task (esp_mqtt_client_publish()
+  // dispatches MQTT_EVENT_DISCONNECTED inline); those are Subscriptions::on_disconnected(), the metrics, and
+  // ButtonManager's / NSPM_ConfigManager's listeners (a publish, a notify and xTaskCreate): no NVS, LittleFS, OTA or
+  // save_config() is reachable. Subscription callbacks run on mqtt_dispatch, not here.
+  if (create_task_psram_stack(MqttManager::_task_manage_subscriptions, "mqtt_subs", 4096, NULL, 4, &manage_subscriptions_task_handle, 1) != pdPASS) {
     // Nothing will send SUBSCRIBE or UNSUBSCRIBE without this task, and the panel never announces
     // itself as online, so the manager only ever sees the retained last will. subscribe() and
     // unsubscribe() check the handle and report the failure to their callers.
@@ -390,7 +400,7 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   outbound_queue = xQueueCreate(OUTBOUND_QUEUE_LENGTH, sizeof(mqtt::OutboundMessage *));
   log_queue = xQueueCreate(LOG_QUEUE_LENGTH, sizeof(char *));
   if (outbound_queue == NULL || log_queue == NULL ||
-      xTaskCreatePinnedToCore(MqttManager::_task_outbound, "mqtt_out", OUTBOUND_TASK_STACK, NULL, OUTBOUND_TASK_PRIORITY, &outbound_task_handle, 1) != pdPASS) {
+      create_task_psram_stack(MqttManager::_task_outbound, "mqtt_out", OUTBOUND_TASK_STACK, NULL, OUTBOUND_TASK_PRIORITY, &outbound_task_handle, 1) != pdPASS) {
     // No log lines reach MQTT, and publish_async() drops everything (counted as full). publish() still works.
     ESP_LOGE("MqttManager", "Failed to create the MQTT outbound sender (mqtt_out)!");
     outbound_task_handle = NULL;
@@ -410,7 +420,10 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
   MqttManager::_mqtt_config.buffer.out_size = 4096;
 
   MqttManager::_mqtt_config.task.priority = 10;
-  MqttManager::_mqtt_config.task.stack_size = 8192;
+  // esp-mqtt creates this task itself, with an internal stack, so it cannot move to PSRAM: trimmed instead. Fleet min
+  // unused 4244 of 8192 B over 3 weeks (2026-12), i.e. 3948 B peak; 7168 keeps 3.2 KB over that for _handle_event(),
+  // the listeners and MQTT_EVENT_DATA reassembly (#124).
+  MqttManager::_mqtt_config.task.stack_size = 7168;
 
   MqttManager::_mqtt_config.network.timeout_ms = MQTT_WRITE_TIMEOUT_MS;
   // After a write timeout (or any read/write error) esp-mqtt aborts the connection and waits this long before

@@ -140,9 +140,11 @@ esp_err_t NextionTerminal::start(const Options &options) {
       ESP_LOGE(TAG, "Failed to allocate the terminal's buffers.");
       return ESP_ERR_NO_MEM;
     }
-    // Internal RAM stack: it drives the UART and logs. On core 0, away from LVGL (core 1): encoding a
+    // Internal RAM stack, trimmed from 6144 to 4096: it drives the UART and logs, so it stays out of PSRAM.
+    // Fleet min unused 4348 B over 3 weeks (2026-12; #124) = 1.8 KB peak, locals are under 0.5 KB; 4096 keeps 2.3 KB over it.
+    // On core 0, away from LVGL (core 1): encoding a
     // rectangle costs ~0.8 us a pixel, which on LVGL's core came straight off rendering.
-    if (xTaskCreatePinnedToCore(NextionTerminal::_task, "terminal", 6144, NULL, 4, &NextionTerminal::_task_handle, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(NextionTerminal::_task, "terminal", 4096, NULL, 4, &NextionTerminal::_task_handle, 0) != pdPASS) {
       ESP_LOGE(TAG, "Failed to start the terminal task.");
       return ESP_ERR_NO_MEM;
     }
