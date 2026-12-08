@@ -111,9 +111,12 @@ private:
 
   /*
    * Advances the position bar about once a second while the media player page is showing and the
-   * player is playing. Sleeps otherwise, until update_display() wakes it.
+   * player is playing, with an lv_timer. Any task: starts or resumes the timer, or pauses it,
+   * on the GUI task to match the current state.
    */
-  static void _task_position(void *param);
+  static void _update_position_timer();
+  // The timer's callback (GUI task): re-renders while playing and shown, else pauses the timer.
+  static void _position_tick(lv_timer_t *timer);
 
   // Send a command for the currently displayed media player to the manager. Fills in the media player ID.
   static void _send_command(NSPanelMQTTManagerCommand__MediaPlayerCommand *command);
@@ -191,7 +194,8 @@ private:
   static bool _action_enabled(_action action, const NSPanelEntityState__MediaPlayer *media_player, bool controlling_source);
   // Does what a touch on a media player button does. name is only for the log.
   static void _perform(_action action, const char *name);
-  static inline TaskHandle_t _position_task_handle = NULL;
+  // GUI task only. Exists while the page is showing; paused unless a player is playing.
+  static inline lv_timer_t *_position_timer = NULL;
   // Wall clock times before this (2026-01-01 UTC) mean the panel's clock hasn't been set yet. A playing
   // player's position can't be advanced without it, so the bar is hidden until it is.
   // TODO: Use PanelClock::is_set() once the panel sets its clock from the manager.

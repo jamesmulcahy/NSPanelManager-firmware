@@ -2,6 +2,7 @@
 #include <EntityPage.hpp>
 #include <InterfaceManager.hpp>
 #include <LvglArt.hpp>
+#include <LvglRenderer.hpp>
 #include <LvglText.hpp>
 #include <LvglUi.hpp>
 #include <MediaPlayerView.hpp>
@@ -27,6 +28,13 @@ void MediaPlayerPage::handle_state(const NSPanelEntityState__MediaPlayer *media_
 
 void MediaPlayerPage::unshow() {
   MediaPlayerPage::_showing = false;
+  // Nothing runs off screen: delete the timer (on the GUI task, after any work already posted).
+  LvglRenderer::post([]() {
+    if (MediaPlayerPage::_position_timer != NULL) {
+      lv_timer_delete(MediaPlayerPage::_position_timer);
+      MediaPlayerPage::_position_timer = NULL;
+    }
+  });
   {
     // LVGL: let the cache evict the art if it needs to (the view keeps its own hold while it draws it).
     // Opening the page again finds it in the cache, or fetches it.
@@ -109,12 +117,6 @@ void MediaPlayerPage::update_display(const NSPanelEntityState__MediaPlayer *medi
       };
     }
 
-    if (MediaPlayerPage::_position_task_handle == NULL) {
-      if (xTaskCreatePinnedToCore(MediaPlayerPage::_task_position, "media_position", 3072, NULL, 2, &MediaPlayerPage::_position_task_handle, 1) != pdPASS) [[unlikely]] {
-        ESP_LOGE("MediaPlayerPage", "Failed to create the media player position task. The position bar won't advance while playing.");
-        MediaPlayerPage::_position_task_handle = NULL;
-      }
-    }
     if (!MediaPlayerPage::_returning.exchange(false)) {
       MediaPlayerPage::_controlling_source = false;
     }
@@ -126,10 +128,8 @@ void MediaPlayerPage::update_display(const NSPanelEntityState__MediaPlayer *medi
   // Fall back to the player if the source has gone away while it was selected.
   bool controlling_source = MediaPlayerPage::_controlling_source && media_player->has_source_volume;
 
-  // The task advances the bar while playing, and sleeps otherwise, so let it look at the new state.
-  if (MediaPlayerPage::_position_task_handle != NULL) {
-    xTaskNotifyGive(MediaPlayerPage::_position_task_handle);
-  }
+  // The timer advances the bar while playing, and is paused otherwise, so let it look at the new state.
+  MediaPlayerPage::_update_position_timer();
 
   // The art, when the page opens and whenever it changes, for example on the next track.
   {
@@ -177,21 +177,42 @@ int32_t MediaPlayerPage::_position_percent(const NSPanelEntityState__MediaPlayer
   return position * 100 / media_player->media_duration;
 }
 
-void MediaPlayerPage::_task_position(void *param) {
-  for (;;) {
+void MediaPlayerPage::_update_position_timer() {
+  // lv_timer calls belong to the GUI task, so go there. Work runs in the order posted, so this sees
+  // the state as it is by then, and one posted before unshow() finds the page closed.
+  LvglRenderer::post([]() {
     bool playing = false;
-    if (MediaPlayerPage::_on_screen()) {
+    if (MediaPlayerPage::_on_screen() && LvglUi::active()) {
       std::shared_ptr<NSPanelEntityState> state = EntityPage::get_current_state();
-      if (state != nullptr && state->entity_case == NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER) {
-        playing = state->media_player->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__PLAYING;
-        if (playing && LvglUi::active()) {
-          MediaPlayerPage::_lvgl_render(state->media_player, MediaPlayerPage::_controlling_source && state->media_player->has_source_volume);
-        }
-      }
+      playing = state != nullptr && state->entity_case == NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER &&
+                state->media_player->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__PLAYING;
     }
-    // The bar moves 1% at a time, so it only reaches the display every few seconds for most tracks.
-    ulTaskNotifyTake(pdTRUE, playing ? pdMS_TO_TICKS(1000) : portMAX_DELAY);
+    if (!playing) {
+      if (MediaPlayerPage::_position_timer != NULL) {
+        lv_timer_pause(MediaPlayerPage::_position_timer);
+      }
+      return;
+    }
+    if (MediaPlayerPage::_position_timer == NULL) {
+      // The bar moves 1% at a time, so it only reaches the display every few seconds for most tracks.
+      MediaPlayerPage::_position_timer = lv_timer_create(MediaPlayerPage::_position_tick, 1000, NULL);
+    } else {
+      lv_timer_resume(MediaPlayerPage::_position_timer);
+    }
+  });
+}
+
+void MediaPlayerPage::_position_tick(lv_timer_t *timer) {
+  // On the GUI task. _lvgl_render() only posts more work, so it is safe to call from here.
+  if (MediaPlayerPage::_on_screen() && LvglUi::active()) {
+    std::shared_ptr<NSPanelEntityState> state = EntityPage::get_current_state();
+    if (state != nullptr && state->entity_case == NSPANEL_ENTITY_STATE__ENTITY_MEDIA_PLAYER &&
+        state->media_player->state == NSPANEL_ENTITY_STATE__MEDIA_PLAYER__PLAYBACK_STATE__PLAYING) {
+      MediaPlayerPage::_lvgl_render(state->media_player, MediaPlayerPage::_controlling_source && state->media_player->has_source_volume);
+      return;
+    }
   }
+  lv_timer_pause(timer); // Not playing or not shown. update_display() resumes it.
 }
 
 bool MediaPlayerPage::_action_enabled(_action action, const NSPanelEntityState__MediaPlayer *media_player, bool controlling_source) {
