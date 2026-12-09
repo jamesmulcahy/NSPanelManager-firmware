@@ -847,7 +847,7 @@ const ProtobufCEnumDescriptor nspanel_config__nspanel_screensaver_card_type__des
   nspanel_config__nspanel_screensaver_card_type__value_ranges,
   NULL,NULL,NULL,NULL   /* reserved[1234] */
 };
-static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[44] =
+static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[46] =
 {
   {
     "name",
@@ -1377,6 +1377,30 @@ static const ProtobufCFieldDescriptor nspanel_config__field_descriptors[44] =
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "buzzer_muted",
+    55,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_BOOL,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelConfig, buzzer_muted),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "todo_sound_topics",
+    56,
+    PROTOBUF_C_LABEL_REPEATED,
+    PROTOBUF_C_TYPE_STRING,
+    offsetof(NSPanelConfig, n_todo_sound_topics),
+    offsetof(NSPanelConfig, todo_sound_topics),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_config__field_indices_by_name[] = {
   36,   /* field[36] = button1_entity_page_topic */
@@ -1388,6 +1412,7 @@ static const unsigned nspanel_config__field_indices_by_name[] = {
   21,   /* field[21] = button2_mode */
   33,   /* field[33] = button2_upper_temperature */
   4,   /* field[4] = button_long_press_time */
+  44,   /* field[44] = buzzer_muted */
   12,   /* field[12] = clock_us_style */
   27,   /* field[27] = default_light_brightess */
   1,   /* field[1] = default_room */
@@ -1421,6 +1446,7 @@ static const unsigned nspanel_config__field_indices_by_name[] = {
   6,   /* field[6] = special_mode_release_time */
   5,   /* field[5] = special_mode_trigger_time */
   19,   /* field[19] = temperature_calibration */
+  45,   /* field[45] = todo_sound_topics */
   35,   /* field[35] = tz_posix */
   13,   /* field[13] = use_fahrenheit */
 };
@@ -1432,7 +1458,7 @@ static const ProtobufCIntRange nspanel_config__number_ranges[6 + 1] =
   { 31, 22 },
   { 35, 25 },
   { 37, 26 },
-  { 0, 44 }
+  { 0, 46 }
 };
 const ProtobufCMessageDescriptor nspanel_config__descriptor =
 {
@@ -1442,7 +1468,7 @@ const ProtobufCMessageDescriptor nspanel_config__descriptor =
   "NSPanelConfig",
   "",
   sizeof(NSPanelConfig),
-  44,
+  46,
   nspanel_config__field_descriptors,
   nspanel_config__field_indices_by_name,
   6,  nspanel_config__number_ranges,

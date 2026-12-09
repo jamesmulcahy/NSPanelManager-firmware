@@ -318,10 +318,29 @@ struct  NSPanelEntityState__Todo
    * false: the list is unavailable in Home Assistant, or the manager can't follow it
    */
   protobuf_c_boolean available;
+  /*
+   * Sounds the panels in the list's rooms play (an NSPM setting of the list, not from Home Assistant).
+   */
+  /*
+   * RTTTL played when items are added. Empty: no sound
+   */
+  char *added_sound;
+  /*
+   * RTTTL played after reminder_interval_seconds with no change while items are open. Empty: no reminder
+   */
+  char *reminder_sound;
+  /*
+   * <= 0: 900
+   */
+  int32_t reminder_interval_seconds;
+  /*
+   * How long a panel's screensaver holds the list's card when its sound plays. 0: no hold
+   */
+  int32_t pin_seconds;
 };
 #define NSPANEL_ENTITY_STATE__TODO__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&nspanel_entity_state__todo__descriptor) \
-    , 0, (char *)protobuf_c_empty_string, 0,NULL, 0, 0 }
+    , 0, (char *)protobuf_c_empty_string, 0,NULL, 0, 0, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0, 0 }
 
 
 typedef enum {
