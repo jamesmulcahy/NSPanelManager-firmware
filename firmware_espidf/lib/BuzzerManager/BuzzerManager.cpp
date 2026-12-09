@@ -95,6 +95,14 @@ bool BuzzerManager::play(std::shared_ptr<const std::vector<buzzer_tone_step_t>> 
     return false;
   }
 
+  // Again under the mutex: muting sets _muted and then calls stop(), which takes this mutex. Checked here, a play()
+  // either sees the mute or is stopped by that stop(), never starting just after it.
+  if (BuzzerManager::_muted) {
+    xSemaphoreGive(BuzzerManager::_playback_mutex);
+    ESP_LOGD("BuzzerManager", "Muted, not playing.");
+    return false;
+  }
+
   if (priority == buzzer_priority_t::LOW && BuzzerManager::_steps && BuzzerManager::_priority == buzzer_priority_t::HIGH) {
     xSemaphoreGive(BuzzerManager::_playback_mutex);
     ESP_LOGD("BuzzerManager", "A higher priority sound is playing, dropping low priority sound.");
