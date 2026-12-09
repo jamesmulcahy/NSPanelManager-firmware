@@ -75,6 +75,13 @@ public:
    */
   static void turn_card(int step);
 
+  /**
+   * Any task. If the LVGL screensaver is showing and the to-do card for `topic` (an entry of screensaver_todo_topics)
+   * is in the rotation, show it now and keep it for `seconds`; the rotation then carries on with the card after it.
+   * Otherwise does nothing. seconds == 0 does nothing.
+   */
+  static void pin_todo_card(const std::string &topic, uint32_t seconds);
+
 private:
   /**
    * Update the display with new values for time and AM/PM

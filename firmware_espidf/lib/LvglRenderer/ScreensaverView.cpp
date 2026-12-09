@@ -781,7 +781,7 @@ static const char *body_name(int body) {
   }
 }
 
-void ScreensaverView::_show_current() {
+void ScreensaverView::_show_current(uint32_t announce_seconds) {
   for (int b = 0; b < BODY_COUNT; b++) {
     bool shown = !ScreensaverView::_sequence.empty() && ScreensaverView::_sequence[ScreensaverView::_current].body == b;
     Ui::set_visible(ScreensaverView::_bodies[b], shown);
@@ -790,7 +790,7 @@ void ScreensaverView::_show_current() {
     const Step &step = ScreensaverView::_sequence[ScreensaverView::_current];
     ScreensaverView::_announced = step.body;
     if (ScreensaverView::on_card != nullptr) {
-      ScreensaverView::on_card(body_name(step.body), step.ms / 1000);
+      ScreensaverView::on_card(body_name(step.body), announce_seconds != 0 ? announce_seconds : step.ms / 1000);
     }
   }
 }
@@ -823,6 +823,24 @@ void ScreensaverView::turn(int step) {
   // _rotate() puts the card's own time back when this one is up.
   lv_timer_set_period(ScreensaverView::_timer, 2 * ScreensaverView::_sequence[ScreensaverView::_current].ms);
   lv_timer_reset(ScreensaverView::_timer);
+}
+
+bool ScreensaverView::hold_todo(size_t list, uint32_t seconds) {
+  if (list >= SCREENSAVER_MAX_TODO_CARDS || seconds == 0 || ScreensaverView::_timer == NULL) {
+    return false;
+  }
+  for (size_t i = 0; i < ScreensaverView::_sequence.size(); i++) {
+    if (ScreensaverView::_sequence[i].body == TODO_1 + list) {
+      ScreensaverView::_current = i;
+      ScreensaverView::_announced = -1; // Announce the hold even if this card is the one showing
+      ScreensaverView::_show_current(seconds);
+      // _rotate() puts the next card's own time back when the hold is up.
+      lv_timer_set_period(ScreensaverView::_timer, seconds * 1000u);
+      lv_timer_reset(ScreensaverView::_timer);
+      return true;
+    }
+  }
+  return false;
 }
 
 // A new list of body cards. The same list changes nothing (show() runs every minute for the
