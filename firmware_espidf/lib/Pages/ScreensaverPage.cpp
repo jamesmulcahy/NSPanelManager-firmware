@@ -112,6 +112,31 @@ void ScreensaverPage::turn_card(int step) {
   LvglRenderer::post([step]() { ScreensaverView::turn(step); });
 }
 
+void ScreensaverPage::pin_todo_card(const std::string &topic, uint32_t seconds) {
+  if (seconds == 0) {
+    return;
+  }
+  if (!LvglUi::active() || !ScreensaverPage::showing()) {
+    ESP_LOGD("ScreensaverPage", "Not holding to-do card for '%s': the screensaver isn't showing.", topic.c_str());
+    return;
+  }
+  size_t index = 0;
+  std::string name;
+  {
+    std::lock_guard<std::mutex> lock(ScreensaverPage::_subscriptions_mutex);
+    index = std::find(ScreensaverPage::_todo_topics.begin(), ScreensaverPage::_todo_topics.end(), topic) - ScreensaverPage::_todo_topics.begin();
+    std::lock_guard<std::mutex> todo_lock(ScreensaverPage::_todo_mutex);
+    if (index >= ScreensaverPage::_todo_topics.size() || index >= ScreensaverPage::_todos.size() || !ScreensaverPage::_todos[index].eligible) {
+      ESP_LOGD("ScreensaverPage", "Not holding to-do card for '%s': its list isn't in the rotation.", topic.c_str());
+      return;
+    }
+    name = ScreensaverPage::_todos[index].name;
+  }
+  ESP_LOGI("ScreensaverPage", "holding to-do card '%s' for %u s.", name.c_str(), (unsigned)seconds);
+  // The list may leave the rotation before this runs; the view checks again.
+  LvglRenderer::post([index, seconds]() { ScreensaverView::hold_todo(index, seconds); });
+}
+
 // A hold's context is the generation it was taken for.
 static inline void *generation_context(uint32_t generation) { return reinterpret_cast<void *>(static_cast<uintptr_t>(generation)); }
 static inline bool current(void *context, const std::atomic<uint32_t> &generation) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(context)) == generation.load(); }

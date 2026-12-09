@@ -161,6 +161,13 @@ public:
   static void turn(int step);
 
   /**
+   * GUI task: show the to-do card of list `list` (its place in ScreensaverState::todos) now and keep it for `seconds`;
+   * the rotation then carries on with the card after it. on_card fires with `seconds`. False, and nothing changes,
+   * if the list isn't in the rotation (or there are fewer than two cards, so nothing turns).
+   */
+  static bool hold_todo(size_t list, uint32_t seconds);
+
+  /**
    * Any task: how many cards the body turns between (0 or 1: it doesn't turn).
    */
   static size_t card_count() { return ScreensaverView::_card_count.load(); }
@@ -200,7 +207,7 @@ private:
   static void _show_now_playing(const NowPlayingState &now_playing);
   static void _show_todo(const TodoBody &body, const ScreensaverTodoCard &card);
   static void _set_sequence(const std::vector<Step> &sequence);
-  static void _show_current();
+  static void _show_current(uint32_t announce_seconds = 0);
   static void _rotate(lv_timer_t *timer);
   static void _forget(lv_event_t *event);
 
