@@ -79,43 +79,109 @@ void BuzzerManager::init_mqtt() {
   BuzzerManager::_raw_command_subscription = mqtt::subscribe(BuzzerManager::_raw_command_topic, mqtt::Kind::COMMAND, &BuzzerManager::_mqtt_message_handler, NULL, PanelMetrics::HANDLER_BUZZER_MANAGER);
 }
 
-void BuzzerManager::play(std::shared_ptr<const std::vector<buzzer_tone_step_t>> steps) {
+bool BuzzerManager::play(std::shared_ptr<const std::vector<buzzer_tone_step_t>> steps, buzzer_priority_t priority, buzzer_finished_cb_t on_finished, void *context) {
+  if (!BuzzerManager::_initialized || !steps || steps->empty()) [[unlikely]] {
+    return false;
+  }
+
+  if (BuzzerManager::_muted) {
+    ESP_LOGD("BuzzerManager", "Muted, not playing.");
+    return false;
+  }
+
+  finished_t replaced;
+  if (xSemaphoreTake(BuzzerManager::_playback_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+    ESP_LOGW("BuzzerManager", "Failed to take playback mutex, skipping sound.");
+    return false;
+  }
+
+  // Again under the mutex: muting sets _muted and then calls stop(), which takes this mutex. Checked here, a play()
+  // either sees the mute or is stopped by that stop(), never starting just after it.
+  if (BuzzerManager::_muted) {
+    xSemaphoreGive(BuzzerManager::_playback_mutex);
+    ESP_LOGD("BuzzerManager", "Muted, not playing.");
+    return false;
+  }
+
+  if (priority == buzzer_priority_t::LOW && BuzzerManager::_steps && BuzzerManager::_priority == buzzer_priority_t::HIGH) {
+    xSemaphoreGive(BuzzerManager::_playback_mutex);
+    ESP_LOGD("BuzzerManager", "A higher priority sound is playing, dropping low priority sound.");
+    return false;
+  }
+
+  replaced = BuzzerManager::_end_playback(false); // Also stops the step timer
+  BuzzerManager::_steps = std::move(steps);
+  BuzzerManager::_current_step = 0;
+  BuzzerManager::_priority = priority;
+  BuzzerManager::_on_finished = on_finished;
+  BuzzerManager::_on_finished_context = context;
+  BuzzerManager::_playing = true;
+  finished_t finished; // Only set if the sequence has nothing to play, which the callers' checks above rule out
+  BuzzerManager::_start_current_step(finished);
+  xSemaphoreGive(BuzzerManager::_playback_mutex);
+
+  replaced.call(); // Outside the mutex: the callback may call play()
+  finished.call();
+  return true;
+}
+
+void BuzzerManager::stop() {
   if (!BuzzerManager::_initialized) [[unlikely]] {
     return;
   }
 
   if (xSemaphoreTake(BuzzerManager::_playback_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-    esp_timer_stop(BuzzerManager::_step_timer); // ESP_ERR_INVALID_STATE if nothing is playing is fine.
-    BuzzerManager::_steps = std::move(steps); // Frees the previous sequence unless someone else still holds it
-    BuzzerManager::_current_step = 0;
-    BuzzerManager::_start_current_step();
+    finished_t stopped = BuzzerManager::_end_playback(false);
+    BuzzerManager::_set_output(0);
     xSemaphoreGive(BuzzerManager::_playback_mutex);
+    stopped.call();
   } else {
-    ESP_LOGW("BuzzerManager", "Failed to take playback mutex, skipping sound.");
+    ESP_LOGW("BuzzerManager", "Failed to take playback mutex, not stopping sound.");
   }
 }
 
-void BuzzerManager::stop() {
-  BuzzerManager::play(nullptr);
+bool BuzzerManager::busy() {
+  return BuzzerManager::_playing;
+}
+
+bool BuzzerManager::muted() {
+  return BuzzerManager::_muted;
+}
+
+BuzzerManager::finished_t BuzzerManager::_end_playback(bool completed) {
+  esp_timer_stop(BuzzerManager::_step_timer); // ESP_ERR_INVALID_STATE if nothing is playing is fine.
+  finished_t finished;
+  if (BuzzerManager::_steps) {
+    finished.cb = BuzzerManager::_on_finished;
+    finished.context = BuzzerManager::_on_finished_context;
+    finished.completed = completed;
+  }
+  BuzzerManager::_steps.reset(); // Frees the sequence unless someone else still holds it
+  BuzzerManager::_on_finished = nullptr;
+  BuzzerManager::_on_finished_context = nullptr;
+  BuzzerManager::_playing = false;
+  return finished;
 }
 
 void BuzzerManager::_step_timer_callback(void *arg) {
+  finished_t finished;
   if (xSemaphoreTake(BuzzerManager::_playback_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-    // play() may have restarted playback while this callback waited for the mutex
-    if (esp_timer_get_time() >= BuzzerManager::_current_step_end_us) {
+    // play() or stop() may have changed playback while this callback waited for the mutex
+    if (BuzzerManager::_steps && esp_timer_get_time() >= BuzzerManager::_current_step_end_us) {
       BuzzerManager::_current_step++;
-      BuzzerManager::_start_current_step();
+      BuzzerManager::_start_current_step(finished);
     }
     xSemaphoreGive(BuzzerManager::_playback_mutex);
   } else {
     ESP_LOGW("BuzzerManager", "Failed to take playback mutex while advancing sound.");
   }
+  finished.call(); // Outside the mutex: the callback may call play()
 }
 
-void BuzzerManager::_start_current_step() {
+void BuzzerManager::_start_current_step(finished_t &finished) {
   if (!BuzzerManager::_steps || BuzzerManager::_current_step >= BuzzerManager::_steps->size()) {
     BuzzerManager::_set_output(0);
-    BuzzerManager::_steps.reset();
+    finished = BuzzerManager::_end_playback(true);
     return;
   }
 
@@ -176,8 +242,7 @@ bool BuzzerManager::_handle_event(buzzer_event_t event) {
   if (!steps) {
     return false;
   }
-  BuzzerManager::play(std::move(steps));
-  return true;
+  return BuzzerManager::play(std::move(steps), BuzzerManager::_event_priority(event));
 }
 
 void BuzzerManager::_config_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
@@ -185,6 +250,18 @@ void BuzzerManager::_config_event_handler(void *arg, esp_event_base_t event_base
   if (NSPM_ConfigManager::get_config(&config) != ESP_OK) {
     ESP_LOGE("BuzzerManager", "Failed to get config, keeping the current sounds.");
     return;
+  }
+
+  bool muted = config->buzzer_muted;
+  if (muted != BuzzerManager::_muted.exchange(muted)) {
+    if (muted) {
+      ESP_LOGI("BuzzerManager", "Buzzer muted.");
+    } else {
+      ESP_LOGI("BuzzerManager", "Buzzer unmuted.");
+    }
+    if (muted) {
+      BuzzerManager::stop();
+    }
   }
 
   // Parse into a new table outside the mutex so events raised meanwhile still find the current sounds
@@ -254,8 +331,10 @@ void BuzzerManager::_mqtt_message_handler(const mqtt::Message &message, void *co
   auto steps = std::make_shared<std::vector<buzzer_tone_step_t>>();
   esp_err_t result = RtttlParser::parse(rtttl, steps.get());
   if (result == ESP_OK) {
-    ESP_LOGD("BuzzerManager", "Playing %zu steps from raw buzzer command.", steps->size());
-    BuzzerManager::play(std::move(steps));
+    size_t step_count = steps->size();
+    if (BuzzerManager::play(std::move(steps), buzzer_priority_t::HIGH)) {
+      ESP_LOGD("BuzzerManager", "Playing %zu steps from raw buzzer command.", step_count);
+    }
   } else if (result == ESP_ERR_INVALID_SIZE) {
     ESP_LOGE("BuzzerManager", "RTTTL string is longer than %zu steps or %lu ms, ignoring it: %s", RtttlParser::max_steps, RtttlParser::max_total_duration_ms, rtttl.c_str());
   } else {

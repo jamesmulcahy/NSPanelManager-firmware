@@ -1479,7 +1479,7 @@ const ProtobufCMessageDescriptor nspanel_entity_state__todo__item__descriptor =
   (ProtobufCMessageInit) nspanel_entity_state__todo__item__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCFieldDescriptor nspanel_entity_state__todo__field_descriptors[5] =
+static const ProtobufCFieldDescriptor nspanel_entity_state__todo__field_descriptors[9] =
 {
   {
     "todo_id",
@@ -1541,18 +1541,70 @@ static const ProtobufCFieldDescriptor nspanel_entity_state__todo__field_descript
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "added_sound",
+    6,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, added_sound),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "reminder_sound",
+    7,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_STRING,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, reminder_sound),
+    NULL,
+    &protobuf_c_empty_string,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "reminder_interval_seconds",
+    8,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, reminder_interval_seconds),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
+  {
+    "pin_seconds",
+    9,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_INT32,
+    0,   /* quantifier_offset */
+    offsetof(NSPanelEntityState__Todo, pin_seconds),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned nspanel_entity_state__todo__field_indices_by_name[] = {
+  5,   /* field[5] = added_sound */
   4,   /* field[4] = available */
   2,   /* field[2] = items */
   1,   /* field[1] = name */
   3,   /* field[3] = open_count */
+  8,   /* field[8] = pin_seconds */
+  7,   /* field[7] = reminder_interval_seconds */
+  6,   /* field[6] = reminder_sound */
   0,   /* field[0] = todo_id */
 };
 static const ProtobufCIntRange nspanel_entity_state__todo__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 5 }
+  { 0, 9 }
 };
 const ProtobufCMessageDescriptor nspanel_entity_state__todo__descriptor =
 {
@@ -1562,7 +1614,7 @@ const ProtobufCMessageDescriptor nspanel_entity_state__todo__descriptor =
   "NSPanelEntityState__Todo",
   "",
   sizeof(NSPanelEntityState__Todo),
-  5,
+  9,
   nspanel_entity_state__todo__field_descriptors,
   nspanel_entity_state__todo__field_indices_by_name,
   1,  nspanel_entity_state__todo__number_ranges,
