@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -30,6 +31,20 @@ enum class buzzer_event_t {
   COUNT,
 };
 
+// How a sound competes with others. A LOW sound is dropped while a HIGH one plays, a HIGH sound replaces whatever plays.
+enum class buzzer_priority_t {
+  LOW,  // Feedback for a touch, a scene activated or saved
+  HIGH, // A timer fired, a sound published to the raw topic, to-do sounds
+};
+
+/**
+ * Called once when a sequence started by play() ends: completed is true when it played to its end, false when it was
+ * replaced by a HIGH sound, stopped or muted. Runs on the esp_timer task when the sequence ends, otherwise on the task
+ * that replaced or stopped it (or that loaded the config, for mute). Never called with the playback mutex held, so it
+ * may call play(), but it must not block: post any real work elsewhere.
+ */
+using buzzer_finished_cb_t = void (*)(bool completed, void *context);
+
 class BuzzerManager {
 public:
   /**
@@ -46,15 +61,33 @@ public:
 
   /**
    * @brief Play a sequence of tones and pauses. Does not block, each step is advanced from an
-   * esp_timer callback. Calling this while a sequence is playing restarts with the new one.
+   * esp_timer callback. A HIGH sound replaces a sequence that is playing (calling its on_finished(false)), a LOW sound
+   * is dropped while a HIGH one plays and replaces another LOW one.
    * @param steps: The sequence to play. Playback keeps its own reference until it finishes.
+   * @param priority: See buzzer_priority_t.
+   * @param on_finished: Optional, see buzzer_finished_cb_t. Called exactly once if this returns true, never if false.
+   * @param context: Passed to on_finished.
+   * @return true if the sequence started. false (and on_finished is not called) if nothing was started: the buzzer is
+   * muted, this board has no buzzer, steps is empty, or a LOW sound was dropped because a HIGH one plays.
    */
-  static void play(std::shared_ptr<const std::vector<buzzer_tone_step_t>> steps);
+  static bool play(std::shared_ptr<const std::vector<buzzer_tone_step_t>> steps, buzzer_priority_t priority = buzzer_priority_t::HIGH,
+                   buzzer_finished_cb_t on_finished = nullptr, void *context = nullptr);
 
   /**
-   * @brief Stop any sound that is playing.
+   * @brief Stop any sound that is playing, calling its on_finished(false).
    */
   static void stop();
+
+  /**
+   * @brief Whether a sequence is playing. Safe to call from any task.
+   */
+  static bool busy();
+
+  /**
+   * @brief Whether the config's buzzer_muted is set. While muted every play() is refused and nothing is playing.
+   * Safe to call from any task.
+   */
+  static bool muted();
 
   /**
    * @brief Raise an event that has a sound, ie. a scene being activated or saved. Safe to call from any task.
@@ -87,10 +120,30 @@ private:
   static void _step_timer_callback(void *arg);
 
   /**
-   * @brief Start output for the step at _current_step and arm the timer for its end.
-   * Silences the buzzer when there are no steps left. Must hold _playback_mutex.
+   * @brief What to tell a sequence's owner once _playback_mutex is released.
    */
-  static void _start_current_step();
+  struct finished_t {
+    buzzer_finished_cb_t cb = nullptr;
+    void *context = nullptr;
+    bool completed = false;
+    void call() const {
+      if (cb != nullptr) {
+        cb(completed, context);
+      }
+    }
+  };
+
+  /**
+   * @brief Start output for the step at _current_step and arm the timer for its end. When there are no steps left,
+   * silences the buzzer, ends the sequence and fills in finished. Must hold _playback_mutex.
+   */
+  static void _start_current_step(finished_t &finished);
+
+  /**
+   * @brief End the sequence that is playing, if any, silencing the buzzer. Must hold _playback_mutex.
+   * @param completed: Passed on to the sequence's on_finished, which the caller invokes after releasing the mutex.
+   */
+  static finished_t _end_playback(bool completed);
 
   /**
    * @brief Set the buzzer output. A frequency of 0 silences it. Must hold _playback_mutex.
@@ -105,6 +158,18 @@ private:
   static inline std::shared_ptr<const std::vector<buzzer_tone_step_t>> _steps;
   static inline size_t _current_step = 0;
   static inline int64_t _current_step_end_us = 0; // Lets a callback that raced with play() detect it is stale
+  static inline buzzer_priority_t _priority = buzzer_priority_t::LOW;
+  static inline buzzer_finished_cb_t _on_finished = nullptr;
+  static inline void *_on_finished_context = nullptr;
+
+  // Mirrors of playback state for busy() and muted(), written while holding _playback_mutex
+  static inline std::atomic<bool> _playing = false;
+  static inline std::atomic<bool> _muted = false;
+
+  // Priority of each event's sound, indexed by buzzer_event_t
+  static constexpr buzzer_priority_t _event_priority(buzzer_event_t event) {
+    return event == buzzer_event_t::TIMER_FIRED ? buzzer_priority_t::HIGH : buzzer_priority_t::LOW;
+  }
 
   // Sound for each event, indexed by buzzer_event_t. nullptr if the event has no sound. Replaced as a whole when a
   // new config is loaded, playback keeps its own reference to the steps. Only accessed while holding _sounds_mutex.
