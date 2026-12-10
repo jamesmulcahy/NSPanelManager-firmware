@@ -48,6 +48,10 @@ Two pre-build scripts run on every build: `gen_web_assets.py` (embeds the setup 
 `check_no_std_format.py`, which fails the build if `<iostream>`, `<sstream>` or `std::format` code is linked
 in. They cost too much flash.
 
+A post-link script, `check_static_init.py`, fails the build if any `static inline` member (or other
+inline variable) needs dynamic initialisation: every file that includes the header would construct it again
+(46 KB of flash in 259482c). Declare such members `static` in the header and define them in the `.cpp`.
+
 ## Tests
 
 | Suite | Where | Run | CI workflow |
