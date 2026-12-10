@@ -20,6 +20,16 @@
 #endif
 #include <vector>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+mqtt::Subscription ButtonManager::_relay1_cmd_subscription;
+mqtt::Subscription ButtonManager::_relay2_cmd_subscription;
+std::map<std::string, mqtt::Subscription> ButtonManager::_relay_group_subscriptions;
+std::string ButtonManager::_relay1_cmd_topic;
+std::string ButtonManager::_relay2_cmd_topic;
+std::string ButtonManager::_relay1_state_topic;
+std::string ButtonManager::_relay2_state_topic;
+std::shared_ptr<NSPanelConfig> ButtonManager::_current_config = nullptr;
+
 void ButtonManager::init() {
   esp_log_level_set("ButtonManager", ConfigManager::log_level);
 

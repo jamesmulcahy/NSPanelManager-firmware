@@ -25,6 +25,11 @@
 #include <lwip/sockets.h>
 #include <errno.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string MqttManager::_state_topic;
+std::string MqttManager::_last_will_message;
+std::string MqttManager::_online_status_message;
+
 // SUBSCRIBEs allowed to be awaiting a SUBACK at once. esp_mqtt_client_subscribe_single() holds
 // esp-mqtt's internal API lock across its socket write, and the MQTT client task needs that same
 // lock to read from the socket. While we are sending, nothing can be received — including the

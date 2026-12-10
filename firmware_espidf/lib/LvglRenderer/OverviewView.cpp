@@ -5,6 +5,9 @@
 
 #include <cstdio>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+RoomChrome OverviewView::_chrome;
+
 // Row heights, in NSPanel pixels (Theme::px() scales them on the HD screen). Controls are 36-40 tall and
 // answer touches a few pixels past their edge, so a finger of 44 px lands on them.
 static constexpr int BUTTON_W = 44;

@@ -15,6 +15,11 @@
 #include <esp_timer.h>
 #include <sys/time.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string MediaPlayerPage::_album_art_url;
+std::mutex MediaPlayerPage::_album_art_url_mutex;
+std::shared_ptr<const LvglArt::Handle> MediaPlayerPage::_lvgl_art;
+
 void MediaPlayerPage::return_to_media_player(std::string state_topic) {
   MediaPlayerPage::_returning = true;
   // Subscribing to the state topic again delivers the retained state, which opens the media player page.

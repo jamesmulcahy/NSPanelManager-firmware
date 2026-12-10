@@ -220,10 +220,10 @@ private:
 
   // The newest decoded status/weather, status/calendar and status/energy (decoded on mqtt_dispatch as
   // they arrive). Read by anyone, as a copy of the shared_ptr (which MutexWrapped::get() makes under its lock).
-  static inline MutexWrapped<std::shared_ptr<NSPanelWeatherUpdate>> _weather_update_data;
-  static inline MutexWrapped<std::shared_ptr<NSPanelCalendarUpdate>> _calendar;
-  static inline MutexWrapped<std::shared_ptr<NSPanelEnergyUpdate>> _energy;
-  static inline MutexWrapped<std::string> _cards_signature_seen;
+  static MutexWrapped<std::shared_ptr<NSPanelWeatherUpdate>> _weather_update_data;
+  static MutexWrapped<std::shared_ptr<NSPanelCalendarUpdate>> _calendar;
+  static MutexWrapped<std::shared_ptr<NSPanelEnergyUpdate>> _energy;
+  static MutexWrapped<std::string> _cards_signature_seen;
 
   // An _lvgl_render() job is queued on LvglUi's task.
   static inline std::atomic<bool> _lvgl_render_queued = false;
@@ -231,60 +231,60 @@ private:
   // The holds on the manager's status topics (time, date, ampm, weather, calendar, energy) and on the
   // inside temperature sensor's topic. _subscriptions_mutex serialises replacing them; each generation
   // is bumped before its handles are replaced, so a callback can tell its hold is no longer current.
-  static inline std::mutex _subscriptions_mutex;
-  static inline mqtt::Subscription _status_subscriptions[6];
+  static std::mutex _subscriptions_mutex;
+  static mqtt::Subscription _status_subscriptions[6];
   static inline std::atomic<uint32_t> _status_generation = 0;
-  static inline mqtt::Subscription _inside_temperature_subscription;
+  static mqtt::Subscription _inside_temperature_subscription;
   static inline std::atomic<uint32_t> _inside_temperature_generation = 0;
 
   // The now-playing card's player, as last decoded from its state topic. Eligible: playing or buffering, and
   // not muted. _media_mutex guards the struct; the hold and its generation are replaced under
   // _subscriptions_mutex.
   using _NowPlaying = ScreensaverNowPlaying;
-  static inline std::mutex _media_mutex;
-  static inline _NowPlaying _now_playing;
-  static inline mqtt::Subscription _media_subscription;
+  static std::mutex _media_mutex;
+  static _NowPlaying _now_playing;
+  static mqtt::Subscription _media_subscription;
   static inline std::atomic<uint32_t> _media_generation = 0;
-  static inline MutexWrapped<std::string> _media_topic;
+  static MutexWrapped<std::string> _media_topic;
 
   // The to-do card's lists, in config order (one per held topic), as last decoded. _todo_mutex guards _todos;
   // the holds, their topics and the generation are replaced under _subscriptions_mutex.
   static constexpr size_t _MAX_TODO = 3;
-  static inline std::mutex _todo_mutex;
-  static inline std::vector<ScreensaverTodoList> _todos;
-  static inline mqtt::Subscription _todo_subscriptions[_MAX_TODO];
+  static std::mutex _todo_mutex;
+  static std::vector<ScreensaverTodoList> _todos;
+  static mqtt::Subscription _todo_subscriptions[_MAX_TODO];
   static inline std::atomic<uint32_t> _todo_generation = 0;
-  static inline std::vector<std::string> _todo_topics;
+  static std::vector<std::string> _todo_topics;
 
   // The art the card wants: for _art_url (empty while nothing is eligible) at _art_size, held in _art once
   // it is in LvglArt's cache. The hold keeps the pixels from being evicted for as long as the card may
   // draw them. _art_mutex guards all three.
-  static inline std::mutex _art_mutex;
-  static inline std::string _art_url;
+  static std::mutex _art_mutex;
+  static std::string _art_url;
   static inline uint16_t _art_size = 0;
-  static inline std::shared_ptr<const LvglArt::Handle> _art;
+  static std::shared_ptr<const LvglArt::Handle> _art;
 
   // The current time string
-  static inline MutexWrapped<std::string> _current_time;
+  static MutexWrapped<std::string> _current_time;
 
   // The current date string
-  static inline MutexWrapped<std::string> _current_date;
+  static MutexWrapped<std::string> _current_date;
 
   // Are we showing AM, PM or nothing as a string
-  static inline MutexWrapped<std::string> _am_pm_string;
+  static MutexWrapped<std::string> _am_pm_string;
 
   // The current temperature that is to be displayed
-  static inline MutexWrapped<std::string> _current_temperature;
+  static MutexWrapped<std::string> _current_temperature;
 
   // MQTT state topic for any configured inside temperature sensor. In case of empty, use internal NTC thermistor.
-  static inline MutexWrapped<std::string> _inside_temperature_sensor_state_topic;
+  static MutexWrapped<std::string> _inside_temperature_sensor_state_topic;
 
   // Manager address the status topics were last subscribed for.
-  static inline MutexWrapped<std::string> _subscribed_manager_address;
+  static MutexWrapped<std::string> _subscribed_manager_address;
 
   // What brightness show the screensaver show. Default to 50%
   static inline std::atomic<uint8_t> _screensaver_brightness;
 
   // What screensaver mode is currently active.
-  static inline MutexWrapped<NSPanelConfig__NSPanelScreensaverMode> _current_screensaver_mode;
+  static MutexWrapped<NSPanelConfig__NSPanelScreensaverMode> _current_screensaver_mode;
 };

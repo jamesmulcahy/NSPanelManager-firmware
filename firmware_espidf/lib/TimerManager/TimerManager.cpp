@@ -8,6 +8,10 @@
 #include <ctime>
 #include <esp_log.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::vector<TimerManager::Entry> TimerManager::_active;
+std::vector<TimerInfo> TimerManager::_fired;
+
 static const char *TAG = "TimerManager";
 
 // The sound repeats every REPEAT_INTERVAL_US, for REPEAT_MAX_COUNT repeats after the first (the last is at 57 s).

@@ -47,11 +47,11 @@ private:
 
   // render() and _tile_updated() take it around reading the state and posting what they read, so the GUI task
   // draws them in the order the states were read. It also guards _gate.
-  static inline std::mutex _post_mutex;
+  static std::mutex _post_mutex;
   // Which flushes of single tiles are still worth running (a render makes the ones queued before it stale).
   static inline FlushGate _gate;
   // The page as the GUI task drew it last (GUI task, and TileSlots::current() from any).
-  static inline TileSlots _slots;
+  static TileSlots _slots;
   // The save in progress: whether its task is running, whether it may still complete, and what the page shows of
   // it (the tile's slot, the bar, and the TileSlots generation of the page it belongs to: the bar is only drawn
   // on that page, by the GUI task).

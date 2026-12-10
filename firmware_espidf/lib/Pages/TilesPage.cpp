@@ -21,6 +21,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::mutex TilesPage::_post_mutex;
+TileSlots TilesPage::_slots;
+
 static const char *TAG = "TilesPage";
 
 // Which tile page is shown (also RoomPages'; kept here for the tile redraws).

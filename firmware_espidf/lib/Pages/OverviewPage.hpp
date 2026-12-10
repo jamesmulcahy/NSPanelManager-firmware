@@ -89,16 +89,16 @@ private:
 
   // The room, layout, scene chips and rows the GUI task drew last (GUI task only).
   static Snapshot _drawn; // Defined in OverviewPage.cpp: Snapshot's initializers are not complete inside the class
-  static inline std::vector<int32_t> _drawn_chips;
+  static std::vector<int32_t> _drawn_chips;
 
   // Reads and the posts that draw them stay in order: one render at a time (as TilesPage::_post_mutex).
-  static inline std::mutex _render_mutex;
+  static std::mutex _render_mutex;
 
   // The last level a slider set, which the toggles turn the lights on to.
   static inline std::atomic<int32_t> _last_brightness = 0;
 
   // The setpoint the last climate +/- asked for, shown until the thermostat's state says it (or a few seconds
   // pass), as the thermostat page does, and so that quick taps compound. Under _pending_mutex.
-  static inline std::mutex _pending_mutex;
+  static std::mutex _pending_mutex;
   static inline OverviewPendingSetpoint _pending_setpoint;
 };

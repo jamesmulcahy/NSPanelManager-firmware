@@ -24,6 +24,10 @@
 #include <ctime>
 #include <esp_timer.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::function<void()> LvglUi::_apply;
+std::vector<LvglUi::PendingSwipe> LvglUi::_swipes;
+
 static const char *TAG = "LvglUi";
 // How often the task checks the screensaver timeout and that the terminal runs.
 static constexpr int64_t TICK_US = 1000 * 1000;

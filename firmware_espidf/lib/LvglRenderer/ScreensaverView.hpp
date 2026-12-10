@@ -219,7 +219,7 @@ private:
   static inline bool _background = true;
   // The rotation: the body cards in order, the one shown, and the timer that turns to the next
   // (none with fewer than two). The timer is the GUI task's, and is deleted with the header (_forget).
-  static inline std::vector<Step> _sequence;
+  static std::vector<Step> _sequence;
   static inline size_t _current = 0;
   static inline int _announced = -1; // The Body on_card last told of
   static inline lv_timer_t *_timer = NULL;
@@ -244,7 +244,7 @@ private:
   static inline Day _days[ScreensaverState::FORECAST_DAYS] = {};
   // Calendar card: one or two columns of lines, or the empty message.
   static inline int _calendar_columns = 0;
-  static inline std::vector<Line> _lines[CALENDAR_COLUMNS_MAX];
+  static std::vector<Line> _lines[CALENDAR_COLUMNS_MAX];
   static inline lv_obj_t *_calendar_list = NULL;
   static inline lv_obj_t *_calendar_empty = NULL;
   static inline lv_obj_t *_calendar_empty_text = NULL;
@@ -265,7 +265,7 @@ private:
   static inline std::atomic<uint16_t> _art_size = 0;
   static inline lv_obj_t *_np_art = NULL;
   static inline lv_obj_t *_np_placeholder = NULL;
-  static inline std::shared_ptr<const void> _np_art_hold; // Whatever keeps _np_art's source valid (GUI task)
+  static std::shared_ptr<const void> _np_art_hold; // Whatever keeps _np_art's source valid (GUI task)
   static inline lv_obj_t *_np_title = NULL;
   static inline lv_obj_t *_np_artist = NULL;
   static inline lv_obj_t *_np_player_row = NULL;

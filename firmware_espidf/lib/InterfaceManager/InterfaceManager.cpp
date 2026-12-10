@@ -28,6 +28,21 @@
 #include <esp_log.h>
 #include <protobuf_nspanel.pb-c.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+InterfaceManager::ShownPage InterfaceManager::_current_page;
+MutexWrapped<std::shared_ptr<const std::string>> InterfaceManager::_requested_entity_page_topic;
+MutexWrapped<bool> InterfaceManager::_screensaver_blocked = false;
+std::shared_ptr<NSPanelConfig> InterfaceManager::_nspm_cur_config;
+std::string InterfaceManager::_screen_on_off_command_topic;
+std::string InterfaceManager::_screen_on_off_state_topic;
+std::string InterfaceManager::_screen_brightness_command_topic;
+std::string InterfaceManager::_screen_brightness_state_topic;
+std::string InterfaceManager::_screensaver_brightness_command_topic;
+std::string InterfaceManager::_screensaver_brightness_state_topic;
+std::string InterfaceManager::_screensaver_mode_command_topic;
+std::string InterfaceManager::_screensaver_mode_state_topic;
+mqtt::Subscription InterfaceManager::_command_subscriptions[4];
+
 void InterfaceManager::start_display() {
   // Only Nextion::init() runs early. Everything after it in init() stays where it was: LvglUi::init()
   // allocates LVGL's draw buffer from internal RAM (with a fallback to PSRAM), so it stays after the

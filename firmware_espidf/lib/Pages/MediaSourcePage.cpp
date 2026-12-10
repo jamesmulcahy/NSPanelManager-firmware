@@ -7,6 +7,11 @@
 #include <MediaSourcePage.hpp>
 #include <esp_log.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string MediaSourcePage::_media_player_state_topic;
+std::vector<std::string> MediaSourcePage::_sources;
+std::string MediaSourcePage::_current_source;
+
 void MediaSourcePage::show(std::string media_player_state_topic, bool source_player, const NSPanelEntityState__MediaPlayer__SourceSelection *sources) {
   esp_log_level_set("MediaSourcePage", ConfigManager::log_level);
 

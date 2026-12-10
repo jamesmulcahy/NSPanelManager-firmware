@@ -19,6 +19,27 @@
 #include <protobuf_nspanel_entity.pb-c.h>
 #include <vector>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::map<int32_t, std::string> RoomManager::_room_names;
+std::mutex RoomManager::_room_names_mutex;
+MutexWrapped<std::string> RoomManager::_room_names_scan_topic;
+mqtt::Subscription RoomManager::_room_names_subscription;
+std::mutex RoomManager::_subscriptions_mutex;
+std::mutex RoomManager::_navigation_mutex;
+mqtt::Subscription RoomManager::_home_page_subscription;
+mqtt::Subscription RoomManager::_all_rooms_subscription;
+MutexWrapped<std::string> RoomManager::_current_layout_topic;
+mqtt::Subscription RoomManager::_layout_subscription;
+std::vector<mqtt::Subscription> RoomManager::_tile_subscriptions;
+std::vector<std::string> RoomManager::_held_tile_topics;
+std::mutex RoomManager::_tiles_mutex;
+std::shared_ptr<const RoomLayout> RoomManager::_layout;
+std::vector<RoomTileState> RoomManager::_tile_states;
+std::shared_ptr<NSPanelRoomStatus> RoomManager::_home_page = nullptr;
+MutexWrapped<std::string> RoomManager::_current_home_page_status_topic;
+MutexWrapped<std::string> RoomManager::_all_rooms_state_topic;
+std::shared_ptr<NSPanelRoomStatus> RoomManager::_home_page_all_rooms = nullptr;
+
 ESP_EVENT_DEFINE_BASE(ROOMMANAGER_EVENT);
 
 void RoomManager::init() {

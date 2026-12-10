@@ -11,6 +11,9 @@
 #include <protobuf_nspanel.pb-c.h>
 #include <vector>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::mutex LvglLook::_mutex;
+
 static const char *TAG = "LvglLook";
 
 void LvglLook::init() {

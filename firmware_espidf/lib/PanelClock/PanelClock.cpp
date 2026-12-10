@@ -14,6 +14,11 @@
 #include <esp_timer.h>
 #include <sys/time.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+mqtt::Subscription PanelClock::_subscription;
+std::string PanelClock::_epoch_topic;
+std::string PanelClock::_tz_posix;
+
 ESP_EVENT_DEFINE_BASE(PANEL_CLOCK_EVENT);
 
 void PanelClock::start_sntp() {

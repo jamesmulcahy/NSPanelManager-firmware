@@ -22,6 +22,11 @@
 #include <protobuf_nspanel.pb-c.h>
 #include <vector>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::vector<int32_t> OverviewPage::_drawn_chips;
+std::mutex OverviewPage::_render_mutex;
+std::mutex OverviewPage::_pending_mutex;
+
 static const char *TAG = "OverviewPage";
 
 OverviewPage::Snapshot OverviewPage::_drawn;

@@ -115,7 +115,7 @@ private:
   static void _make_room_for_todo();
   static int32_t _sections_bottom();
   static inline bool _landscape = false;
-  static inline RoomChrome _chrome;
+  static RoomChrome _chrome;
   static inline lv_obj_t *_body = NULL;
   static inline lv_obj_t *_columns = NULL;   // Landscape: the row holding the two columns
   static inline lv_obj_t *_column[2] = {};   // Landscape: the left and right columns

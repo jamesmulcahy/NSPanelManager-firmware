@@ -178,7 +178,7 @@ private:
     void (*unshow)(); // nullptr until the first page is shown (static storage is zeroed)
     std::shared_ptr<PageHandlers> handlers;
   };
-  static inline ShownPage _current_page;
+  static ShownPage _current_page;
   static inline portMUX_TYPE _current_page_lock = portMUX_INITIALIZER_UNLOCKED;
 
   /**
@@ -210,7 +210,7 @@ private:
   static inline TaskHandle_t _page_transitions_task = NULL;
   static inline std::atomic<PageRequest> _requested_page = PageRequest::NONE;
   // Held by shared_ptr so that MutexWrapped copies it inside its critical section without allocating.
-  static inline MutexWrapped<std::shared_ptr<const std::string>> _requested_entity_page_topic;
+  static MutexWrapped<std::shared_ptr<const std::string>> _requested_entity_page_topic;
   static constexpr uint32_t PAGE_TRANSITION_ASSOCIATE = 1 << 0;
   static constexpr uint32_t PAGE_TRANSITION_SHOW_PAGE = 1 << 1;
   // The shown page changed: pick the Wi-Fi power save mode for it (see WiFiManager::set_low_latency()).
@@ -224,7 +224,7 @@ private:
 
   // In the case of a Nextion "sleep" event, ie. trigger screensaver, should we
   // or is the screensaver blocked?
-  static inline MutexWrapped<bool> _screensaver_blocked = false;
+  static MutexWrapped<bool> _screensaver_blocked;
 
   // The timer alarm is showing: the screensaver stays away like it does when _screensaver_blocked is set.
   static inline std::atomic<bool> _alarm_blocks_screensaver = false;
@@ -246,17 +246,17 @@ private:
   static inline std::atomic<bool> _has_been_associated_with_manager = false;
 
   // Current NSPanelConfig. Primarily used to check if current screensaver timeout has changed and if so update the interval.
-  static inline std::shared_ptr<NSPanelConfig> _nspm_cur_config;
+  static std::shared_ptr<NSPanelConfig> _nspm_cur_config;
 
   // MQTT Topics
-  static inline std::string _screen_on_off_command_topic;
-  static inline std::string _screen_on_off_state_topic;
-  static inline std::string _screen_brightness_command_topic;
-  static inline std::string _screen_brightness_state_topic;
-  static inline std::string _screensaver_brightness_command_topic;
-  static inline std::string _screensaver_brightness_state_topic;
-  static inline std::string _screensaver_mode_command_topic;
-  static inline std::string _screensaver_mode_state_topic;
+  static std::string _screen_on_off_command_topic;
+  static std::string _screen_on_off_state_topic;
+  static std::string _screen_brightness_command_topic;
+  static std::string _screen_brightness_state_topic;
+  static std::string _screensaver_brightness_command_topic;
+  static std::string _screensaver_brightness_state_topic;
+  static std::string _screensaver_mode_command_topic;
+  static std::string _screensaver_mode_state_topic;
   // One COMMAND hold per topic above, in that order (screen_cmd, brightness, screensaver brightness, mode).
-  static inline mqtt::Subscription _command_subscriptions[4];
+  static mqtt::Subscription _command_subscriptions[4];
 };

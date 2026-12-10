@@ -148,10 +148,10 @@ private:
   static inline std::atomic<bool> _ap_active = false;
 
   // Current IP address
-  static inline MutexWrapped<esp_netif_ip_info_t> _ip_info;
+  static MutexWrapped<esp_netif_ip_info_t> _ip_info;
 
   // Connection default for WiFi to connect to
-  static inline std::string _fallback_ssid;
+  static std::string _fallback_ssid;
 
   // Flag to indicate to start_ap function that the _config variable is in fact configured and we are starting a fallback AP.
   static inline bool _has_wifi_config = false;

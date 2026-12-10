@@ -51,7 +51,7 @@ private:
   static void _return_to_media_player();
 
   // The media player's state topic, to return to its page.
-  static inline std::string _media_player_state_topic;
+  static std::string _media_player_state_topic;
 
   // Whether the sources shown are those of the source player rather than the media player's own.
   static inline bool _showing_source_player = false;
@@ -59,8 +59,8 @@ private:
   // The sources to pick from, and the one currently selected, as in the state when the page opened.
   // The current source is often empty
   // for a source player: Sonos only reports one for Line-in and TV, not for a playing favorite.
-  static inline std::vector<std::string> _sources;
-  static inline std::string _current_source;
+  static std::vector<std::string> _sources;
+  static std::string _current_source;
 
   // The items page used, 4, 8 or 12, or 0 when the source page is not showing.
   static inline uint8_t _page_type = 0;

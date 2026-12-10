@@ -55,7 +55,7 @@ private:
    */
   static void _mqtt_message_handler(const mqtt::Message &message, void *context);
 
-  static inline mqtt::Subscription _command_subscription;
+  static mqtt::Subscription _command_subscription;
 
   /**
    * Carries out the "reboot" command. It shows a page and waits for the status report to go out, so

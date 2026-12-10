@@ -201,7 +201,7 @@ private:
 
   // Bytes received while updating that do not yet make a whole reply. UART task only, except for
   // the clear in start_update(), which holds _nextion_state_mutex like the UART task does here.
-  static inline std::vector<char> _update_reply_buffer;
+  static std::vector<char> _update_reply_buffer;
 
   // Process UART events
   static void _uart_data_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);

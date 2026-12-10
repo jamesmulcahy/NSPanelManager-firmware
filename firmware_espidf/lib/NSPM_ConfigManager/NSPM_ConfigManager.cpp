@@ -17,6 +17,18 @@
 #include <nlohmann/json.hpp>
 #include <string.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string NSPM_ConfigManager::_mqtt_command_topic;
+std::string NSPM_ConfigManager::_mqtt_manager_command_topic;
+std::string NSPM_ConfigManager::_manager_address = "";
+std::string NSPM_ConfigManager::_mqtt_manager_status_topic;
+std::string NSPM_ConfigManager::_mqtt_config_topic;
+mqtt::Subscription NSPM_ConfigManager::_command_subscription;
+mqtt::Subscription NSPM_ConfigManager::_config_subscription;
+std::string NSPM_ConfigManager::_config_subscription_topic;
+mqtt::Subscription NSPM_ConfigManager::_manager_status_subscription;
+std::shared_ptr<NSPanelConfig> NSPM_ConfigManager::_config = NULL;
+
 ESP_EVENT_DEFINE_BASE(NSPM_CONFIGMANAGER_EVENT);
 
 void NSPM_ConfigManager::init() {

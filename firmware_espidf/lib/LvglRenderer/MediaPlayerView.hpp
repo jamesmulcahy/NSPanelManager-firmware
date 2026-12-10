@@ -44,7 +44,7 @@ private:
   static inline lv_obj_t *_art_box = NULL;
   static inline lv_obj_t *_art = NULL;
   static inline lv_obj_t *_art_placeholder = NULL;
-  static inline std::shared_ptr<const void> _art_hold; // Whatever keeps _art's source valid (GUI task)
+  static std::shared_ptr<const void> _art_hold; // Whatever keeps _art's source valid (GUI task)
   static inline lv_obj_t *_song = NULL;
   static inline lv_obj_t *_artist = NULL;
   static inline lv_obj_t *_album = NULL;

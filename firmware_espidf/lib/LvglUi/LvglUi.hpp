@@ -154,7 +154,7 @@ private:
     uint32_t seq;
     int64_t deadline_us;
   };
-  static inline std::vector<PendingSwipe> _swipes;
+  static std::vector<PendingSwipe> _swipes;
   // A press on the screensaver that may still become a swipe between its cards (terminal task only).
   static inline bool _screensaver_press = false;
   static inline bool _was_screensaver = false; // _tick() only
@@ -165,5 +165,5 @@ private:
   // GUI task only: what is built on the pages screen, and the last show(), to rebuild it.
   static inline View _view = View::NONE;
   static inline void (*_build)(lv_obj_t *, bool) = nullptr;
-  static inline std::function<void()> _apply;
+  static std::function<void()> _apply;
 };

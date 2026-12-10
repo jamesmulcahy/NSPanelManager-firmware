@@ -204,12 +204,12 @@ private:
   // The album art URL last handed to LvglArt, so that new art is drawn when it changes, for example on
   // the next track. Guarded by _album_art_url_mutex: the page is updated from the MQTT
   // task and from the GUI task.
-  static inline std::string _album_art_url;
-  static inline std::mutex _album_art_url_mutex;
+  static std::string _album_art_url;
+  static std::mutex _album_art_url_mutex;
   // LVGL: a hold on the art for _album_art_url, from LvglArt's cache; empty while it is on its way, or
   // if there is none (placeholder). Shared with the states handed to MediaPlayerView, which keep it
   // until the view draws other art. Guarded by _album_art_url_mutex.
-  static inline std::shared_ptr<const LvglArt::Handle> _lvgl_art;
+  static std::shared_ptr<const LvglArt::Handle> _lvgl_art;
 
   static inline portMUX_TYPE _spinlock = portMUX_INITIALIZER_UNLOCKED;
 };

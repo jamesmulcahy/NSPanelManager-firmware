@@ -100,11 +100,11 @@ private:
 
   // The epoch topic's STATE hold, replaced (and _generation bumped, which its deliveries carry as context) when the
   // manager address changes. _epoch_topic is only accessed from the default event loop task.
-  static inline mqtt::Subscription _subscription;
+  static mqtt::Subscription _subscription;
   static inline std::atomic<uint32_t> _generation = 0;
-  static inline std::string _epoch_topic;
+  static std::string _epoch_topic;
 
   // Only accessed from app_main (start_sntp(), before the default event loop runs any of this class's handlers) and
   // then the default event loop task.
-  static inline std::string _tz_posix;
+  static std::string _tz_posix;
 };

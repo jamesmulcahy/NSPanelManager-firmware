@@ -13,6 +13,9 @@
 #include <esp_eth_mac_esp.h>
 #endif
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string EthernetManager::_hostname;
+
 static const char *TAG = "EthernetManager";
 
 // Waveshare ESP32-P4 ETH-2RO: IP101GRI PHY on the core board. The RMII data pins (TX_EN 49, TXD0 34, TXD1 35,

@@ -9,6 +9,10 @@
 #include <cstring>
 #include <string>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+MutexWrapped<esp_netif_ip_info_t> WiFiManager::_ip_info;
+std::string WiFiManager::_fallback_ssid;
+
 // Helper
 #define min(a, b) ((a) < (b) ? (a) : (b))
 

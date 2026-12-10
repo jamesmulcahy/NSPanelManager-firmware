@@ -26,6 +26,33 @@
 #include <esp_http_client.h>
 #include <esp_log.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+MutexWrapped<std::shared_ptr<NSPanelWeatherUpdate>> ScreensaverPage::_weather_update_data;
+MutexWrapped<std::shared_ptr<NSPanelCalendarUpdate>> ScreensaverPage::_calendar;
+MutexWrapped<std::shared_ptr<NSPanelEnergyUpdate>> ScreensaverPage::_energy;
+MutexWrapped<std::string> ScreensaverPage::_cards_signature_seen;
+std::mutex ScreensaverPage::_subscriptions_mutex;
+mqtt::Subscription ScreensaverPage::_status_subscriptions[6];
+mqtt::Subscription ScreensaverPage::_inside_temperature_subscription;
+std::mutex ScreensaverPage::_media_mutex;
+ScreensaverPage::_NowPlaying ScreensaverPage::_now_playing;
+mqtt::Subscription ScreensaverPage::_media_subscription;
+MutexWrapped<std::string> ScreensaverPage::_media_topic;
+std::mutex ScreensaverPage::_todo_mutex;
+std::vector<ScreensaverTodoList> ScreensaverPage::_todos;
+mqtt::Subscription ScreensaverPage::_todo_subscriptions[_MAX_TODO];
+std::vector<std::string> ScreensaverPage::_todo_topics;
+std::mutex ScreensaverPage::_art_mutex;
+std::string ScreensaverPage::_art_url;
+std::shared_ptr<const LvglArt::Handle> ScreensaverPage::_art;
+MutexWrapped<std::string> ScreensaverPage::_current_time;
+MutexWrapped<std::string> ScreensaverPage::_current_date;
+MutexWrapped<std::string> ScreensaverPage::_am_pm_string;
+MutexWrapped<std::string> ScreensaverPage::_current_temperature;
+MutexWrapped<std::string> ScreensaverPage::_inside_temperature_sensor_state_topic;
+MutexWrapped<std::string> ScreensaverPage::_subscribed_manager_address;
+MutexWrapped<NSPanelConfig__NSPanelScreensaverMode> ScreensaverPage::_current_screensaver_mode;
+
 void ScreensaverPage::init() {
   // Only register handlers once. init() used to run on every CONFIG_LOADED,
   // re-registering every handler and re-subscribing every topic each time.

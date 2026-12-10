@@ -6,6 +6,11 @@
 #include <algorithm>
 #include <cstdio>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::vector<ScreensaverView::Step> ScreensaverView::_sequence;
+std::vector<ScreensaverView::Line> ScreensaverView::_lines[CALENDAR_COLUMNS_MAX];
+std::shared_ptr<const void> ScreensaverView::_np_art_hold;
+
 static void touched(lv_event_t *) {
   if (ScreensaverView::on_touch != nullptr) {
     ScreensaverView::on_touch();

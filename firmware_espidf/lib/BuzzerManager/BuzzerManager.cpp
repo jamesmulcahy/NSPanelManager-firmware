@@ -10,6 +10,12 @@
 #include <WiFiManager.hpp>
 #include <esp_log.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::array<std::shared_ptr<const std::vector<buzzer_tone_step_t>>, static_cast<size_t>(buzzer_event_t::COUNT)> BuzzerManager::_sounds;
+std::shared_ptr<const std::vector<buzzer_tone_step_t>> BuzzerManager::_steps;
+std::string BuzzerManager::_raw_command_topic;
+mqtt::Subscription BuzzerManager::_raw_command_subscription;
+
 void BuzzerManager::init() {
   esp_log_level_set("BuzzerManager", ConfigManager::log_level);
 
