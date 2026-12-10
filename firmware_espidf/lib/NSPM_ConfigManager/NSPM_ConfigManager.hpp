@@ -192,16 +192,16 @@ private:
   static inline SemaphoreHandle_t _register_request_task_mutex = NULL;
 
   // Topic the manager sends register_accept (and other commands) on: nspanel/<mac>/command.
-  static inline std::string _mqtt_command_topic;
+  static std::string _mqtt_command_topic;
 
   // Topic that NSPanels can send command to the MQTTManager on:
-  static inline std::string _mqtt_manager_command_topic;
+  static std::string _mqtt_manager_command_topic;
 
   // Used to stop "register_request" task so that it cleans up the JSON data.
   static inline bool _send_register_requests;
 
   // IP address to the MQTT Manager container
-  static inline std::string _manager_address = "";
+  static std::string _manager_address;
 
   // Port used to download files from MQTT Manager container
   static inline uint16_t _manager_port;
@@ -216,23 +216,23 @@ private:
   static inline bool _mqtt_connected = false;
 
   // Topic for manager status message
-  static inline std::string _mqtt_manager_status_topic;
+  static std::string _mqtt_manager_status_topic;
 
   // MQTT topic used from manager to send new config data to panel
-  static inline std::string _mqtt_config_topic;
+  static std::string _mqtt_config_topic;
 
   // The holds, and for the two that move, a generation their deliveries carry as context so one from a replaced
   // hold is dropped. _config_subscription_topic is the topic that hold was taken for.
-  static inline mqtt::Subscription _command_subscription;
-  static inline mqtt::Subscription _config_subscription;
-  static inline std::string _config_subscription_topic;
+  static mqtt::Subscription _command_subscription;
+  static mqtt::Subscription _config_subscription;
+  static std::string _config_subscription_topic;
   static inline std::atomic<uint32_t> _config_generation = 0;
-  static inline mqtt::Subscription _manager_status_subscription;
+  static mqtt::Subscription _manager_status_subscription;
   static inline std::atomic<uint32_t> _manager_status_generation = 0;
 
   // Mutex used to lock the writing to the NSPanel Config object.
   static inline SemaphoreHandle_t _config_mutex;
 
   // The protobuf NSPanelConfig object decoded from MQTT.
-  static inline std::shared_ptr<NSPanelConfig> _config = NULL;
+  static std::shared_ptr<NSPanelConfig> _config;
 };
