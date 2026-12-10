@@ -6,16 +6,23 @@
 # EMBED_FILES: it needs no second declaration in CMakeLists.txt, ordinary header dependency
 # tracking rebuilds what includes it, and it works the same in the qemu environment.
 #
+# index.html is minified here (web_minify.py: comments, indentation and line breaks only; the file in the
+# repo stays readable). main.css is minified at the source by `tailwindcss --minify`.
+#
 # The output is reproducible (gzip.compress with mtime=0 writes no name or timestamp), and the
 # header is rewritten only when its content changes, so an unchanged UI forces no rebuild.
 # main.css is Tailwind's output and is committed; the build never runs npm (see tailwind_devel.sh).
 import gzip
 import os
+import sys
 
 Import("env")
 
 _project_dir = env.subst("$PROJECT_DIR")
 _web_dir = os.path.join(_project_dir, "web")
+sys.path.insert(0, _project_dir)
+import web_minify  # noqa: E402
+
 _out_path = os.path.join(_project_dir, "include", "generated", "web_assets.hpp")
 
 # (C++ name, source file relative to web/)
@@ -36,8 +43,7 @@ def _render():
         "",
     ]
     for name, relative_path in _ASSETS:
-        with open(os.path.join(_web_dir, relative_path), "rb") as f:
-            compressed = gzip.compress(f.read(), 9, mtime=0)
+        compressed = gzip.compress(web_minify.embedded_bytes(os.path.join(_web_dir, relative_path)), 9, mtime=0)
         lines.append("// web/%s, gzip -9: %d bytes." % (relative_path.replace(os.sep, "/"), len(compressed)))
         lines.append("static const uint8_t %s_GZ[] = {" % name)
         for i in range(0, len(compressed), 16):

@@ -9,6 +9,7 @@ nothing on it at all.
 
 import gzip
 import os
+import sys
 import time
 import urllib.request
 
@@ -16,6 +17,9 @@ import pytest
 
 from nspm_qemu.ota_update import check_firmware_updated, run_update
 from nspm_qemu.rig import DEFAULT_BUILD_DIR, PROJECT_DIR
+
+sys.path.insert(0, PROJECT_DIR)
+import web_minify  # noqa: E402  (gen_web_assets.py embeds web_minify.embedded_bytes(), not the raw file)
 
 EMBEDDED = "embedded"
 ASSETS = [
@@ -31,8 +35,7 @@ def raw_get(rig, path: str, timeout: float = 30):
 
 
 def source(relative_path: str) -> bytes:
-    with open(os.path.join(PROJECT_DIR, "web", relative_path), "rb") as f:
-        return f.read()
+    return web_minify.embedded_bytes(os.path.join(PROJECT_DIR, "web", relative_path))
 
 
 def check_asset(rig, path: str, content_type: str, relative_path: str) -> None:
@@ -41,7 +44,7 @@ def check_asset(rig, path: str, content_type: str, relative_path: str) -> None:
     assert headers.get_content_type() == content_type
     assert headers["Content-Encoding"] == "gzip"
     assert int(headers["Content-Length"]) == len(body)
-    assert gzip.decompress(body) == source(relative_path), "%s does not decompress to web/%s" % (path, relative_path)
+    assert gzip.decompress(body) == source(relative_path), "%s does not decompress to the embedded form of web/%s" % (path, relative_path)
 
 
 @pytest.mark.parametrize("path,content_type,relative_path", ASSETS)
