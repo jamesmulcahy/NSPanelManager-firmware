@@ -27,6 +27,7 @@
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <nvs.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 #if defined(BOARD_CUSTOM)
 #include <Speaker.hpp>
@@ -654,10 +655,8 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
     return;
   }
 
-  // As const char *, like every other parse() in the firmware: a uint8_t iterator would instantiate a
-  // second copy of nlohmann's parser (about 12 KB of flash).
   const char *text = reinterpret_cast<const char *>(message.payload.data());
-  nlohmann::json json = nlohmann::json::parse(text, text + message.payload.size(), nullptr, false);
+  nlohmann::json json = parse_json(text, text + message.payload.size());
   if (json.is_discarded()) {
     ESP_LOGW("UpdateManager", "Failed to parse payload as JSON.");
     // Failed to parse as JSON

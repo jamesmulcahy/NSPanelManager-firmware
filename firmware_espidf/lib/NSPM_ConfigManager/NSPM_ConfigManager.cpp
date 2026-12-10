@@ -14,6 +14,7 @@
 #include <WiFiManager.hpp>
 #include <esp_log.h>
 #include <esp_wifi.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 #include <string.h>
 
@@ -138,7 +139,7 @@ void NSPM_ConfigManager::_handle_register_accept(const char *data, size_t data_l
     return;
   }
 
-  nlohmann::json json = nlohmann::json::parse(data, data + data_length, nullptr, false);
+  nlohmann::json json = parse_json(data, data + data_length);
   if (json.is_discarded()) {
     ESP_LOGE("NSPM_ConfigManager", "Failed to parse register accept message!");
     return;
