@@ -155,7 +155,7 @@ private:
 
   // Playback state, only accessed while holding _playback_mutex
   static inline SemaphoreHandle_t _playback_mutex = NULL;
-  static inline std::shared_ptr<const std::vector<buzzer_tone_step_t>> _steps;
+  static std::shared_ptr<const std::vector<buzzer_tone_step_t>> _steps;
   static inline size_t _current_step = 0;
   static inline int64_t _current_step_end_us = 0; // Lets a callback that raced with play() detect it is stale
   static inline buzzer_priority_t _priority = buzzer_priority_t::LOW;
@@ -174,10 +174,10 @@ private:
   // Sound for each event, indexed by buzzer_event_t. nullptr if the event has no sound. Replaced as a whole when a
   // new config is loaded, playback keeps its own reference to the steps. Only accessed while holding _sounds_mutex.
   static inline SemaphoreHandle_t _sounds_mutex = NULL;
-  static inline std::array<std::shared_ptr<const std::vector<buzzer_tone_step_t>>, static_cast<size_t>(buzzer_event_t::COUNT)> _sounds;
+  static std::array<std::shared_ptr<const std::vector<buzzer_tone_step_t>>, static_cast<size_t>(buzzer_event_t::COUNT)> _sounds;
 
-  static inline std::string _raw_command_topic;
-  static inline mqtt::Subscription _raw_command_subscription;
+  static std::string _raw_command_topic;
+  static mqtt::Subscription _raw_command_subscription;
 
   static constexpr const ledc_mode_t _ledc_mode = LEDC_LOW_SPEED_MODE;
   static constexpr const ledc_timer_t _ledc_timer = LEDC_TIMER_1;

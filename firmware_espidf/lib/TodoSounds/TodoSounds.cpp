@@ -14,6 +14,15 @@
 #include <memory>
 #include <protobuf_nspanel_entity.pb-c.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::mutex TodoSounds::_subscriptions_mutex;
+mqtt::Subscription TodoSounds::_subscriptions[_MAX_LISTS];
+std::vector<std::string> TodoSounds::_topic_set;
+std::mutex TodoSounds::_mutex;
+TodoSoundCore TodoSounds::_core;
+std::vector<std::string> TodoSounds::_topics;
+std::vector<std::string> TodoSounds::_names;
+
 static const char *TAG = "TodoSound";
 
 int64_t TodoSounds::_now_ms() { return esp_timer_get_time() / 1000; }

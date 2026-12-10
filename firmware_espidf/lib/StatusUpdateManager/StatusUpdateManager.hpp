@@ -126,7 +126,7 @@ private:
   static inline std::atomic<float> _temperature_offset_calibration = 0;
 
   // The current smoothed temperature, in Celsius with no offset.
-  static inline MutexWrapped<double> _measured_average_temperature = 0;
+  static MutexWrapped<double> _measured_average_temperature;
 
   // Whether the unit and offset have been read from the config. The first average waits for it: the unit
   // arrives with the retained config some seconds after boot, and an average in the wrong unit must never be published.
@@ -140,7 +140,7 @@ private:
   static inline uint32_t _warmup_count = 0;
 
   // The average last posted in AVERAGE_TEMP_UPDATE (display unit), and the readings since.
-  static inline MutexWrapped<double> _last_posted_temperature = 0;
+  static MutexWrapped<double> _last_posted_temperature;
   static inline uint8_t _readings_since_post = 0;
 
   // Bad readings in a row, and whether the failed state has been reported.
@@ -169,12 +169,12 @@ private:
   // Warning sent in _status_report when the display is not at its operating baud rate. Guarded by
   // _status_report_mutex; the text must outlive packing, since the protobuf only points at it.
   static inline NSPanelWarning _link_baud_warning;
-  static inline std::string _link_baud_warning_text;
+  static std::string _link_baud_warning_text;
   // Holds the text _status_report.ip_address points at while the report is packed.
-  static inline std::string _ip_address_text;
+  static std::string _ip_address_text;
   // The LVGL look in the report (empty outside LVGL mode), kept for the same reason.
-  static inline std::string _lvgl_theme_text;
-  static inline std::string _lvgl_background_text;
+  static std::string _lvgl_theme_text;
+  static std::string _lvgl_background_text;
   static inline NSPanelWarning *_warnings[1];
 
 };

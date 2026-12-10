@@ -33,7 +33,7 @@ private:
   static void _event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
 
   static inline std::atomic<bool> _started{false};
-  static inline std::string _hostname;
+  static std::string _hostname;
   static inline esp_eth_handle_t _eth_handle = nullptr;
   static inline esp_netif_t *_netif = nullptr;
   static inline std::atomic<bool> _link_up{false};

@@ -79,8 +79,8 @@ private:
   static void _save();
 
   // Only touched from LvglUi's task.
-  static inline std::vector<Entry> _active;
-  static inline std::vector<TimerInfo> _fired;
+  static std::vector<Entry> _active;
+  static std::vector<TimerInfo> _fired;
   static inline uint32_t _next_id = 1;
   // Whether the saved timers have been restored. Until then nothing is saved, so the saved ones aren't overwritten.
   static inline bool _restored = false;

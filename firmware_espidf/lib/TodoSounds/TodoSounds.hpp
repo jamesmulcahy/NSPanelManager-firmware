@@ -40,16 +40,16 @@ private:
   static int64_t _now_ms();
 
   // Serialises replacing the subscriptions (as ScreensaverPage::_subscriptions_mutex).
-  static inline std::mutex _subscriptions_mutex;
-  static inline mqtt::Subscription _subscriptions[_MAX_LISTS];
+  static std::mutex _subscriptions_mutex;
+  static mqtt::Subscription _subscriptions[_MAX_LISTS];
   static inline std::atomic<uint32_t> _generation = 0;
-  static inline std::vector<std::string> _topic_set; // _subscriptions_mutex
+  static std::vector<std::string> _topic_set; // _subscriptions_mutex
 
   // Guards the core and what follows.
-  static inline std::mutex _mutex;
-  static inline TodoSoundCore _core;
-  static inline std::vector<std::string> _topics; // Per list, as in the core
-  static inline std::vector<std::string> _names;  // Per list, from its last state
+  static std::mutex _mutex;
+  static TodoSoundCore _core;
+  static std::vector<std::string> _topics; // Per list, as in the core
+  static std::vector<std::string> _names;  // Per list, from its last state
   static inline bool _sound_ours = false;         // A request was handed out and its on_finished has not come yet
 
   static inline esp_timer_handle_t _wake_timer = NULL;

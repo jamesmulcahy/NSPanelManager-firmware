@@ -33,6 +33,9 @@
 #include <VoiceRecorder.hpp>
 #endif
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+mqtt::Subscription UpdateManager::_command_subscription;
+
 ESP_EVENT_DEFINE_BASE(UPDATEMANAGER_EVENT);
 
 // How often a GUI update asks the manager for something before giving up. Before the display is

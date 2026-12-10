@@ -27,6 +27,14 @@
 #include <esp_timer.h>
 #include <esp_wifi.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+MutexWrapped<double> StatusUpdateManager::_measured_average_temperature = 0;
+MutexWrapped<double> StatusUpdateManager::_last_posted_temperature = 0;
+std::string StatusUpdateManager::_link_baud_warning_text;
+std::string StatusUpdateManager::_ip_address_text;
+std::string StatusUpdateManager::_lvgl_theme_text;
+std::string StatusUpdateManager::_lvgl_background_text;
+
 static_assert((int)LvglUi::DisplayMode::NEXTION == NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_NEXTION);
 static_assert((int)LvglUi::DisplayMode::LVGL == NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_LVGL);
 static_assert((int)LvglUi::DisplayMode::TERMINAL_IDLE == NSPANEL_STATUS_REPORT__NSPANEL_DISPLAY_MODE__DISPLAY_MODE_TERMINAL_IDLE);

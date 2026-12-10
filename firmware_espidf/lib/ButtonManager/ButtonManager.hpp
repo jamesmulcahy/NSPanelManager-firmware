@@ -138,9 +138,9 @@ private:
 
   // COMMAND holds for relay1_cmd and relay2_cmd, and a STATE hold per relay group topic (by topic).
   // _relay_group_subscriptions is only touched from the default event loop task and init_mqtt().
-  static inline mqtt::Subscription _relay1_cmd_subscription;
-  static inline mqtt::Subscription _relay2_cmd_subscription;
-  static inline std::map<std::string, mqtt::Subscription> _relay_group_subscriptions;
+  static mqtt::Subscription _relay1_cmd_subscription;
+  static mqtt::Subscription _relay2_cmd_subscription;
+  static std::map<std::string, mqtt::Subscription> _relay_group_subscriptions;
 
   // Settings
   static inline std::atomic<bool> _reverse_relays = false;      // Should relays be reversed/flipped?
@@ -192,13 +192,13 @@ private:
   static inline uint64_t _last_relay2_change = 0;
 
   // MQTT topics for relay commands and state. Built once in init().
-  static inline std::string _relay1_cmd_topic;
-  static inline std::string _relay2_cmd_topic;
-  static inline std::string _relay1_state_topic;
-  static inline std::string _relay2_state_topic;
+  static std::string _relay1_cmd_topic;
+  static std::string _relay2_cmd_topic;
+  static std::string _relay1_state_topic;
+  static std::string _relay2_state_topic;
 
   // The current/previous config. Used to compare and check for changes.
-  static inline std::shared_ptr<NSPanelConfig> _current_config = nullptr;
+  static std::shared_ptr<NSPanelConfig> _current_config;
 };
 
 #endif

@@ -194,18 +194,18 @@ private:
   /**
    * Topic to send state updates (online/offline) to when connected/disconnected
    */
-  static inline std::string _state_topic;
+  static std::string _state_topic;
 
   /**
    * When disconnected from MQTT, send this message to tell all other entities on MQTT that the panel is offline.
    */
-  static inline std::string _last_will_message;
+  static std::string _last_will_message;
 
   /**
    * Pre-built "online" JSON payload published by _send_online_update.
    * Built once in start() so the task holds no heap allocation of its own.
    */
-  static inline std::string _online_status_message;
+  static std::string _online_status_message;
 
   /**
    * Bumped on every connect and every disconnect. _send_online_update picks up a new connect from
