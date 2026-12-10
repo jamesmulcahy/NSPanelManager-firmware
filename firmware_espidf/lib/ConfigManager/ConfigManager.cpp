@@ -13,6 +13,23 @@
 #include <sdkconfig.h>
 #include <string.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string ConfigManager::wifi_hostname;
+std::string ConfigManager::wifi_ssid;
+std::string ConfigManager::wifi_psk;
+std::string ConfigManager::mqtt_server;
+std::string ConfigManager::mqtt_username;
+std::string ConfigManager::mqtt_password;
+std::string ConfigManager::md5_firmware;
+std::string ConfigManager::md5_data_file;
+std::string ConfigManager::md5_gui;
+std::string ConfigManager::md5_firmware_pending;
+std::string ConfigManager::lvgl_background = "none";
+std::string ConfigManager::lvgl_theme = "auto";
+std::vector<ConfigManager::PersistedTimer> ConfigManager::timers;
+std::string ConfigManager::tz_posix;
+ConfigFileState ConfigManager::_file_state;
+
 // save_config() opens config.json with "w" and rewrites it in place, with no temporary file and rename. That is
 // only safe because esp_littlefs commits nothing until fclose(): O_TRUNC just marks the open file dirty in RAM,
 // the new contents and the truncation reach the metadata together in lfs_file_sync() on close, and a write

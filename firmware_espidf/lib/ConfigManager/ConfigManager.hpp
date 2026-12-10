@@ -80,25 +80,25 @@ public:
   static constexpr int SAVE_LOCK_TIMEOUT_MS = 1000;
 
   // Hostname of this NSPanel
-  static inline std::string wifi_hostname;
+  static std::string wifi_hostname;
 
   // WiFi SSID to connect to
-  static inline std::string wifi_ssid;
+  static std::string wifi_ssid;
 
   // The password to the WiFi to connect to
-  static inline std::string wifi_psk;
+  static std::string wifi_psk;
 
   // IP address to the MQTT server to connect to
-  static inline std::string mqtt_server;
+  static std::string mqtt_server;
 
   // What port to connect to the MQTT server on
   static inline uint16_t mqtt_port;
 
   // Username for MQTT server authentication
-  static inline std::string mqtt_username;
+  static std::string mqtt_username;
 
   // Password for MQTT server authentication
-  static inline std::string mqtt_password;
+  static std::string mqtt_password;
 
   // Use latest Nextion upload protocol?
   static inline bool use_latest_nextion_upload_protocol;
@@ -115,14 +115,14 @@ public:
   static inline uint32_t operating_baud_rate = 0;
 
   // MD5 checksum for installed firmware, used to check if new firmware update is available in manager
-  static inline std::string md5_firmware;
+  static std::string md5_firmware;
 
   // MD5 of the LittleFS image this panel was last updated with. Still loaded and saved, so that rolling back to an
   // older firmware reports a real value, but no longer reported: the web UI is in the firmware (NSPM_WEB_UI_EMBEDDED).
-  static inline std::string md5_data_file;
+  static std::string md5_data_file;
 
   // MD5 checksum for installed gui, used to check if new gui update is available in manager
-  static inline std::string md5_gui;
+  static std::string md5_gui;
 
   // Should relays be reversed as though the cables on the back switched places?
   static inline bool reverse_relays = false;
@@ -167,7 +167,7 @@ public:
   static inline bool has_updated;
 
   // MD5 checksum of the firmware that was flashed, promoted to md5_firmware on next boot when has_updated is set.
-  static inline std::string md5_firmware_pending;
+  static std::string md5_firmware_pending;
 
   // Global log level to set for all components
   static inline esp_log_level_t log_level = esp_log_level_t::ESP_LOG_DEBUG;
@@ -185,10 +185,10 @@ public:
   // config (is_us_panel) and kept here, so the first screen after a boot has the right shape.
   static inline bool lvgl_us_layout = true;
   // The page background preset with LVGL as the UI (Background.hpp): "none", "ocean", "dusk", "aurora", "peaks", "vesuvius" or "parthenon".
-  static inline std::string lvgl_background = "none";
+  static std::string lvgl_background;
   // The LVGL screens' palette (Theme.hpp): "auto" (the background preset's own, dark without one),
   // "dark", "grey" ("light" is read as "grey"), "ocean", "dusk", "aurora", "peaks", "vesuvius" or "parthenon".
-  static inline std::string lvgl_theme = "auto";
+  static std::string lvgl_theme;
   // The look above was chosen on the panel (or by a command) and the manager has not confirmed it
   // yet: a config with another look is not applied, and the look is reported again (LvglLook).
   static inline bool lvgl_look_unconfirmed = false;
@@ -203,12 +203,12 @@ public:
     uint32_t duration_s;
     int64_t deadline_epoch_s;
   };
-  static inline std::vector<PersistedTimer> timers;
+  static std::vector<PersistedTimer> timers;
 
   // The POSIX TZ rule from the manager's last config (NSPanelConfig.tz_posix), applied at boot (PanelClock) so the
   // panel shows local time as soon as SNTP sets the clock, before the manager is reachable, or without it. Empty
   // for UTC, as before any config has given one.
-  static inline std::string tz_posix;
+  static std::string tz_posix;
 
 private:
   // The save lock: recursive, so that change() can save while holding it. Bounded by SAVE_LOCK_TIMEOUT_MS.
@@ -221,5 +221,5 @@ private:
   // The config as save_config() writes it.
   static std::string _serialise();
   // What config.json holds, as far as this boot knows. Under the save lock.
-  static inline ConfigFileState _file_state;
+  static ConfigFileState _file_state;
 };
