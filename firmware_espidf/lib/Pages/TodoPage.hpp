@@ -54,21 +54,21 @@ private:
   static void _arm_timer(int64_t until_us);
   static void _timer_fired(void *arg);
 
-  static inline std::mutex _mutex; // _name .. _rows
-  static inline std::string _name;
+  static std::mutex _mutex; // _name .. _rows
+  static std::string _name;
   static inline bool _have_state = false;
   static inline bool _available = true;
   static inline int _open_count = 0;
-  static inline std::vector<Item> _items; // HA's order
-  static inline std::vector<Pending> _pending;
-  static inline std::vector<Row> _rows;   // What was drawn last, in order: a row tap means the row at this index
+  static std::vector<Item> _items; // HA's order
+  static std::vector<Pending> _pending;
+  static std::vector<Row> _rows;   // What was drawn last, in order: a row tap means the row at this index
   static inline int32_t _todo_id = 0;
 
   static inline std::atomic<int> _page = 0;          // The page wanted; the GUI task clamps it to what exists
   static inline std::atomic<int> _rows_per_page = 1; // What the GUI task last drew with
   static inline std::atomic<uint32_t> _generation = 0;
-  static inline std::mutex _subscription_mutex;
-  static inline mqtt::Subscription _subscription;
+  static std::mutex _subscription_mutex;
+  static mqtt::Subscription _subscription;
   static inline esp_timer_handle_t _timer = NULL;
 
   static constexpr int64_t PENDING_TIMEOUT_US = 5 * 1000 * 1000;

@@ -27,6 +27,9 @@
 #include <VoiceRecorder.hpp>
 #endif
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::recursive_mutex RoomPages::_navigation_mutex;
+
 static const char *TAG = "RoomPages";
 
 #if defined(BOARD_CUSTOM)

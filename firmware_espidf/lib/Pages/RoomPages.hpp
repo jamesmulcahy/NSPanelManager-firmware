@@ -161,7 +161,7 @@ private:
 
   // Held by every navigation, from the page state it reads to the begin_page() it ends in. Recursive: show_home()
   // is called from the room switches, and shows through _show_current().
-  static inline std::recursive_mutex _navigation_mutex;
+  static std::recursive_mutex _navigation_mutex;
   static inline std::atomic<bool> _on_overview = true;
   static inline std::atomic<int> _tile_page = 0;
   static inline std::atomic<uint32_t> _page_room = 0; // The room _on_overview and _tile_page are of

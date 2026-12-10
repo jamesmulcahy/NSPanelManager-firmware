@@ -17,6 +17,12 @@
 #include <esp_log.h>
 #include <protobuf_nspanel_entity.pb-c.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string EntityPage::_current_entity_mqtt_topic;
+std::mutex EntityPage::_subscription_mutex;
+mqtt::Subscription EntityPage::_subscription;
+std::shared_ptr<NSPanelEntityState> EntityPage::_current_state;
+
 void EntityPage::show(std::string state_topic) {
   esp_log_level_set("EntityPage", ConfigManager::log_level);
   esp_log_level_set("MediaPlayerPage", ConfigManager::log_level);

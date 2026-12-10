@@ -15,6 +15,15 @@
 #include <protobuf_nspanel.pb-c.h>
 #include <protobuf_nspanel_entity.pb-c.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::mutex TodoPage::_mutex;
+std::string TodoPage::_name;
+std::vector<TodoPage::Item> TodoPage::_items;
+std::vector<TodoPage::Pending> TodoPage::_pending;
+std::vector<TodoPage::Row> TodoPage::_rows;
+std::mutex TodoPage::_subscription_mutex;
+mqtt::Subscription TodoPage::_subscription;
+
 static const char *TAG = "TodoPage";
 
 void TodoPage::show(const std::string &state_topic, int32_t todo_id) {

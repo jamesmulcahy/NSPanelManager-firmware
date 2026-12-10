@@ -101,13 +101,13 @@ private:
 
   // Vars
   // The state topic of the given entity
-  static inline std::string _current_entity_mqtt_topic;
+  static std::string _current_entity_mqtt_topic;
 
   // The hold on _current_entity_mqtt_topic, replaced by every show() and released by unshow(). The
   // mutex serialises show()/unshow() from different tasks; _generation, bumped by both, tells
   // _handle_state() whether its hold is still the current one.
-  static inline std::mutex _subscription_mutex;
-  static inline mqtt::Subscription _subscription;
+  static std::mutex _subscription_mutex;
+  static mqtt::Subscription _subscription;
   static inline std::atomic<uint32_t> _generation = 0;
 
   // Are we currently displaying the page?
@@ -122,7 +122,7 @@ private:
   // free the one you are reading. Call _get_current_state() once per entry point, keep that copy for the
   // whole operation, and pass it down by const&. It returns nullptr until the first state has arrived.
   static inline SemaphoreHandle_t _current_state_mutex = NULL;
-  static inline std::shared_ptr<NSPanelEntityState> _current_state;
+  static std::shared_ptr<NSPanelEntityState> _current_state;
 
   static inline portMUX_TYPE _entity_page_spinlock = portMUX_INITIALIZER_UNLOCKED;
 };
