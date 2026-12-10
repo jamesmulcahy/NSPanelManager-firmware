@@ -9,6 +9,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 #include <sdkconfig.h>
 #include <string.h>
@@ -119,7 +120,7 @@ esp_err_t ConfigManager::load_config() {
   }
   read_buffer[bytes_read] = '\0';
 
-  nlohmann::json config_data = nlohmann::json::parse(read_buffer, read_buffer + file_size, nullptr, false);
+  nlohmann::json config_data = parse_json(read_buffer, read_buffer + file_size);
   free(read_buffer); // Data parsed, free read buffer.
 
   if (config_data.is_discarded()) {
