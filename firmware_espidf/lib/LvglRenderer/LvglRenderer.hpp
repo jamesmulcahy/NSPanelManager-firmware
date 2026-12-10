@@ -233,8 +233,8 @@ private:
 
   // The boot screen's texts, handed over from other tasks.
   static inline SemaphoreHandle_t _text_mutex = NULL;
-  static inline std::string _loading_text;
-  static inline std::string _secondary_text;
+  static std::string _loading_text;
+  static std::string _secondary_text;
 
   // Presses, moves and releases, in order, for LVGL's pointer. Queued, as LVGL reads the pointer only
   // between refreshes: a tap must still arrive as a press and a release.
@@ -246,7 +246,7 @@ private:
   // A capture: one at a time (any task); the one the GUI task runs next, after its refresh; and,
   // while it renders, where _flush copies the bands to instead of the display (GUI task only).
   static inline std::atomic<bool> _capture_busy = false;
-  static inline std::shared_ptr<Screenshot> _capture_pending;
+  static std::shared_ptr<Screenshot> _capture_pending;
   static inline uint16_t *_capture = nullptr;
   static inline uint16_t _capture_width = 0;
   static inline uint16_t _capture_height = 0;

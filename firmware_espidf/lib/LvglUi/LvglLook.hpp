@@ -47,6 +47,6 @@ private:
   static void _set(const std::string &background, const std::string &theme, bool report);
   static void _report(); // Under _mutex
 
-  static inline std::mutex _mutex;
+  static std::mutex _mutex;
   static inline int64_t _last_report_us = 0;
 };

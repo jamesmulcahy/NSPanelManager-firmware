@@ -2,6 +2,9 @@
 #include "Theme.hpp"
 #include "Ui.hpp"
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+RoomChrome TilesView::_chrome;
+
 static void emit(TilesView::Action action, int32_t value) {
   if (TilesView::on_action != nullptr) {
     TilesView::on_action(action, value);

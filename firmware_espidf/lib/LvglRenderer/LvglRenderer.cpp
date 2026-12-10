@@ -21,6 +21,11 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::string LvglRenderer::_loading_text;
+std::string LvglRenderer::_secondary_text;
+std::shared_ptr<LvglRenderer::Screenshot> LvglRenderer::_capture_pending;
+
 // Lines of the screen LVGL renders at a time, in internal RAM: 12.8 KB at 320 wide. PSRAM shares the
 // cache with flash at 40 MHz, and drawing into it took a full repaint from ~160 to ~300 ms on Office;
 // taller bands don't help, as the terminal sends a band while LVGL renders the next.

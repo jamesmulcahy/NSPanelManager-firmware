@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::vector<char> Nextion::_update_reply_buffer;
+
 ESP_EVENT_DEFINE_BASE(NEXTION_EVENT);
 
 // Extra power cycles init() gives a display that sent no banner and is not recognised, each ~3.5 s.

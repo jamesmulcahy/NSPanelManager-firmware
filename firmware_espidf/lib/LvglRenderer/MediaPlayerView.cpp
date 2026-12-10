@@ -2,6 +2,9 @@
 #include "Theme.hpp"
 #include "Ui.hpp"
 
+// Defined here, not `static inline` in the header: see check_static_init.py.
+std::shared_ptr<const void> MediaPlayerView::_art_hold;
+
 static void clicked(lv_event_t *event) {
   if (MediaPlayerView::on_action != nullptr) {
     MediaPlayerView::on_action((MediaPlayerView::Action)(intptr_t)lv_event_get_user_data(event));

@@ -52,7 +52,7 @@ public:
   static void show_save(int index, int progress);
 
 private:
-  static inline RoomChrome _chrome;
+  static RoomChrome _chrome;
   static inline lv_obj_t *_grid = NULL;
   static inline lv_obj_t *_tile[TilesState::MAX_TILES] = {};
   static inline lv_obj_t *_icon[TilesState::MAX_TILES] = {};
