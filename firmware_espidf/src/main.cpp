@@ -13,6 +13,7 @@
 #include "NoTlsStack.hpp"
 #include <Nextion.hpp>
 #include <PanelClock.hpp>
+#include <TodoSounds.hpp>
 #include <AllocFailMonitor.hpp>
 #include <PanelMetrics.hpp>
 #include <RoomManager.hpp>
@@ -197,6 +198,9 @@ extern "C" void app_main() {
     // Now that we have created the MQTT client we can register callbacks from it, register ButtonManager
     ButtonManager::init_mqtt();
     BuzzerManager::init_mqtt();
+
+    // The to-do lists' sounds, played through the buzzer (and the screensaver's to-do card held while they do)
+    TodoSounds::init();
 
     // Set the wall clock and timezone from what the manager sends
     PanelClock::init();
