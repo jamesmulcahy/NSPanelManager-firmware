@@ -188,11 +188,11 @@ private:
   static void _note_room_name(int32_t room_id, const char *name, bool notify);
   static void _room_names_scan_done(void *arg);
   // Room id -> name, for every room whose state has been seen.
-  static inline std::map<int32_t, std::string> _room_names;
-  static inline std::mutex _room_names_mutex;
+  static std::map<int32_t, std::string> _room_names;
+  static std::mutex _room_names_mutex;
   // The wildcard topic while a scan runs, else empty.
-  static inline MutexWrapped<std::string> _room_names_scan_topic;
-  static inline mqtt::Subscription _room_names_subscription;
+  static MutexWrapped<std::string> _room_names_scan_topic;
+  static mqtt::Subscription _room_names_subscription;
   static inline esp_timer_handle_t _room_names_scan_timer = NULL;
 
   // The mqtt::Subscription callbacks, on mqtt_dispatch. context is the room id the
@@ -237,16 +237,16 @@ private:
   // Vars:
   // The holds on the topics below. _subscriptions_mutex serialises replacing them, from any task.
   static inline std::atomic<bool> _events_dropped = false;
-  static inline std::mutex _subscriptions_mutex;
+  static std::mutex _subscriptions_mutex;
   // Serialises go_to_room_id(), which changes the room id and the room's holds together. Taken before the others.
-  static inline std::mutex _navigation_mutex;
-  static inline mqtt::Subscription _home_page_subscription;
-  static inline mqtt::Subscription _all_rooms_subscription;
+  static std::mutex _navigation_mutex;
+  static mqtt::Subscription _home_page_subscription;
+  static mqtt::Subscription _all_rooms_subscription;
   // The current room's layout topic, and its tiles' state topics (under _subscriptions_mutex), in the order held.
-  static inline MutexWrapped<std::string> _current_layout_topic;
-  static inline mqtt::Subscription _layout_subscription;
-  static inline std::vector<mqtt::Subscription> _tile_subscriptions;
-  static inline std::vector<std::string> _held_tile_topics;
+  static MutexWrapped<std::string> _current_layout_topic;
+  static mqtt::Subscription _layout_subscription;
+  static std::vector<mqtt::Subscription> _tile_subscriptions;
+  static std::vector<std::string> _held_tile_topics;
   // Which tile indexes are on screen (set_visible_tiles()); read when holding.
   static inline std::atomic<int> _visible_first = 0;
   static inline std::atomic<int> _visible_count = 0;
@@ -254,26 +254,26 @@ private:
   // The current room's layout and what its tiles' topics said. Written on mqtt_dispatch and by _enter_room(),
   // read from any task; _tiles_mutex guards all of it and is never held with _subscriptions_mutex or while
   // posting an event.
-  static inline std::mutex _tiles_mutex;
-  static inline std::shared_ptr<const RoomLayout> _layout;
-  static inline std::vector<RoomTileState> _tile_states; // Parallel to _layout->tiles
+  static std::mutex _tiles_mutex;
+  static std::shared_ptr<const RoomLayout> _layout;
+  static std::vector<RoomTileState> _tile_states; // Parallel to _layout->tiles
   static inline int64_t _room_entered_us = 0;
   static inline bool _entry_logged = true;
 
   // Status of home page for currently selected room
-  static inline std::shared_ptr<NSPanelRoomStatus> _home_page = nullptr;
+  static std::shared_ptr<NSPanelRoomStatus> _home_page;
 
   // The MQTT topic to receive the NSPanelRoomStatus protobuf object from.
-  static inline MutexWrapped<std::string> _current_home_page_status_topic;
+  static MutexWrapped<std::string> _current_home_page_status_topic;
 
   // The currently selected room ID
   static inline std::atomic<uint32_t> _current_room_id;
 
   // The MQTT topic for the "All roms" mode state topic.
-  static inline MutexWrapped<std::string> _all_rooms_state_topic;
+  static MutexWrapped<std::string> _all_rooms_state_topic;
 
   // Status of home page for all rooms
-  static inline std::shared_ptr<NSPanelRoomStatus> _home_page_all_rooms = nullptr;
+  static std::shared_ptr<NSPanelRoomStatus> _home_page_all_rooms;
 
   // Mutex to only allow one task at the time to access the status of the home page
   static inline SemaphoreHandle_t _home_page_mutex;
