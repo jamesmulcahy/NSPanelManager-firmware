@@ -13,6 +13,7 @@
 #include <WiFiManager.hpp>
 #include <esp_log.h>
 #include <esp_netif.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <esp_heap_caps.h>
@@ -445,7 +446,7 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     nlohmann::json json;
     json["mac"] = mac_string.c_str();
     json["state"] = "offline";
-    MqttManager::_last_will_message = json.dump();
+    MqttManager::_last_will_message = dump_json(json);
   }
 
   {
@@ -453,7 +454,7 @@ void MqttManager::start(std::string *server, uint16_t *port, std::string *userna
     nlohmann::json json;
     json["mac"] = mac_string.c_str();
     json["state"] = "online";
-    MqttManager::_online_status_message = json.dump();
+    MqttManager::_online_status_message = dump_json(json);
   }
 
   // Set last will message in config and update config of client

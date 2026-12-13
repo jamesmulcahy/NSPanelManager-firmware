@@ -421,9 +421,8 @@ std::string ConfigManager::_serialise() {
   json["comms_baud"] = ConfigManager::communication_baud_rate;
   json["operating_baud"] = ConfigManager::operating_baud_rate;
 
-  // replace, not the default strict: exceptions are off, so a string that is not valid UTF-8 (a panel name from
-  // the manager) would abort the panel in dump().
-  return json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  // dump_json() replaces invalid UTF-8 (a panel name from the manager) instead of aborting the panel.
+  return dump_json(json);
 }
 
 void ConfigManager::_count_lock_timeout(ConfigSaveCaller caller) {

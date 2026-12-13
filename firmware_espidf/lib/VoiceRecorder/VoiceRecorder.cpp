@@ -20,6 +20,7 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 
 static const char *TAG = "VoiceRecorder";
@@ -160,7 +161,7 @@ AnnounceAttempt attempt_announce(const VoiceRecorder::Recording &recording) {
   json["name"] = ConfigManager::wifi_hostname;
   json["mac"] = NetworkManager::mac_string();
   // "room": the panel's home room name is not available to this task without RoomManager's locks; omitted.
-  const std::string payload = json.dump();
+  const std::string payload = dump_json(json);
   std::string topic = "nspanel/";
   topic.append(NetworkManager::mac_string());
   topic.append("/voice/recording");

@@ -26,6 +26,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
+#include <JsonParse.hpp>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <generated/web_assets.hpp>
@@ -229,7 +230,7 @@ esp_err_t WebManager::_handle_uri_config_data(httpd_req_t *req) {
     ESP_LOGE("Web", "Failed to set content type for response!");
   }
 
-  std::string json_string = json.dump();
+  std::string json_string = dump_json(json);
   httpd_resp_send_chunk(req, json_string.c_str(), json_string.length());
   httpd_resp_send_chunk(req, NULL, 0);
 
@@ -587,7 +588,7 @@ esp_err_t WebManager::_handle_uri_status_data(httpd_req_t *req) {
     ESP_LOGE("Web", "Failed to set content type for response!");
   }
 
-  std::string json_string = json.dump();
+  std::string json_string = dump_json(json);
   httpd_resp_send_chunk(req, json_string.c_str(), json_string.length());
   httpd_resp_send_chunk(req, NULL, 0);
 
@@ -672,7 +673,7 @@ esp_err_t WebManager::_handle_uri_get_available_networks(httpd_req_t *req) {
     ESP_LOGE("Web", "Failed to set content type for response!");
   }
 
-  std::string json_string = json.dump();
+  std::string json_string = dump_json(json);
   httpd_resp_send_chunk(req, json_string.c_str(), json_string.length());
   httpd_resp_send_chunk(req, NULL, 0);
 
