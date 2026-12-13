@@ -204,16 +204,24 @@ void NSPM_ConfigManager::_handle_new_config_data(const char *data, size_t data_l
     // again does, and re-applying is cheap: _notify_config_loaded() collapses a burst of deliveries into a single
     // CONFIG_LOADED.
     bool trigger_new_config_event = false;
+    // Our own reference to the config just applied, so it stays valid after the mutex is released even if another
+    // delivery replaces _config. Stays empty when the payload does not decode.
+    std::shared_ptr<NSPanelConfig> applied_config;
     NSPanelConfig *new_config = nspanel_config__unpack(psram_protobuf_allocator(), data_length, (const uint8_t *)data);
     if (new_config != NULL) [[likely]] {
-      NSPM_ConfigManager::_config = std::shared_ptr<NSPanelConfig>(new_config, &NSPM_ConfigManager::_delete_nspanelconfig_object_from_shared_ptr);
+      applied_config = std::shared_ptr<NSPanelConfig>(new_config, &NSPM_ConfigManager::_delete_nspanelconfig_object_from_shared_ptr);
+      NSPM_ConfigManager::_config = applied_config;
       trigger_new_config_event = true;
     } else {
-      ESP_LOGE("NSPM_ConfigManager", "Received new config but failed to parse into protobuf object.");
+      // The previous config (if any) is kept. Nothing redelivers this message until the panel resubscribes or the
+      // manager publishes again, so a decode that failed on a transient allocation failure is not retried.
+      ESP_LOGE("NSPM_ConfigManager", "Received new config but failed to parse into protobuf object. Keeping the previous config.");
     }
     xSemaphoreGive(NSPM_ConfigManager::_config_mutex);
 
-    // Move the manager status subscription if the manager address has changed.
+    // Move the manager status subscription if the manager address has changed. This depends only on the address from
+    // register_accept, not on the config, so it runs even when the config failed to decode: the panel still needs to
+    // learn whether the manager is online.
     std::string new_manager_status_topic = "nspanel/mqttmanager_";
     new_manager_status_topic.append(NSPM_ConfigManager::get_manager_address());
     new_manager_status_topic.append("/status/status");
@@ -233,9 +241,9 @@ void NSPM_ConfigManager::_handle_new_config_data(const char *data, size_t data_l
       NSPM_ConfigManager::_notify_config_loaded();
     }
 
-    if (ConfigManager::wifi_hostname.compare(new_config->name) != 0) {
+    if (applied_config != nullptr && ConfigManager::wifi_hostname.compare(applied_config->name) != 0) {
       ESP_LOGI("NSPM_ConfigManager", "Updating internal WiFi hostname to match manager provided friendly name.");
-      std::string name = new_config->name;
+      std::string name = applied_config->name;
       ConfigManager::change(CONFIG_SAVE_BY_PANEL_NAME, [&name]() { ConfigManager::wifi_hostname = std::move(name); });
     }
   } else {

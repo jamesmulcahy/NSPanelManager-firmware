@@ -102,3 +102,21 @@ def test_command_sent_right_after_register_accept_is_acted_on(rig):
     rig.panel.wait_for_reboot(1, timeout=60)
     # And comes back: registers again after the reboot.
     rig.manager.wait_for_registration(timeout=BOOT_TIMEOUT, since=rig.manager.registration_mark())
+
+
+def test_undecodable_config_is_ignored_and_a_valid_one_still_applies(booted):
+    """A config payload that does not decode keeps the previous config, and the panel does not crash.
+
+    The config topic is retained, so a crash here would repeat on every boot.
+    """
+    boots = booted.panel.boots
+    mark = booted.panel.mark()
+    # A string field (1) claiming 255 bytes with none following: protobuf-c rejects it.
+    booted.broker.publish(booted.manager.config_topic(), b"\x0a\xff\x01", retain=True)
+    booted.panel.wait_for_log(r"failed to parse into protobuf object", since=mark, timeout=30)
+
+    # The next config is still applied, so the panel is alive and the mutex was released.
+    booted.manager.config.name = "After Bad Config"
+    booted.manager.publish_config()
+    booted.panel.wait_for_log(r"Updating internal WiFi hostname to match manager provided friendly name", since=mark, timeout=30)
+    assert booted.panel.boots == boots, "the panel rebooted"
