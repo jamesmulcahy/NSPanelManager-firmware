@@ -1,6 +1,7 @@
 #include <ConfigManager.hpp>
 #include <PanelMetrics.hpp>
 #include <WiFiManager.hpp>
+#include <WifiLimits.hpp>
 #include <esp_event.h>
 #include <esp_log.h>
 #include <esp_mac.h>
@@ -96,19 +97,24 @@ void WiFiManager::start_client(std::string *ssid, std::string *psk, std::string 
     ESP_LOGW("WiFiManager", "Failed to set hostname!");
   }
 
-  // Set SSID
-  if (ssid->size() > sizeof(WiFiManager::_config.sta.ssid)) {
-    ESP_LOGE("WiFiManager", "SSID too long, max length: %d", sizeof(WiFiManager::_config.sta.ssid));
+  // The setup page refuses values the driver cannot take, but config.json may hold some anyway (an older build
+  // saved them, or it was edited). Returning here would leave the panel with no Wi-Fi and, as the fallback timer is
+  // only armed below, no setup AP either: start the AP now, so the page can be used to fix them.
+  WifiLimits::Check check = WifiLimits::check_credentials(*ssid, *psk);
+  if (check != WifiLimits::Check::OK) {
+    ESP_LOGE("WiFiManager", "The stored Wi-Fi settings cannot be used (%s). Starting the setup AP.", WifiLimits::message(check));
+    WiFiManager::_has_wifi_config = false;
+    WiFiManager::start_ap(&WiFiManager::_fallback_ssid);
     return;
   }
+
+  // Set SSID
+  memset(WiFiManager::_config.sta.ssid, 0, sizeof(WiFiManager::_config.sta.ssid));
   ssid->copy((char *)WiFiManager::_config.sta.ssid, ssid->size(), 0); // Set WiFi SSID
   ESP_LOGI("WiFiManager", "Will connect to WiFi %s", WiFiManager::_config.sta.ssid);
 
   // Set passwork/PSK
-  if (psk->size() > sizeof(WiFiManager::_config.sta.password)) {
-    ESP_LOGE("WiFiManager", "PSK To long, max length: %d", sizeof(WiFiManager::_config.sta.password));
-    return;
-  }
+  memset(WiFiManager::_config.sta.password, 0, sizeof(WiFiManager::_config.sta.password));
   psk->copy((char *)WiFiManager::_config.sta.password, psk->size(), 0);
   WiFiManager::_has_wifi_config = !ssid->empty(); // No SSID: nothing to connect to (a wired panel needs none).
 
@@ -121,7 +127,14 @@ void WiFiManager::start_client(std::string *ssid, std::string *psk, std::string 
   WiFiManager::_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config));
+  esp_err_t config_res = esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config);
+  if (config_res != ESP_OK) {
+    // The driver knows rules WifiLimits does not (and an abort here would loop the panel through reboots).
+    ESP_LOGE("WiFiManager", "The driver refused the stored Wi-Fi settings (%s). Starting the setup AP.", esp_err_to_name(config_res));
+    WiFiManager::_has_wifi_config = false;
+    WiFiManager::start_ap(&WiFiManager::_fallback_ssid);
+    return;
+  }
   ESP_ERROR_CHECK(esp_wifi_start());
 
   // The panel boots awake (loading page, then the default page), and registering with the manager
@@ -168,18 +181,20 @@ void WiFiManager::start_ap(std::string *ssid) {
     return;
   }
 
+  // The panel's name is the manager's (up to 100 characters), so the SSID is cut to the 32 bytes the driver
+  // takes. Done before the Wi-Fi is stopped: a refusal after that would leave the panel without any Wi-Fi.
+  char default_name[24];
+  snprintf(default_name, sizeof(default_name), "NSPanel-%02X%02X%02X", WiFiManager::_mac[3], WiFiManager::_mac[4], WiFiManager::_mac[5]);
+  std::string ap_name = WifiLimits::ap_ssid(*ssid, default_name);
+
   esp_wifi_stop();
 
   wifi_config_t ap_config = {};
 
   // Set SSID
-  if (ssid->size() > sizeof(ap_config.ap.ssid)) {
-    ESP_LOGE("WiFiManager", "SSID To long, max length: %d", sizeof(ap_config.ap.ssid));
-    return;
-  }
-  ssid->copy((char *)ap_config.ap.ssid, ssid->size(), 0); // Set WiFi SSID
-  ap_config.ap.ssid_len = ssid->length();
-  ESP_LOGI("WiFiManager", "Will setup AP with SSID: %s", ap_config.ap.ssid);
+  ap_name.copy((char *)ap_config.ap.ssid, ap_name.size(), 0); // Set WiFi SSID
+  ap_config.ap.ssid_len = ap_name.length();
+  ESP_LOGI("WiFiManager", "Will setup AP with SSID: %s", ap_name.c_str());
 
   // Setup other default AP parameters
   ap_config.ap.max_connection = 4;

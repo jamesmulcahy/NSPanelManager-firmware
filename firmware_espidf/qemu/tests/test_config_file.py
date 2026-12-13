@@ -204,6 +204,36 @@ def test_unchanged_save_neither_saves_nor_reboots(booted):
     assert_no_reboot(rig, boots, mark)
 
 
+@pytest.mark.parametrize("field,value", [
+    ("wifi_ssid", "s" * 33),
+    ("wifi_ssid", "\u00e9" * 17),  # 17 characters, 34 bytes
+    ("wifi_psk", "short"),
+    ("wifi_psk", "p" * 65),
+    ("wifi_psk", "z" * 64),  # 64 characters must be hex digits
+])
+def test_unusable_wifi_settings_are_refused(booted, field, value):
+    """An SSID over 32 bytes or a password the driver cannot take used to be saved, and the panel then
+    booted with no Wi-Fi and no setup AP. It is a 400 now, and nothing is saved."""
+    rig = booted
+    _, current = rig.http_get("/config_data")
+    form = {
+        "wifi_hostname": current["wifi_hostname"],
+        "log_level": str(current["log_level"]),
+        "serial_log": str(current["serial_log"]),
+        "wifi_ssid": current["wifi_ssid"],
+        "wifi_psk": "",
+        "mqtt_server": current["mqtt_server"],
+        "mqtt_port": str(current["mqtt_port"]),
+    }
+    form[field] = value
+    form["wifi_ssid"] = form["wifi_ssid"] or "home"  # a password is only checked beside an SSID
+    boots, mark = rig.panel.boots, rig.panel.mark()
+    status, _ = post_save_config(rig, urllib.parse.urlencode(form).encode())
+    assert status == 400
+    rig.panel.wait_for_log(r"WebManager: Ignoring a save_config post with unusable Wi-Fi settings", since=mark, timeout=30)
+    assert_no_reboot(rig, boots, mark)
+
+
 def test_log_level_change_is_applied_without_a_reboot(booted):
     """A save that changes only the log level writes config.json and applies the level at once. The
     "unchanged" line of a later save is INFO: it is filtered at WARN and shows again at DEBUG."""
