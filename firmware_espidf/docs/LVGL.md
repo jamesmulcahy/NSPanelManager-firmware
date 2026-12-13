@@ -140,7 +140,7 @@ config grows by at most ~20 bytes and the status report by ~20, far inside the 4
 ## Screenshots
 
 `GET http://<panel>/screenshot` on the panel's own web server returns the screen as LVGL draws it,
-upright and in screen coordinates (320x480 US, 480x320 EU), whatever the receiver's rotation. No
+upright and in screen coordinates (320x480 US, 454x320 EU), whatever the receiver's rotation. No
 auth, like the rest of that server. There is no MQTT command for it yet.
 
 ```

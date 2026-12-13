@@ -64,7 +64,7 @@ inline lv_color_t on() { return lv_color_hex(0xF8C000); }
 inline lv_color_t blank() { return palette().light ? background() : lv_color_black(); }
 /**
  * Sizes in the NSPanel's pixels, and the screen they are drawn on. The pages were laid out for the NSPanel's
- * 320x480 and 480x320 screens; the custom PCB's 720x720 LCD is drawn at 1.5x (set_hd()), with fonts made at
+ * 320x480 and 454x320 screens; the custom PCB's 720x720 LCD is drawn at 1.5x (set_hd()), with fonts made at
  * that size (NSPM_HD_FONTS). px() takes a length in NSPanel pixels and returns it in screen pixels, rounded
  * half away from zero (a 1 px hairline is 2, the 3 px lip 5); at 1x it returns it as it is, so the NSPanel's
  * pages are what they always were. Px is such a length as a constant: it converts to screen pixels where it
@@ -120,10 +120,15 @@ inline void set_screen_size(int32_t width, int32_t height) {
 }
 
 /**
- * The part of the screen a page may use. The EU HMI's art is 456 px wide on its 480x320
- * controller: the rightmost 24 columns sit under the bezel, so pages leave them alone.
+ * The columns an EU panel shows. Its controller has 480, but the last 26 sit under the bezel and the EU
+ * terminal TFT does not draw them, so the screen is this wide (LvglRenderer::width()).
  */
-inline int32_t usable_width(bool landscape) { return screen_width_override > 0 ? screen_width_override : landscape ? 456 : 320; }
+inline constexpr int32_t EU_WIDTH = 454;
+
+/**
+ * The part of the screen a page may use: all of it.
+ */
+inline int32_t usable_width(bool landscape) { return screen_width_override > 0 ? screen_width_override : landscape ? EU_WIDTH : 320; }
 inline int32_t usable_height(bool landscape) { return screen_height_override > 0 ? screen_height_override : landscape ? 320 : 480; }
 
 // The clock's digits (tools/lv_font_subset.py), and the text sizes.

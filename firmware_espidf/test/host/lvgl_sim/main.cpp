@@ -1,5 +1,5 @@
 // Host simulator for the LVGL screens (lib/LvglRenderer): draws every page on a US (320x480) and an
-// EU (480x320) screen, and on the custom PCB's 720x720 one ("hd": the portrait layout at 1.5x, with the
+// EU (454x320) screen, and on the custom PCB's 720x720 one ("hd": the portrait layout at 1.5x, with the
 // 1.5x fonts), and reports what each frame costs on the terminal link: the bytes of the
 // protocol-8 records NextionTerminal would send (PackBits, COBS, headers), and the time at 4 Mbaud.
 // Built and run by build.sh.
@@ -158,7 +158,7 @@ static void check_media_hits() {
 
 static void run(bool landscape, const char *out, bool hd = false) {
   const char *region = hd ? "hd" : landscape ? "eu" : "us";
-  W = hd ? 720 : landscape ? 480 : 320;
+  W = hd ? 720 : landscape ? Theme::EU_WIDTH : 320;
   H = hd ? 720 : landscape ? 320 : 480;
   frame.assign(W * H, 0);
   Theme::set_screen_size(hd ? W : 0, hd ? H : 0);
