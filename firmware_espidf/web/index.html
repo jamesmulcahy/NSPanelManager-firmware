@@ -326,6 +326,26 @@
       });
     }
 
+    // maxlength counts characters, the driver's limits are in bytes: check those on submit. Same rules as the panel's.
+    function checkWifiFields(event) {
+      var bytes = function (text) { return new TextEncoder().encode(text).length; };
+      var ssid = document.getElementById("wifi_ssid");
+      var psk = document.getElementById("wifi_psk");
+      var problem = "";
+      if (bytes(ssid.value) > 32) {
+        problem = "The WiFi name is over 32 bytes (a character outside ASCII takes 2 to 4).";
+      } else if (psk.value !== "" && ssid.value !== "") {
+        var n = bytes(psk.value);
+        if (n < 8 || n > 64 || (n == 64 && !/^[0-9a-fA-F]{64}$/.test(psk.value))) {
+          problem = "The WiFi password must be 8 to 63 characters, or 64 hex digits.";
+        }
+      }
+      if (problem) {
+        event.preventDefault();
+        alert(problem);
+      }
+    }
+
     // About the same as $(document).ready(....)
     document.addEventListener("DOMContentLoaded", () => {
       get_config_data();
@@ -469,7 +489,7 @@
     </div>
 
     <div class="container pt-4">
-      <form method="POST" action="/save_config" id="config">
+      <form method="POST" action="/save_config" id="config" onsubmit="checkWifiFields(event)">
         <div class="bg-gray-50 rounded-md p-4">
           <h5 class="text-xl">General</h5>
 
@@ -564,7 +584,7 @@
               </span>
               <input
                 class="rounded-none bg-gray-50 border text-gray-900 focus:ring-blue-500 focus:border-blue-500 block flex-1 min-w-0 w-full text-sm border-gray-300 p-2.5"
-                type="text" name="wifi_ssid" id="wifi_ssid" placeholder="SSID" value="" required />
+                type="text" name="wifi_ssid" id="wifi_ssid" placeholder="SSID" value="" maxlength="32" required />
               <a class="inline-flex items-center px-3 text-sm text-white bg-blue-700 hover:bg-blue-80 border rounded-e-0 border-blue-800 rounded-e-md cursor-pointer"
                 onclick="select_wifi_network();">Scan</a>
             </div>
@@ -584,7 +604,7 @@
               </span>
               <input
                 class="rounded-none rounded-e-md bg-gray-50 border text-gray-900 focus:ring-blue-500 focus:border-blue-500 block flex-1 min-w-0 w-full text-sm border-gray-300 p-2.5"
-                type="password" name="wifi_psk" id="wifi_psk" placeholder="Password" value="" />
+                type="password" name="wifi_psk" id="wifi_psk" placeholder="Password" value="" maxlength="64" />
             </div>
           </div>
 

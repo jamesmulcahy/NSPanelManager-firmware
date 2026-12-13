@@ -20,6 +20,7 @@
 #include <VoiceRecorder.hpp>
 #endif
 #include <WiFiManager.hpp>
+#include <WifiLimits.hpp>
 #include <cctype>
 #include <cstring>
 #include <esp_heap_caps.h>
@@ -331,6 +332,16 @@ esp_err_t WebManager::_handle_uri_save_config(httpd_req_t *req) {
     }
   } else {
     ESP_LOGE("WebManager", "Could not find field name 'wifi_psk' while saving config from web post request!");
+  }
+
+  // What the driver cannot take would leave the panel without Wi-Fi after the reboot: the SSID is in the form
+  // every time, the password only when it changes (blank keeps the stored one, which was checked when it was saved).
+  {
+    WifiLimits::Check check = WifiLimits::check_credentials(wifi_ssid, wifi_psk.value_or(""));
+    if (check != WifiLimits::Check::OK) {
+      ESP_LOGW("WebManager", "Ignoring a save_config post with unusable Wi-Fi settings (%s). Nothing saved.", WifiLimits::message(check));
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, WifiLimits::message(check));
+    }
   }
 
   if (result.find("mqtt_username") != result.end()) {
