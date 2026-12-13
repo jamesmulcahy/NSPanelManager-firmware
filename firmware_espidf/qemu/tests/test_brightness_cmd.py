@@ -18,7 +18,7 @@ def test_bad_brightness_payload_is_ignored_and_the_next_one_applies(booted, comm
     boots = rig.panel.boots
     mark, bmark = rig.panel.mark(), rig.broker.mark()
 
-    for bad in ("unavailable", "99999999999999999999", "50%"):
+    for bad in ("unavailable", "1e2", "50%"):
         rig.broker.publish(base + command, bad)
     rig.panel.wait_until(lambda: len(rig.panel.log_lines(r"Ignoring brightness command with invalid payload", since=mark)) == 3,
                          timeout=30, what="all three bad payloads rejected")
