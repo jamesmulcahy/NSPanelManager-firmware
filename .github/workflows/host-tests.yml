@@ -24,6 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install nlohmann-json (the json_dump test)
+        run: sudo apt-get install -y --no-install-recommends nlohmann-json3-dev
+
       - name: Run every host test
         working-directory: firmware_espidf/test/host
         run: |

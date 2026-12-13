@@ -422,7 +422,7 @@ void NSPM_ConfigManager::_send_register_requests_until_accepted() {
   json["model"] = BOARD_MODEL;
   // Which build this is (version, image SHA-256, ...). Managers that predate it ignore the key.
   json["build"] = BuildIdentity::get().to_json();
-  std::string json_string = json.dump();
+  std::string json_string = dump_json(json);
 
   // Publish register_request every 5s until _send_register_requests goes false
   // (register_accept received). After the loop we re-check the flag under the
