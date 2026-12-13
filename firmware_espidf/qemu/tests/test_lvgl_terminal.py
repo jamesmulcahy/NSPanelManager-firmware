@@ -345,6 +345,7 @@ def test_landscape_layout_on_us_hardware(make_rig):
     assert not rig.manager.config.is_us_panel and rig.panel.panel_config["lvgl_us_layout"] is False
     rig.boot()
     rig.panel.wait_for_log(r"LvglRenderer: LVGL [\d.]+ drawing 454x320\.", timeout=5)
+    from nspm_qemu.fake_manager import TileKind
     from nspm_qemu.proto import nspanel as pb
     assert rig.status_report(since=0).display_mode == pb.NSPanelStatusReport.DISPLAY_MODE_LVGL
     wake_to_home(rig)
@@ -364,6 +365,12 @@ def test_landscape_layout_on_us_hardware(make_rig):
     assert (headers["X-Width"], headers["X-Height"]) == ("454", "320")
     shown = np.frombuffer(before, dtype=">u2").reshape(320, 454)
     assert (np.frombuffer(body, dtype="<u2").reshape(320, 454) == shown).all()
+    # The EU terminal TFT reports touch where it draws. Near the right end of the Dinner chip (x 8-82): an
+    # offset of 26, as there used to be, would tap the next one.
+    mark = rig.manager.command_mark()
+    rig.nextion.tap(70, 242)
+    tap = rig.manager.wait_for_tile_tap(since=mark)
+    assert (tap.kind, tap.id) == (TileKind.SCENE, 101)
     assert not rig.nextion.terminal.faults
 
 

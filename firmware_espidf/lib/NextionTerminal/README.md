@@ -35,8 +35,9 @@ loop that `nspanel_terminal.cpp` runs in ESPHome's main loop.
   picture and touch are turned 180 degrees. Full repaint ~100 ms on Office.
 - **EU** (`terminal-eu.tft`, 454x320 landscape): the landscape layout is 454x320 too, so nothing is
   turned or cropped. A portrait (320x480) screen on it is turned 90 degrees and 26 lines are not
-  drawn (the receiver rejects columns 454-479). Touch is offset by 26, as the touch controller
-  counts all 480 lines. Full repaint ~124 ms.
+  drawn (the receiver rejects columns 454-479). The TFT corrects touch for EU panels itself
+  (`lcd_dev fffb 0002 0000 0020`), so touch needs no offset there; US hardware needs 32 to undo it, which
+  a US panel mounted sideways does not get yet (the firmware cannot tell it from an EU panel). Full repaint ~124 ms.
 
 The rectangles of one LVGL refresh go as a burst: every one but the last ends with `END x=0`, so
 the receiver confirms only the last. Every 10 s while drawing, the log has the rectangles, the
