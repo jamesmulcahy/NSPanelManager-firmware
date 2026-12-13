@@ -24,9 +24,11 @@ struct NextionTerminalOptions {
   // Rows of the receiver's area per rectangle, 1-receiver_height. The nspanel-terminal host never
   // sends more than 16; Office drew 60x320 rectangles cleanly, and they are a round trip each.
   uint16_t max_rows = 480;
-  // Added to the receiver's touch x to land in its drawing coordinates. On the EU receiver it is 26:
-  // on Office touch ran about -18..431 top to bottom where drawing ran 0..453, i.e. the touch
-  // controller counts all 480 lines (480 - 454 = 26) from another origin. Touch is signed.
+  // Added to the receiver's touch x to land in its drawing coordinates. The EU TFT
+  // corrects touch for EU panels itself: its Program.s runs `lcd_dev fffb 0002 0000 0020`, which makes the
+  // Nextion runtime add 0x20 to the touch controller's long axis before the receiver reads it. So it is 0
+  // on an EU panel, and 32 to undo that on US hardware, which does not need it (on Office touch ran about
+  // -18..431 there, i.e. 14..463 of the glass's 480). Touch is signed.
   int16_t touch_offset = 0;
 };
 
@@ -37,9 +39,9 @@ struct NextionTerminalOptions {
  *
  * The receiver's coordinates are its own area: 320x480 portrait with the US TFT, 454x320
  * landscape with the EU one. Callers draw in the screen's coordinates (320x480 on a US panel,
- * 480x320 on an EU one); `rotation` and `crop_start` map those onto the receiver's area. The EU
- * area is 26 pixels short of the long side, so 26 lines are not drawn: the first 26 with
- * crop_start, else the last.
+ * 454x320 on an EU one); `rotation` and `crop_start` map those onto the receiver's area. The EU
+ * area is 26 pixels short of a US screen's long side, so there 26 lines are not drawn: the first 26
+ * with crop_start, else the last. An EU screen fits it exactly.
  *
  * One task of its own owns the UART for the whole session (Nextion::terminal_acquire()): it keeps
  * the link alive with heartbeats (the receiver gives up after ~300 ms of silence), reads the
@@ -72,8 +74,9 @@ public:
 
   /**
    * Options for nspanel-terminal's US receiver (the default: 320x480, turned 180 degrees, as its
-   * runtime draws upside down on Office's panel) or EU one (454x320 landscape: a US screen turned
-   * 90 degrees, 26 lines cropped, touch offset 26), for a `width` x `height` screen.
+   * runtime draws upside down on Office's panel) or EU one (454x320 landscape: a landscape screen
+   * as it is, a portrait one turned 90 degrees with 26 lines cropped, its touch offset
+   * by 32), for a `width` x `height` screen.
    */
   static Options options_for(bool eu_receiver, uint16_t width, uint16_t height);
 

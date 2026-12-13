@@ -104,7 +104,9 @@ NextionTerminal::Options NextionTerminal::options_for(bool eu_receiver, uint16_t
     options.receiver_width = 454;
     options.receiver_height = 320;
     options.rotation = width > height ? 0 : 90;
-    options.touch_offset = 26;
+    // 0 on an EU panel: see touch_offset. A US panel mounted sideways also draws the landscape screen on
+    // this receiver and would need 32, but nothing tells the firmware which of the two it runs on.
+    options.touch_offset = width > height ? 0 : 32;
     options.max_rows = 320;
   } else {
     options.receiver_width = width;

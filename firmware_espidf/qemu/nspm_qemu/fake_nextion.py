@@ -33,7 +33,7 @@ WAKE = 0x93
 STRING_DATA = 0x99
 
 # The terminal receiver the display runs: "us" (320x480, which the firmware draws turned 180
-# degrees; the default) or "eu-on-us" (454x320 on a US panel: turned 90, touch offset 26).
+# degrees; the default) or "eu-on-us" (454x320 on a US panel: turned 90).
 # NSPM_QEMU_TERMINAL=nextion runs NSPM's own Nextion TFT instead, and TERMINAL is then None.
 _TERMINAL_ENV = os.environ.get("NSPM_QEMU_TERMINAL", "us")
 if _TERMINAL_ENV not in ("us", "eu-on-us", "nextion"):

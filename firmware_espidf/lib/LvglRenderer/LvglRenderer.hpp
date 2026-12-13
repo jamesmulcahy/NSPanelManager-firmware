@@ -1,5 +1,6 @@
 #pragma once
 #include <CancelRing.hpp>
+#include <Theme.hpp>
 #include <atomic>
 #include <cstdint>
 #include <esp_err.h>
@@ -135,14 +136,15 @@ public:
   static void repaint();
 
   /**
-   * Screen size: 320x480 on a US panel, 480x320 on an EU one; 720x720 on the custom PCB, whatever the
-   * region.
+   * Screen size: 320x480 on a US panel; 454x320 on an EU one, whose controller has 480 columns but whose
+   * bezel hides the last 26 (the EU terminal TFT draws only the first 454); 720x720 on the custom PCB,
+   * whatever the region.
    */
 #if defined(BOARD_CUSTOM)
   static uint16_t width() { return 720; }
   static uint16_t height() { return 720; }
 #else
-  static uint16_t width() { return LvglRenderer::_us_layout ? 320 : 480; }
+  static uint16_t width() { return LvglRenderer::_us_layout ? 320 : Theme::EU_WIDTH; }
   static uint16_t height() { return LvglRenderer::_us_layout ? 480 : 320; }
 #endif
   // The most pixels a screen has, in either layout.
