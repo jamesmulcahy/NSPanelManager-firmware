@@ -93,7 +93,7 @@ def test_saving_from_the_setup_page_replaces_an_unreadable_config(rig):
         "log_level": "4",
         "serial_log": "1",
         "wifi_ssid": "saved-from-setup",
-        "wifi_psk": "qemu",
+        "wifi_psk": "qemu-test-psk",
         "mqtt_server": "",
         "mqtt_port": "1883",
         "mqtt_username": "",
