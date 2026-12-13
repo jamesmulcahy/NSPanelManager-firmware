@@ -5,6 +5,7 @@
 #include <GUI_data.hpp>
 #include <RoomPages.hpp>
 #include <InterfaceManager.hpp>
+#include <BrightnessPayload.hpp>
 #include <LoadingPage.hpp>
 #include <LvglUi.hpp>
 #include <MqttManager.hpp>
@@ -764,12 +765,14 @@ void InterfaceManager::_mqtt_message_handler(const mqtt::Message &message, void 
   std::string data(reinterpret_cast<const char *>(message.payload.data()), message.payload.size());
 
   if (topic_string.compare(InterfaceManager::_screen_brightness_command_topic) == 0) {
+    std::optional<uint8_t> parsed_brightness = brightness_payload::parse(data);
+    if (!parsed_brightness) {
+      ESP_LOGW("InterfaceManager", "Ignoring brightness command with invalid payload on topic %s: '%s'", topic_string.c_str(), data.c_str());
+      return;
+    }
     std::shared_ptr<NSPanelConfig> mutable_config;
     if (NSPM_ConfigManager::get_mutable_config(&mutable_config) == ESP_OK) [[likely]] {
-      uint8_t new_brightness = std::stoi(data);
-      if (new_brightness > 100) [[unlikely]] { // Clamp value to a max of 100%
-        new_brightness = 100;
-      }
+      uint8_t new_brightness = *parsed_brightness;
       mutable_config->screen_dim_level = new_brightness;
       if (!ScreensaverPage::showing()) { // We are not on screensaver, update screen brightness
         Nextion::set_brightness_level(new_brightness, 1000);
@@ -781,12 +784,14 @@ void InterfaceManager::_mqtt_message_handler(const mqtt::Message &message, void 
       ESP_LOGE("InterfaceManager", "Failed to get mutable config while trying to process config update data from MQTT topic %s.", topic_string.c_str());
     }
   } else if (topic_string.compare(InterfaceManager::_screensaver_brightness_command_topic) == 0) {
+    std::optional<uint8_t> parsed_brightness = brightness_payload::parse(data);
+    if (!parsed_brightness) {
+      ESP_LOGW("InterfaceManager", "Ignoring brightness command with invalid payload on topic %s: '%s'", topic_string.c_str(), data.c_str());
+      return;
+    }
     std::shared_ptr<NSPanelConfig> mutable_config;
     if (NSPM_ConfigManager::get_mutable_config(&mutable_config) == ESP_OK) [[likely]] {
-      uint8_t new_brightness = std::stoi(data);
-      if (new_brightness > 100) [[unlikely]] { // Clamp value to a max of 100%
-        new_brightness = 100;
-      }
+      uint8_t new_brightness = *parsed_brightness;
       mutable_config->screensaver_dim_level = new_brightness;
       if (ScreensaverPage::showing()) { // We are not on screensaver, update screen brightness
         Nextion::set_brightness_level(new_brightness, 1000);
