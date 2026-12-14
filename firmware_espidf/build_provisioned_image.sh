@@ -201,7 +201,7 @@ if [ "${LAYOUT}" == "v2" ]; then
     exit 2
   fi
   # The NVS image comes from the esp-idf-nvs-partition-gen package (the one qemu/requirements.txt pins). Any python
-  # that has it will do: PlatformIO's, python3, or $NVS_PYTHON.
+  # that has it will do: PlatformIO's, python3, or $NVS_PYTHON_OVERRIDE.
   NVS_PYTHON=""
   for candidate in "${NVS_PYTHON_OVERRIDE:-}" "${PIO_PYTHON}" python3; do
     if [ -n "${candidate}" ] && "${candidate}" -c "import esp_idf_nvs_partition_gen" 2>/dev/null; then
