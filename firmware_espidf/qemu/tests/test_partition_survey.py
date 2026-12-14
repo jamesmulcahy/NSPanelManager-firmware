@@ -45,7 +45,7 @@ def test_survey_is_logged_after_registration(booted):
     assert m.group(1) == hashlib.sha256(flash_bytes(booted, 0x1000, length)).hexdigest()
     assert m.group(3) != "unknown"
     assert int(m.group(4)) == 4
-    assert 0 < int(m.group(5)) <= int(m.group(6))
+    assert 0 <= int(m.group(5)) <= int(m.group(6)) and int(m.group(6)) > 0  # QEMU's main NVS is still empty
 
 
 def test_flash_head_is_the_bootloader_and_the_partition_table(booted):

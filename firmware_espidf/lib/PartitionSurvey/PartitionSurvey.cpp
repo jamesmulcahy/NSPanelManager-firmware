@@ -171,14 +171,14 @@ static uint32_t survey_bootloader(char *hash, int *header_flash_mb, char *idf_ve
 }
 
 void PartitionSurvey::log_survey() {
-  // The log queue holds 16 lines and the boot burst can still be filling it: a line that finds it full is dropped.
-  // Wait for it to drain, and space the two lines out.
-  vTaskDelay(pdMS_TO_TICKS(5000));
   char table_hash[65], boot_hash[65], idf[40];
   const char *layout;
   int header_mb;
   survey_table(table_hash, &layout);
   uint32_t boot_length = survey_bootloader(boot_hash, &header_mb, idf);
+  // The log queue holds 16 lines and the boot burst can still be filling it: a line that finds it full is dropped.
+  // Read first (above), then wait for the queue to drain, and space the two lines out.
+  vTaskDelay(pdMS_TO_TICKS(5000));
   uint32_t physical = 0;
   esp_flash_get_physical_size(esp_flash_default_chip, &physical);
   const esp_partition_t *running = esp_ota_get_running_partition();
