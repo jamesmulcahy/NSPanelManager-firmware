@@ -16,7 +16,7 @@ static constexpr uint32_t TABLE_OFFSET = CONFIG_PARTITION_TABLE_OFFSET;
 static constexpr uint32_t TABLE_SIZE = 0x1000;
 static constexpr size_t CHUNK = 1024; // a multiple of the 32-byte table entry
 
-// The one place that knows where the config lives. Phase C moves it from /littlefs/config.json: change this and nothing else.
+// For the converter's room check: how big a v1 panel's config is. 0 on the v2 table, which has no LittleFS.
 static long config_size() {
   FILE *file = fopen("/littlefs/config.json", "r");
   if (file == nullptr) {
@@ -118,7 +118,7 @@ static uint32_t survey_bootloader(char *hash, int *header_flash_mb, char *idf_ve
   if (esp_flash_read(esp_flash_default_chip, head, BOOTLOADER_OFFSET, sizeof(head)) != ESP_OK || head[0] != 0xE9 || head[1] > 16) {
     return 0;
   }
-  *header_flash_mb = (head[3] >> 4) <= 4 ? 1 << (head[3] >> 4) : 0; // 0 = 1 MB ... 4 = 16 MB
+  *header_flash_mb = (head[3] >> 4) <= 7 ? 1 << (head[3] >> 4) : 0; // 0 = 1 MB ... 7 = 128 MB
   uint32_t end = sizeof(head);
   for (int i = 0; i < head[1]; i++) {
     uint8_t segment[8];
