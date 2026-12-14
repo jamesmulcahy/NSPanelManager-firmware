@@ -5,7 +5,7 @@
 // built and tested on a host (test/host/config_store). ConfigStore does the flash I/O.
 //
 // v1 partition table (today's): /littlefs/config.json. v2 (REPARTITION_PLAN.md): no LittleFS, a 16 KB NVS partition
-// labelled "nvs_cfg" holding one blob, and a read-only fallback copy of it in the main NVS.
+// labelled "nvs_cfg" holding one blob, and a fallback copy of it in the main NVS.
 class ConfigStorePlan {
 public:
   enum class Backend {
@@ -37,7 +37,7 @@ public:
     bool primary_is_stale;
   };
 
-  // `fallback` is only read when the primary was not OK; pass UNREADABLE-free MISSING if it was not read.
+  // `fallback` is only read when the primary was not OK; pass MISSING if it was not read.
   // A usable copy anywhere wins. With none: both missing is a new panel; anything unreadable leaves the panel in
   // setup mode without overwriting, as for config.json.
   static LoadPlan nvs_load_plan(ReadStatus primary, ReadStatus fallback);

@@ -80,6 +80,11 @@ static esp_err_t clear_marker() {
   return err;
 }
 
+static esp_err_t put_config(nvs_handle_t handle, const std::string &content) {
+  esp_err_t err = nvs_set_blob(handle, KEY_CONFIG, content.data(), content.size());
+  return err == ESP_OK ? nvs_commit(handle) : err;
+}
+
 // Step 9. Any power cut leaves the marker set, so the next boot does all of it again.
 static void adopt(const esp_partition_t *partition) {
   char *staged = NULL;
@@ -187,16 +192,27 @@ esp_err_t ConfigStore::write(const std::string &content, bool user_asked) {
   if (err != ESP_OK) {
     return err;
   }
-  err = nvs_set_blob(handle, KEY_CONFIG, content.data(), content.size());
-  if (err == ESP_OK) {
-    err = nvs_commit(handle);
-  }
+  err = put_config(handle, content);
   nvs_close(handle);
-  if (err == ESP_OK && marker_set()) {
+  if (err != ESP_OK) {
+    return err;
+  }
+  // Keep the fallback copy current. One read of nvs_cfg that fails at boot (no memory, say) makes the panel run on
+  // the fallback, and the next save then writes that over nvs_cfg: an old copy would undo every change since.
+  if (open_main(NVS_READWRITE, &handle) == ESP_OK) {
+    err = put_config(handle, content);
+    nvs_close(handle);
+  } else {
+    err = ESP_FAIL;
+  }
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Fallback copy not updated."); // The config itself is saved.
+  }
+  if (marker_set()) {
     // nvs_cfg holds the newest config now: an adoption that is still pending would copy the older one over it.
     clear_marker();
   }
-  return err;
+  return ESP_OK;
 }
 
 esp_err_t ConfigStore::discard_fallback() {
@@ -227,10 +243,7 @@ esp_err_t ConfigStore::stage_for_adoption(const std::string &json) {
   if (err != ESP_OK) {
     return err;
   }
-  err = nvs_set_blob(handle, KEY_CONFIG, json.data(), json.size());
-  if (err == ESP_OK) {
-    err = nvs_commit(handle);
-  }
+  err = put_config(handle, json);
   if (err == ESP_OK) {
     char *back = NULL;
     size_t back_length = 0;

@@ -26,8 +26,6 @@ NVS_CFG_SIZE = 0x4000
 MAIN_NVS_SIZE = 0x5000
 
 
-
-
 def blob(config: dict) -> bytes:
     return json.dumps(config, indent=2).encode()
 
@@ -240,6 +238,19 @@ def test_v2_corrupt_nvs_cfg_falls_back_to_the_main_nvs_copy(make_rig, damage):
     reboot_from_web_ui(rig)
     assert config_data(rig)["wifi_ssid"] == "healed"
     assert not rig.panel.log_lines(FALLBACK, since=mark)
+
+
+def test_v2_fallback_copy_follows_every_save(make_rig):
+    """Losing nvs_cfg must bring back the latest settings, not the ones from the day the panel was converted."""
+    rig = v2_rig(make_rig, staged={"wifi_ssid": "conversion-day"}, adopt=True, no_config=True)
+    rig.start()
+    rig.panel.wait_for_log(ADOPTED, timeout=BOOT_WAIT)
+    rig.panel.before_relaunch = lambda: rig.panel.write_partition("nvs_cfg", b"\x5a" * NVS_CFG_SIZE)
+    mark = rig.panel.mark()
+    save_from_setup_page(rig, config_data(rig), wifi_ssid="changed-since")
+    rig.panel.wait_for_log(FALLBACK, since=mark, timeout=BOOT_WAIT)
+    assert config_data(rig)["wifi_ssid"] == "changed-since"
+    assert not rig.panel.log_lines(r"ConfigStore: Fallback copy not updated")
 
 
 def test_v2_blank_nvs_cfg_without_a_marker_starts_setup_mode(make_rig):
