@@ -805,15 +805,33 @@ static void test_write_fault_combinations() {
     CHECK(f.violations == 0);
     CHECK(run.allocations == 0);
 
-    // Expected: the first attempt without a fault wins.
+    // Expected, from what each fault leaves in the sector. An attempt succeeds if the sector holds its table and
+    // reads work: written by this attempt, or by an earlier one whose read-back failed. A failed erase (choice 1)
+    // changes nothing, choices 2 to 4 leave a broken table, and 5 and 6 a good table that cannot be read.
+    enum { kHoldsV1, kHoldsV2, kBroken } state = kHoldsV1;
     int expect_attempt = -1;
-    for (int i = 0; i < total_attempts; i++) {
-      if (choice[i] == 0) {
-        expect_attempt = i;
+    bool v1_never_erased = false;
+    for (int i = 0; i < total_attempts && expect_attempt < 0; i++) {
+      const auto wanted = i < kV2Attempts ? kHoldsV2 : kHoldsV1;
+      if (i == kV2Attempts && state == kHoldsV1) {
+        v1_never_erased = true; // Every v2 erase failed, so reads worked too.
         break;
       }
+      if (choice[i] == 0 || choice[i] >= 5) {
+        state = wanted;
+      } else if (choice[i] != 1) {
+        state = kBroken;
+      }
+      if (state == wanted && choice[i] < 5) {
+        expect_attempt = i;
+      }
     }
-    if (expect_attempt >= 0 && expect_attempt < kV2Attempts) {
+    if (v1_never_erased) {
+      n_v1++;
+      CHECK(run.result.outcome == WriteOutcome::kV1Restored);
+      CHECK(run.result.v2_attempts == kV2Attempts && run.result.v1_attempts == 0);
+      CHECK(sector_is(f, im.v1));
+    } else if (expect_attempt >= 0 && expect_attempt < kV2Attempts) {
       n_v2++;
       CHECK(run.result.outcome == WriteOutcome::kV2VerifiedReboot);
       CHECK(run.result.v2_attempts == expect_attempt + 1 && run.result.v1_attempts == 0);
@@ -834,6 +852,31 @@ static void test_write_fault_combinations() {
   CHECK(n_v2 > 0 && n_v1 > 0 && n_neither > 0);
 }
 
+// A good table is never erased: not v2 because one read went wrong, not v1 because erasing is refused.
+static void test_write_keeps_good_tables() {
+  Images im;
+  using Fault = FakeFlash::Fault;
+  using Op = FakeFlash::Op;
+  for (Fault kind : {Fault::kFail, Fault::kCorrupt}) {
+    FakeFlash f(kFakeSize);
+    fill_random_with_v1(f, im);
+    f.fault = [kind](Op op, int idx) { return op == Op::kRead && idx == 0 ? kind : Fault::kNone; };
+    WriteRun run = run_write(f, im);
+    CHECK(run.result.outcome == WriteOutcome::kV2VerifiedReboot);
+    CHECK(run.result.v2_attempts == 1);
+    CHECK(f.kind_calls[(int)Op::kErase] == 1);
+    CHECK(sector_is(f, im.v2));
+  }
+  FakeFlash f(kFakeSize);
+  fill_random_with_v1(f, im);
+  f.fault = [](Op op, int) { return op == Op::kErase ? Fault::kFail : Fault::kNone; };
+  WriteRun run = run_write(f, im);
+  CHECK(run.result.outcome == WriteOutcome::kV1Restored);
+  CHECK(run.result.v2_attempts == kV2Attempts && run.result.v1_attempts == 0);
+  CHECK(f.kind_calls[(int)Op::kErase] == kV2Attempts);
+  CHECK(sector_is(f, im.v1));
+}
+
 static void test_write_every_attempt_fails() {
   Images im;
   using Fault = FakeFlash::Fault;
@@ -841,7 +884,7 @@ static void test_write_every_attempt_fails() {
   struct {
     Op op;
     Fault kind;
-  } cases[] = {{Op::kErase, Fault::kFail},   {Op::kErase, Fault::kCorrupt}, {Op::kProgram, Fault::kFail},
+  } cases[] = {{Op::kErase, Fault::kCorrupt}, {Op::kProgram, Fault::kFail},
                {Op::kProgram, Fault::kCorrupt}, {Op::kRead, Fault::kFail},  {Op::kRead, Fault::kCorrupt}};
   for (auto& c : cases) {
     FakeFlash f(kFakeSize);
@@ -948,6 +991,7 @@ int main(int argc, char** argv) {
   test_write_clean();
   test_write_power_cuts();
   test_write_fault_combinations();
+  test_write_keeps_good_tables();
   test_write_every_attempt_fails();
   test_write_refuses_bad_images();
   printf("%ld checks, %d failures\n", g_checks, g_failures);

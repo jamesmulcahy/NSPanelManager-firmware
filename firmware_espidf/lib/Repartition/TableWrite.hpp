@@ -13,7 +13,7 @@ struct SectorImage {
 
 enum class WriteOutcome : uint8_t {
   kV2VerifiedReboot,  // The v2 sector reads back exactly. Reboot at once.
-  kV1Restored,        // v2 never verified, but v1 did. Do not convert; the panel keeps working. Reboot is safe.
+  kV1Restored,        // v2 never verified, but v1 does (written back, or never erased). Reboot is safe.
   kNeitherVerifies,   // Neither table reads back. DO NOT REBOOT: the running app does not need the table.
   kNotAttempted,      // An image failed its checks. Nothing was erased or written.
 };
@@ -21,7 +21,7 @@ enum class WriteOutcome : uint8_t {
 struct WriteResult {
   WriteOutcome outcome;
   int v2_attempts; // Erase-program-read cycles tried with v2.
-  int v1_attempts; // Likewise with v1 (0 unless v2 failed every time).
+  int v1_attempts; // Likewise with v1 (0 unless v2 failed every time; also 0 if v1 turned out to be intact).
 };
 
 constexpr int kV2Attempts = 3;
@@ -29,7 +29,8 @@ constexpr int kV1Attempts = 3;
 
 // Plan steps 5 to 7, the one part that can leave a panel unbootable. For each attempt: erase 0x8000, program only
 // the image's used bytes, read the WHOLE 4 KB sector back and compare it with the image. After kV2Attempts failed
-// tries it writes `v1` back, up to kV1Attempts times.
+// tries it writes `v1` back, up to kV1Attempts times. A failed attempt is followed by one more read before the
+// next erase, so a glitch in a read, or an erase that was refused, never costs a good table.
 //
 // Touches only 0x8000-0x8FFF. Allocates nothing: `readback` is the caller's kSectorBytes buffer, and no
 // ESP-IDF or heap calls are made between the first erase and the end of the last read-back.
