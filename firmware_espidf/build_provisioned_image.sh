@@ -196,14 +196,27 @@ if [ "${LAYOUT}" == "v2" ]; then
   PIO_PYTHON="${PIO_CORE}/penv/bin/python"
   [ -x "${PIO_PYTHON}" ] || PIO_PYTHON=python3
   GEN_PART="${IDF_DIR}/components/partition_table/gen_esp32part.py"
-  GEN_NVS="${IDF_DIR}/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
-  if [ ! -f "${GEN_PART}" ] || [ ! -f "${GEN_NVS}" ]; then
-    echo "Need ESP-IDF's gen_esp32part.py and nvs_partition_gen.py under ${IDF_DIR}; run a PlatformIO build once to install them."
+  if [ ! -f "${GEN_PART}" ]; then
+    echo "Need ESP-IDF's gen_esp32part.py under ${IDF_DIR}; run a PlatformIO build once to install it."
+    exit 2
+  fi
+  # The NVS image comes from the esp-idf-nvs-partition-gen package (the one qemu/requirements.txt pins). Any python
+  # that has it will do: PlatformIO's, python3, or $NVS_PYTHON.
+  NVS_PYTHON=""
+  for candidate in "${NVS_PYTHON_OVERRIDE:-}" "${PIO_PYTHON}" python3; do
+    if [ -n "${candidate}" ] && "${candidate}" -c "import esp_idf_nvs_partition_gen" 2>/dev/null; then
+      NVS_PYTHON="${candidate}"
+      break
+    fi
+  done
+  if [ -z "${NVS_PYTHON}" ]; then
+    echo "Need the python package esp-idf-nvs-partition-gen for --layout v2: pip install esp-idf-nvs-partition-gen==0.4.0"
+    echo "(or point NVS_PYTHON_OVERRIDE at a python that has it)."
     exit 2
   fi
   "${PIO_PYTHON}" "${GEN_PART}" "${PARTITIONS_CSV}" "${STAGING}/partitions_v2.bin" >/dev/null
   printf 'key,type,encoding,value\nnspm,namespace,,\nconfig,file,binary,%s\n' "${STAGING}/fs/config.json" >"${STAGING}/nvs_cfg.csv"
-  "${PIO_PYTHON}" "${GEN_NVS}" generate "${STAGING}/nvs_cfg.csv" "${STAGING}/nvs_cfg.bin" "$(get_partition_field nvs_cfg 5)" >/dev/null
+  "${NVS_PYTHON}" -m esp_idf_nvs_partition_gen generate "${STAGING}/nvs_cfg.csv" "${STAGING}/nvs_cfg.bin" "$(get_partition_field nvs_cfg 5)" >/dev/null
   OTA_DATA_ARGS=()
   if [ -f "${BUILD_DIR}/ota_data_initial.bin" ]; then
     OTA_DATA_ARGS=("$(get_partition_field otadata 4)" "${BUILD_DIR}/ota_data_initial.bin")

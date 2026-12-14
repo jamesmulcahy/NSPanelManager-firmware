@@ -123,6 +123,6 @@ pio run -e original_sonoff
 esptool.py write_flash 0x0 provisioned-flash-sonoff-v2.bin
 ```
 
-It uses `gen_esp32part.py` and `nvs_partition_gen.py` from the ESP-IDF package that PlatformIO installs. The image
+It uses `gen_esp32part.py` from the ESP-IDF package that PlatformIO installs and the `esp-idf-nvs-partition-gen` Python package (`pip install esp-idf-nvs-partition-gen==0.4.0`). The image
 contains the Wi-Fi and MQTT passwords; do not upload it to the manager. After flashing a v2 image the panel's
 `update_slot_size` is 1968 KB (running `ota_0`), which the manager's gate uses.
