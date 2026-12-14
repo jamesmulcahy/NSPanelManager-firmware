@@ -513,10 +513,17 @@ struct  BuildInfo
    * Label of the running partition: ota_0, ota_1 or factory
    */
   char *ota_partition;
+  /*
+   * Size in bytes of the OTA slot the next firmware update would be written to (the partition
+   * esp_ota_get_next_update_partition() returns). The manager refuses to send a larger image. 0 means the firmware does
+   * not report it (older firmware, or no slot found): the manager then assumes 1728 KB on an original_sonoff panel and
+   * does not check on any other model, whose partition tables differ.
+   */
+  uint32_t update_slot_size;
 };
 #define BUILD_INFO__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&build_info__descriptor) \
-    , (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string }
+    , (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, (char *)protobuf_c_empty_string, 0 }
 
 
 struct  NSPanelRoomLayout__Tile

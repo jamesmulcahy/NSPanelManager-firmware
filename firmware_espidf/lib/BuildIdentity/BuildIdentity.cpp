@@ -44,6 +44,10 @@ BuildIdentity::BuildIdentity() {
     }
   }
 
+  // The slot the next update is written to: the one an over-the-air update has to fit in. The manager refuses a larger image.
+  const esp_partition_t *next = esp_ota_get_next_update_partition(nullptr);
+  update_slot_size = next != nullptr ? next->size : 0;
+
   build_info__init(&_protobuf);
   _protobuf.version = (char *)version.c_str();
   _protobuf.project = (char *)project.c_str();
@@ -53,6 +57,7 @@ BuildIdentity::BuildIdentity() {
   _protobuf.image_sha256 = (char *)image_sha256.c_str();
   _protobuf.chip = (char *)chip.c_str();
   _protobuf.ota_partition = (char *)ota_partition.c_str();
+  _protobuf.update_slot_size = update_slot_size;
 }
 
 nlohmann::json BuildIdentity::to_json() const {
@@ -65,6 +70,7 @@ nlohmann::json BuildIdentity::to_json() const {
   json["image_sha256"] = image_sha256;
   json["chip"] = chip;
   json["ota_partition"] = ota_partition;
+  json["update_slot_size"] = update_slot_size;
   return json;
 }
 

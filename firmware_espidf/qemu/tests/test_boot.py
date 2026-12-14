@@ -2,10 +2,13 @@
 
 import json
 
+import pytest
+
 from nspm_qemu.fake_manager import QEMU_HOST_ADDRESS
 from nspm_qemu.proto import nspanel as pb
 from nspm_qemu.rig import BOOT_TIMEOUT
 from shared_behaviour import lvgl_only
+from test_config_nvs import v2_rig
 
 
 def test_registers_with_manager(rig):
@@ -120,3 +123,14 @@ def test_undecodable_config_is_ignored_and_a_valid_one_still_applies(booted):
     booted.manager.publish_config()
     booted.panel.wait_for_log(r"Updating internal WiFi hostname to match manager provided friendly name", since=mark, timeout=30)
     assert booted.panel.boots == boots, "the panel rebooted"
+
+
+# The slot the next update goes to, as the manager's size gate sees it: the running image is in ota_0, so the next
+# update goes to ota_1 (partitions.csv, partitions_v2.csv).
+@pytest.mark.parametrize("layout,slot_size", [("v1", 0x1B0000), ("v2", 0x1EC000)])
+def test_status_report_carries_the_update_slot_size(make_rig, layout, slot_size):
+    rig = v2_rig(make_rig, layout=layout)
+    rig.boot()
+    report = rig.status_report(since=0, timeout=120)
+    assert report.build.ota_partition == "ota_0"
+    assert report.build.update_slot_size == slot_size

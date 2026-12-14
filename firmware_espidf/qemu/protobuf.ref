@@ -4,4 +4,4 @@
 #
 # NSPM_PROTO_REF=<commit or branch> uses another revision for one run; NSPM_PROTO_DIR=<dir> a
 # local checkout's docker/protobuf.
-11cdce3805c0301bd0c60c531bb9a0b49f3db9ac
+9ad628fb4acc35c335fb75f5f0268bc2ff8f0385

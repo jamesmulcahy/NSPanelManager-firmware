@@ -9,6 +9,11 @@
 # Neither ever returns a password, so WIFI_PSK and MQTT_PASSWORD are prompted
 # for unless set. Copy provision.env.example to provision.env to skip prompts.
 #
+# --layout v2 (sonoff only) builds the image for the repartitioned flash layout (partitions_v2.csv, REPARTITION_PLAN.md):
+# the v2 partition table, bigger OTA slots, no LittleFS, and the config as one blob in the "nvs_cfg" partition
+# (namespace nspm, key config), where this firmware reads it on that table. For a bench panel, or to reflash one over
+# serial that was converted. The default, --layout v1, is the table every panel has today.
+#
 # The panel keeps its default name (NSPMPanel-<last 3 MAC bytes>), which is
 # unique per device; rename it in the manager once it has registered.
 #
@@ -16,6 +21,33 @@
 # (build_and_upload.sh, save_new_merged_flash): the manager serves its images
 # to anyone who asks.
 set -euo pipefail
+
+LAYOUT=v1
+POSITIONAL=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --layout)
+    LAYOUT="${2:-}"
+    shift 2 || { echo "--layout needs v1 or v2"; exit 1; }
+    ;;
+  --layout=*)
+    LAYOUT="${1#--layout=}"
+    shift
+    ;;
+  *)
+    POSITIONAL+=("$1")
+    shift
+    ;;
+  esac
+done
+set -- "${POSITIONAL[@]+"${POSITIONAL[@]}"}"
+case "${LAYOUT}" in
+v1 | v2) ;;
+*)
+  echo "--layout must be v1 or v2, not '${LAYOUT}'"
+  exit 1
+  ;;
+esac
 
 BOARD_TYPE="${1:-}"
 cd "$(dirname "$0")"
@@ -33,8 +65,15 @@ elif [ "${BOARD_TYPE}" == "sonoff" ]; then
   BOOTLOADER_OFFSET=0x1000
   PARTITIONS_CSV=partitions.csv
 else
-  echo "Syntax: $0 <sonoff|waveshare_p4> [output file]"
+  echo "Syntax: $0 [--layout v1|v2] <sonoff|waveshare_p4> [output file]"
   exit 1
+fi
+if [ "${LAYOUT}" == "v2" ]; then
+  if [ "${BOARD_TYPE}" != "sonoff" ]; then
+    echo "--layout v2 is for the sonoff board only (partitions_v2.csv)."
+    exit 1
+  fi
+  PARTITIONS_CSV=partitions_v2.csv
 fi
 OUTPUT="${2:-provisioned-flash-${BOARD_TYPE}.bin}"
 BUILD_DIR=".pio/build/${PIO_ENV}"
@@ -63,7 +102,7 @@ if [ ! -x "${MKLITTLEFS}" ] || [ ${#ESPTOOL_CMD[@]} -eq 0 ]; then
   exit 2
 fi
 
-for bin in bootloader.bin partitions.bin firmware.bin; do
+for bin in bootloader.bin partitions.bin firmware.bin; do # partitions.bin is the v1 table: v2 makes its own below
   if [ ! -f "${BUILD_DIR}/${bin}" ]; then
     echo "Missing ${BUILD_DIR}/${bin}. Build first: pio run --environment ${PIO_ENV}"
     exit 2
@@ -149,16 +188,44 @@ with open(sys.argv[1], "w") as f:
     json.dump(config, f)
 ' "${STAGING}/fs/config.json"
 
-# The filesystem holds only config.json (the web UI is in firmware.bin). Built in a staging
-# directory so that no image in .pio/build/ ever contains the passwords.
-SPIFFS_SIZE="$(get_partition_field spiffs 5)"
-"${MKLITTLEFS}" -c "${STAGING}/fs" -s "$((SPIFFS_SIZE))" -p 256 -b 4096 "${STAGING}/littlefs.bin" >/dev/null
+if [ "${LAYOUT}" == "v2" ]; then
+  # No LittleFS on v2. The config is one NVS blob in nvs_cfg, the same JSON as config.json (lib/ConfigManager/ConfigStore).
+  # ESP-IDF's own tools make the table and the NVS image, so this does not guess at their formats.
+  PIO_CORE="${PLATFORMIO_CORE_DIR:-${HOME}/.platformio}"
+  IDF_DIR="${PIO_CORE}/packages/framework-espidf"
+  PIO_PYTHON="${PIO_CORE}/penv/bin/python"
+  [ -x "${PIO_PYTHON}" ] || PIO_PYTHON=python3
+  GEN_PART="${IDF_DIR}/components/partition_table/gen_esp32part.py"
+  GEN_NVS="${IDF_DIR}/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
+  if [ ! -f "${GEN_PART}" ] || [ ! -f "${GEN_NVS}" ]; then
+    echo "Need ESP-IDF's gen_esp32part.py and nvs_partition_gen.py under ${IDF_DIR}; run a PlatformIO build once to install them."
+    exit 2
+  fi
+  "${PIO_PYTHON}" "${GEN_PART}" "${PARTITIONS_CSV}" "${STAGING}/partitions_v2.bin" >/dev/null
+  printf 'key,type,encoding,value\nnspm,namespace,,\nconfig,file,binary,%s\n' "${STAGING}/fs/config.json" >"${STAGING}/nvs_cfg.csv"
+  "${PIO_PYTHON}" "${GEN_NVS}" generate "${STAGING}/nvs_cfg.csv" "${STAGING}/nvs_cfg.bin" "$(get_partition_field nvs_cfg 5)" >/dev/null
+  OTA_DATA_ARGS=()
+  if [ -f "${BUILD_DIR}/ota_data_initial.bin" ]; then
+    OTA_DATA_ARGS=("$(get_partition_field otadata 4)" "${BUILD_DIR}/ota_data_initial.bin")
+  fi
+  "${ESPTOOL_CMD[@]}" "${CHIP_ARGS[@]}" -o "${OUTPUT}" \
+    "${BOOTLOADER_OFFSET}" "${BUILD_DIR}/bootloader.bin" \
+    0x8000 "${STAGING}/partitions_v2.bin" \
+    "${OTA_DATA_ARGS[@]+"${OTA_DATA_ARGS[@]}"}" \
+    "$(get_partition_field ota_0 4)" "${BUILD_DIR}/firmware.bin" \
+    "$(get_partition_field nvs_cfg 4)" "${STAGING}/nvs_cfg.bin" >/dev/null
+else
+  # The filesystem holds only config.json (the web UI is in firmware.bin). Built in a staging
+  # directory so that no image in .pio/build/ ever contains the passwords.
+  SPIFFS_SIZE="$(get_partition_field spiffs 5)"
+  "${MKLITTLEFS}" -c "${STAGING}/fs" -s "$((SPIFFS_SIZE))" -p 256 -b 4096 "${STAGING}/littlefs.bin" >/dev/null
 
-"${ESPTOOL_CMD[@]}" "${CHIP_ARGS[@]}" -o "${OUTPUT}" \
-  "${BOOTLOADER_OFFSET}" "${BUILD_DIR}/bootloader.bin" \
-  0x8000 "${BUILD_DIR}/partitions.bin" \
-  0x10000 "${BUILD_DIR}/firmware.bin" \
-  "$(get_partition_field spiffs 4)" "${STAGING}/littlefs.bin" >/dev/null
+  "${ESPTOOL_CMD[@]}" "${CHIP_ARGS[@]}" -o "${OUTPUT}" \
+    "${BOOTLOADER_OFFSET}" "${BUILD_DIR}/bootloader.bin" \
+    0x8000 "${BUILD_DIR}/partitions.bin" \
+    0x10000 "${BUILD_DIR}/firmware.bin" \
+    "$(get_partition_field spiffs 4)" "${STAGING}/littlefs.bin" >/dev/null
+fi
 
 echo "Wrote ${OUTPUT}: joins '${WIFI_SSID}', MQTT ${MQTT_USERNAME:+${MQTT_USERNAME}@}${MQTT_SERVER}:${MQTT_PORT}."
 echo "Flash with: esptool.py write_flash 0x0 ${OUTPUT}"

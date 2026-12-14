@@ -1,6 +1,7 @@
 #pragma once
 #include <nlohmann/json.hpp>
 #include <protobuf_nspanel.pb-c.h>
+#include <cstdint>
 #include <string>
 
 /**
@@ -29,6 +30,8 @@ public:
   std::string image_sha256;
   std::string chip;
   std::string ota_partition;
+  /** Size in bytes of the OTA slot the next update is written to; 0 if there is none. */
+  uint32_t update_slot_size = 0;
 
 private:
   BuildIdentity();

@@ -1980,7 +1980,7 @@ const ProtobufCMessageDescriptor nspanel_status_report__descriptor =
   (ProtobufCMessageInit) nspanel_status_report__init,
   NULL,NULL,NULL    /* reserved[123] */
 };
-static const ProtobufCFieldDescriptor build_info__field_descriptors[8] =
+static const ProtobufCFieldDescriptor build_info__field_descriptors[9] =
 {
   {
     "version",
@@ -2078,6 +2078,18 @@ static const ProtobufCFieldDescriptor build_info__field_descriptors[8] =
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "update_slot_size",
+    9,
+    PROTOBUF_C_LABEL_NONE,
+    PROTOBUF_C_TYPE_UINT32,
+    0,   /* quantifier_offset */
+    offsetof(BuildInfo, update_slot_size),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned build_info__field_indices_by_name[] = {
   2,   /* field[2] = build_date */
@@ -2087,12 +2099,13 @@ static const unsigned build_info__field_indices_by_name[] = {
   5,   /* field[5] = image_sha256 */
   7,   /* field[7] = ota_partition */
   1,   /* field[1] = project */
+  8,   /* field[8] = update_slot_size */
   0,   /* field[0] = version */
 };
 static const ProtobufCIntRange build_info__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 8 }
+  { 0, 9 }
 };
 const ProtobufCMessageDescriptor build_info__descriptor =
 {
@@ -2102,7 +2115,7 @@ const ProtobufCMessageDescriptor build_info__descriptor =
   "BuildInfo",
   "",
   sizeof(BuildInfo),
-  8,
+  9,
   build_info__field_descriptors,
   build_info__field_indices_by_name,
   1,  build_info__number_ranges,

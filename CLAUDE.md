@@ -83,7 +83,8 @@ firmware_espidf/
   docs/                 # LVGL.md (the UI), CUSTOM_PCB.md, voice docs
   qemu/                 # emulated-panel test harness and tests
   test/host/            # host unit tests
-  partitions.csv        # partition table (sonoff); partitions_p4.csv for custom_pcb
+  partitions.csv        # partition table (sonoff); partitions_p4.csv for custom_pcb; partitions_v2.csv, the repartitioned sonoff
+                        # layout (docs/REPARTITION.md)
   sdkconfig.*           # per-board IDF sdkconfig snapshots
   lib/ProtoBuf/         # protobuf-c generated sources (copied from the manager's schema)
 ```
