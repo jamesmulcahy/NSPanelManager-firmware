@@ -6,6 +6,7 @@
 #include <InterfaceManager.hpp>
 #include <LvglLook.hpp>
 #include <LvglUi.hpp>
+#include <ConfigStore.hpp>
 #include <LittleFS.hpp>
 #include <MqttManager.hpp>
 #include <NSPM_ConfigManager.hpp>
@@ -107,7 +108,10 @@ extern "C" void app_main() {
   }
   ESP_ERROR_CHECK(nvs_flash_init_res);
 
-  if (LittleFS::mount() != ESP_OK) {
+  // The config lives in the nvs_cfg partition if the partition table has one (v2: no LittleFS, and mount() would
+  // format whatever sits where it expects the "spiffs" partition), otherwise in config.json on LittleFS.
+  ConfigStore::init();
+  if (!ConfigStore::uses_nvs() && LittleFS::mount() != ESP_OK) {
     ESP_LOGE("Main", "Failed to mount LittleFS!");
   }
 

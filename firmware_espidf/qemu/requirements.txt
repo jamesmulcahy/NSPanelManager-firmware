@@ -3,6 +3,8 @@ grpcio-tools>=1.66
 paho-mqtt>=2.1
 # Merges the flash image (nspm_qemu/image.py), as build_image.sh does.
 esptool==5.6.0
+# Builds the NVS partition images of the v2 partition layout (nspm_qemu/image.py).
+esp-idf-nvs-partition-gen==0.4.0
 # Reads LittleFS back out of the flash image (nspm_qemu/ota_update.py).
 littlefs-python>=0.19
 # The display emulator and HMI reader, with numpy and Pillow for screenshots. Pinned to a release,
