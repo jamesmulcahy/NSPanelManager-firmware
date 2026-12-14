@@ -8,7 +8,6 @@
 #include <freertos/task.h>
 #include <nvs.h>
 #include <psa/crypto.h>
-#include <sys/stat.h>
 
 static const char *TAG = "PartitionSurvey";
 
@@ -19,8 +18,13 @@ static constexpr size_t CHUNK = 1024; // a multiple of the 32-byte table entry
 
 // The one place that knows where the config lives. Phase C moves it from /littlefs/config.json: change this and nothing else.
 static long config_size() {
-  struct stat info;
-  return stat("/littlefs/config.json", &info) == 0 ? (long)info.st_size : 0;
+  FILE *file = fopen("/littlefs/config.json", "r");
+  if (file == nullptr) {
+    return 0;
+  }
+  long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : 0;
+  fclose(file);
+  return size > 0 ? size : 0;
 }
 
 struct Sha256 {
@@ -167,6 +171,9 @@ static uint32_t survey_bootloader(char *hash, int *header_flash_mb, char *idf_ve
 }
 
 void PartitionSurvey::log_survey() {
+  // The log queue holds 16 lines and the boot burst can still be filling it: a line that finds it full is dropped.
+  // Wait for it to drain, and space the two lines out.
+  vTaskDelay(pdMS_TO_TICKS(5000));
   char table_hash[65], boot_hash[65], idf[40];
   const char *layout;
   int header_mb;
@@ -179,6 +186,7 @@ void PartitionSurvey::log_survey() {
   bool have_nvs = nvs_get_stats(nullptr, &nvs) == ESP_OK;
   ESP_LOGI(TAG, "Partition table at 0x%lx: sha256 %s, layout %s; running slot %s; flash %lu bytes; config.json %ld bytes.", (unsigned long)TABLE_OFFSET,
            table_hash, layout, running ? running->label : "?", (unsigned long)physical, config_size());
+  vTaskDelay(pdMS_TO_TICKS(500));
   ESP_LOGI(TAG, "Bootloader at 0x%lx: sha256 %s, %lu bytes, ESP-IDF %s, header flash size %d MB; nvs %lu of %lu entries used, %lu namespaces.",
            (unsigned long)BOOTLOADER_OFFSET, boot_hash, (unsigned long)boot_length, idf, header_mb, have_nvs ? (unsigned long)nvs.used_entries : 0UL,
            have_nvs ? (unsigned long)nvs.total_entries : 0UL, have_nvs ? (unsigned long)nvs.namespace_count : 0UL);
