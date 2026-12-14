@@ -103,6 +103,62 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # The partition converter (REPARTITION_PLAN.md) exists only in the original_sonoff_repartition and qemu_repartition
+  # builds (-DNSPM_REPARTITION; the QEMU one is built by qemu-tests.yml). Builds the sonoff pair, and checks that the normal
+  # image has none of the converter's code. The last step shows the check can fail: it must reject the repartition build.
+  converter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: firmware_espidf
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO toolchains
+        uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: build-converter-${{ runner.os }}-${{ hashFiles('firmware_espidf/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0
+
+      - name: Build original_sonoff
+        run: pio run --environment original_sonoff
+
+      - name: Build original_sonoff_repartition
+        run: pio run --environment original_sonoff_repartition
+
+      - name: The normal build has no converter code
+        run: python3 check_no_converter.py absent .pio/build/original_sonoff
+
+      - name: The repartition build has it (the check sees it)
+        run: python3 check_no_converter.py present .pio/build/original_sonoff_repartition
+
+      - name: The check fails on the repartition build
+        run: |
+          if python3 check_no_converter.py absent .pio/build/original_sonoff_repartition; then
+            echo "check_no_converter.py passed a build that has the converter"
+            exit 1
+          fi
+
+      - name: Sizes
+        run: |
+          {
+            echo "### Partition converter"
+            echo
+            echo "| Image | Size |"
+            echo "|---|---:|"
+            for env in original_sonoff original_sonoff_repartition; do
+              echo "| \`$env\` | $(stat -c %s .pio/build/$env/firmware.bin) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
   release:
     needs: build
     if: >-

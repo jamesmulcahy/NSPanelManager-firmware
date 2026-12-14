@@ -48,6 +48,23 @@ jobs:
       - name: Build the firmware for QEMU
         run: pio run --environment qemu
 
+      # The converter build (-DNSPM_REPARTITION), for test_repartition only.
+      - name: Build the firmware for QEMU with the partition converter
+        run: pio run --environment qemu_repartition
+
+      - name: Keep the converter build the repartition tests boot
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-repartition-firmware
+          path: |
+            firmware_espidf/.pio/build/qemu_repartition/firmware.bin
+            firmware_espidf/.pio/build/qemu_repartition/firmware.elf
+            firmware_espidf/.pio/build/qemu_repartition/bootloader.bin
+            firmware_espidf/.pio/build/qemu_repartition/partitions.bin
+            firmware_espidf/.pio/build/qemu_repartition/ota_data_initial.bin
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Keep the images the tests boot
         uses: actions/upload-artifact@v7
         with:
@@ -146,6 +163,12 @@ jobs:
             timeout: 30
           # The rest, which does not depend on the UI (config.json, metrics, the loop watchdog, the web UI and
           # firmware updates, the temperature sensor), and the gestures, on the terminal display as well.
+          # The partition converter (qemu_repartition build): v1 to v2 from each slot, and an unarmed boot.
+          - display: repartition
+            terminal: us
+            tests: "test_repartition"
+            marks: ""
+            timeout: 60
           - display: terminal-us-system
             terminal: us
             tests: "test_config_file or test_config_nvs or test_heap_metrics or test_alloc_failures or test_loop_watchdog or test_web_ui or test_temperature or test_gestures or test_buttons or test_partition_survey"
@@ -202,6 +225,12 @@ jobs:
         with:
           name: qemu-firmware
           path: firmware_espidf/.pio/build/qemu
+
+      - name: Fetch the QEMU firmware with the partition converter
+        uses: actions/download-artifact@v7
+        with:
+          name: qemu-repartition-firmware
+          path: firmware_espidf/.pio/build/qemu_repartition
 
       - name: Test
         env:

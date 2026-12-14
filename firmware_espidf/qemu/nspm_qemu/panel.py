@@ -190,6 +190,7 @@ class QemuPanel:
         # the config in the NVS partition nvs_cfg). NSPM_QEMU_LAYOUT sets the default for every panel.
         self.layout = layout or os.environ.get("NSPM_QEMU_LAYOUT") or DEFAULT_LAYOUT
         self.nvs_cfg_image: Optional[bytes] = None  # v2: the whole nvs_cfg partition, in place of the one built from panel_config
+        self.app_slot = "ota_0"  # the slot the firmware is flashed to, and otadata selects (nspm_qemu/image.py)
         self.main_nvs_image: Optional[bytes] = None  # the main nvs partition (e.g. a staged config and the adoption marker)
         # Called, once per reset, after QEMU has exited and before it starts again: the flash file is idle then.
         self.before_relaunch: Optional[Callable[[], None]] = None
@@ -206,7 +207,7 @@ class QemuPanel:
     def start(self) -> None:
         os.makedirs(self.workdir, exist_ok=True)
         build_flash_image(self.build_dir, self.project_dir, self.panel_config, self._flash, self.blank_littlefs,
-                          self.raw_config_json, self.layout, self.nvs_cfg_image, self.main_nvs_image)
+                          self.raw_config_json, self.layout, self.nvs_cfg_image, self.main_nvs_image, self.app_slot)
         build_efuse_image(self.mac, self._efuse)
         self._console_log = open(os.path.join(self.workdir, "console.log"), "w")
         self._reader = threading.Thread(target=self._run, name="qemu-console", daemon=True)

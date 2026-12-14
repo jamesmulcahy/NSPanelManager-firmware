@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import struct
+import zlib
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,15 @@ def nvs_image(entries: Dict[str, bytes], size: int, namespace: str = "nspm") -> 
             return f.read()
 
 
+def otadata_image(slot: str) -> bytes:
+    """The two otadata sectors (0x2000 bytes) that make the bootloader run `slot`: one valid esp_ota_select_entry_t
+    with ota_seq 1 (ota_0) or 2 (ota_1), as esp_ota_set_boot_partition() writes it, and an erased second sector."""
+    seq = {"ota_0": 1, "ota_1": 2}[slot]
+    crc = zlib.crc32(struct.pack("<I", seq), 0xFFFFFFFF)  # esp_rom_crc32_le(UINT32_MAX, &ota_seq, 4)
+    entry = struct.pack("<I20sII", seq, b"\xff" * 20, 0xFFFFFFFF, crc)
+    return entry.ljust(0x1000, b"\xff") + b"\xff" * 0x1000
+
+
 def find_mklittlefs() -> str:
     candidates = [
         os.environ.get("MKLITTLEFS"),
@@ -134,7 +144,7 @@ def build_littlefs(files: Dict[str, bytes], size: int, out_path: str) -> None:
 def build_flash_image(build_dir: str, project_dir: str, panel_config: Optional[dict], out_path: str,
                       blank_littlefs: bool = False, raw_config_json: Optional[bytes] = None,
                       layout: str = DEFAULT_LAYOUT, nvs_cfg_image: Optional[bytes] = None,
-                      main_nvs_image: Optional[bytes] = None) -> None:
+                      main_nvs_image: Optional[bytes] = None, app_slot: str = "ota_0") -> None:
     """With `blank_littlefs` the partition is left erased (all 0xFF), as after a flash that wrote
     no filesystem image. `raw_config_json` is written as config.json in place of `panel_config`,
     byte for byte (an empty or corrupt file).
@@ -142,7 +152,8 @@ def build_flash_image(build_dir: str, project_dir: str, panel_config: Optional[d
     On the "v2" layout there is no LittleFS: the config goes into the NVS partition "nvs_cfg" as the one blob
     firmware's ConfigStore reads (the same JSON as config.json, or `raw_config_json`), unless `nvs_cfg_image` gives
     the whole partition (all 0xFF if the config is None and no image is given: a blank nvs_cfg, as after a serial
-    flash). `main_nvs_image` is written into the main "nvs" partition (empty otherwise, as on every layout)."""
+    flash). `app_slot` is the slot the firmware is flashed to and otadata selects ("ota_1": a panel that was last updated
+    over the air from ota_0, REPARTITION_PLAN.md step 2; the other slot stays erased). `main_nvs_image` is written into the main "nvs" partition (empty otherwise, as on every layout)."""
     parts = read_partitions(layout_csv_path(project_dir, layout))
     files = {}
     if raw_config_json is not None:
@@ -159,9 +170,13 @@ def build_flash_image(build_dir: str, project_dir: str, panel_config: Optional[d
                 f.write(partition_table_image(layout_csv_path(project_dir, layout)))
             regions.append((PARTITION_TABLE_OFFSET, table_path))
         ota_data = os.path.join(build_dir, "ota_data_initial.bin")
+        if app_slot != "ota_0":
+            ota_data = os.path.join(tmp, "otadata.bin")
+            with open(ota_data, "wb") as f:
+                f.write(otadata_image(app_slot))
         if os.path.exists(ota_data):
             regions.append((parts["otadata"]["offset"], ota_data))
-        regions.append((parts["ota_0"]["offset"], os.path.join(build_dir, "firmware.bin")))
+        regions.append((parts[app_slot]["offset"], os.path.join(build_dir, "firmware.bin")))
         if layout == DEFAULT_LAYOUT:
             fs = parts["spiffs"]  # LittleFS lives in the partition named "spiffs" (lib/LittleFSManager)
             fs_path = os.path.join(tmp, "littlefs.bin")

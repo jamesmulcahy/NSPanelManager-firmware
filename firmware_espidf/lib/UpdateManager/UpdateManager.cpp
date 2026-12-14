@@ -20,6 +20,9 @@
 #include <UpdateManager.hpp>
 #include <UpdateManager_event.hpp>
 #include <WiFiManager.hpp>
+#ifdef NSPM_REPARTITION
+#include <Converter.hpp>
+#endif
 #include <cmath>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
@@ -802,6 +805,13 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
       } else {
         ESP_LOGI("UpdateManager", "loop_watchdog is %s.", ConfigManager::loop_watchdog ? "true" : "false");
       }
+#ifdef NSPM_REPARTITION
+    } else if (command_string.compare("repartition") == 0) {
+      // {"command": "repartition", "layout": "v2"}: arms the partition converter for the next boot ("none" disarms). Only
+      // here, on the MAC command topic: nothing subscribes the name topic any more. Repartition builds only.
+      std::string layout = json.contains("layout") && json["layout"].is_string() ? json["layout"].get<std::string>() : "";
+      Converter::arm_command(layout.c_str());
+#endif
     } else if (command_string.compare("register_accept") == 0) {
       // Handled by NSPM_ConfigManager, which also listens on this topic.
     } else {

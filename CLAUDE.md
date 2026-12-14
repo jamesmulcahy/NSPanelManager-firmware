@@ -25,6 +25,11 @@ Board environments:
   `docs/CUSTOM_PCB.md`. **Don't build or test it locally**, and don't report its status in PR descriptions.
   The fork's CI builds both boards, so it catches `custom_pcb` breakage.
 - `qemu`: `original_sonoff` with `-DNSPM_QEMU`, for the emulated-panel tests (below).
+- `original_sonoff_repartition`, `qemu_repartition`: the same with `-DNSPM_REPARTITION`, which adds the partition
+  converter (`lib/Repartition/Converter.*`, `REPARTITION_PLAN.md`): a panel armed with
+  `{"command": "repartition", "layout": "v2"}` on its MAC command topic converts its table to v2 on the next boot.
+  No other env has that code; `check_no_converter.py` (run in CI) fails the build if it finds any. Never put a
+  repartition build on a fleet panel without the plan's gates.
 
 ```bash
 cd firmware_espidf

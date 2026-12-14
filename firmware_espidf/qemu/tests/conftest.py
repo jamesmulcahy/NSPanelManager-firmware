@@ -131,7 +131,7 @@ def make_rig(request):
             pytest.skip("no dev stack; set NSPM_STACK_MQTT=host:port")
     rigs: List[Rig] = []
 
-    def make(display=None, layout=None) -> Rig:
+    def make(display=None, layout=None, build_dir=None) -> Rig:
         workdir = os.path.join(LOG_ROOT, name, str(len(rigs))) if rigs else os.path.join(LOG_ROOT, name)
         kwargs = {}
         if stack is not None:
@@ -144,6 +144,8 @@ def make_rig(request):
             kwargs["display"] = display
         if layout is not None:
             kwargs["layout"] = layout  # "v1" or "v2": the partition table (nspm_qemu/image.py); NSPM_QEMU_LAYOUT is the default
+        if build_dir is not None:
+            kwargs["build_dir"] = build_dir  # another build than NSPM_QEMU_BUILD_DIR's (the repartition tests: qemu_repartition)
         rigs.append(Rig(workdir, stack=stack, **kwargs))
         return rigs[-1]
 

@@ -24,6 +24,9 @@
 #include <UpdateManager.hpp>
 #include <WebManager.hpp>
 #include <WiFiManager.hpp>
+#ifdef NSPM_REPARTITION
+#include <Converter.hpp>
+#endif
 #include <NetworkManager.hpp>
 #if defined(BOARD_CUSTOM) || defined(NSPM_QEMU)
 #include <EthernetManager.hpp>
@@ -123,6 +126,12 @@ extern "C" void app_main() {
 
   ConfigManager::create_default(); // Set default values on all config entities
   esp_err_t config_load_result = ConfigManager::load_config();
+#ifdef NSPM_REPARTITION
+  // The partition converter (REPARTITION_PLAN.md): armed panels only, before Wi-Fi connects and before the display or any
+  // other task starts. It returns unless it reboots.
+  Converter::run_at_boot(config_load_result);
+#endif
+
   switch (ConfigManager::boot_action(config_load_result)) {
   case ConfigFileState::BootAction::CONNECT:
     // The first boot after a firmware update stores its checksum now, before anything reports it.
