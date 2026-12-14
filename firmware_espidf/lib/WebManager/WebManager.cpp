@@ -5,6 +5,7 @@
 #endif
 #include <PanelRestart.hpp>
 #include <ConfigManager.hpp>
+#include <ConfigStore.hpp>
 #include <LvglRenderer.hpp>
 #include <LvglScreenshot.hpp>
 #include <LvglUi.hpp>
@@ -480,6 +481,7 @@ esp_err_t WebManager::_handle_uri_factory_reset(httpd_req_t *req) {
   vTaskDelay(pdMS_TO_TICKS(250));
 
   ConfigManager::create_default();
+  ConfigStore::discard_fallback(); // v2: the copy in the main nvs would bring the old credentials back. Nothing on v1.
   ConfigManager::save_config(CONFIG_SAVE_BY_WEB_UI, true);
   PanelRestart::restart();
   return ESP_OK;

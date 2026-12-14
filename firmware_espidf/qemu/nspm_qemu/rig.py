@@ -29,7 +29,7 @@ TERMINAL_RESTART_GRACE = 5
 # What ConfigManager logs when a save ends: written, or skipped as unchanged (DEBUG, which the
 # default config.json logs at).
 # Or, when the manager's config changed nothing the panel stores, ButtonManager's line saying so.
-CONFIG_SAVE_DONE = (r"ConfigManager: (Saved \d+ bytes to /littlefs/config\.json|config\.json unchanged, not written)"
+CONFIG_SAVE_DONE = (r"ConfigManager: (Saved \d+ bytes to (/littlefs/config\.json|nvs_cfg)|(config\.json|nvs_cfg) unchanged, not written)"
                     r"|ButtonManager: Config handled; nothing to save\.")
 # What InterfaceManager logs on a display with no UI (NSPM's legacy TFT) once the config and rooms are in.
 LEGACY_SCREEN_READY = r"InterfaceManager: Home page status and base config loaded; no UI on this display"
@@ -42,7 +42,7 @@ class Rig:
 
     def __init__(self, workdir: str, mac: str = "C0:49:EF:00:00:01", hostname: str = "qemu-panel",
                  build_dir: Optional[str] = None, panel_config: Optional[dict] = None,
-                 stack: Optional[Stack] = None, display: Optional[str] = None):
+                 stack: Optional[Stack] = None, display: Optional[str] = None, layout: Optional[str] = None):
         os.makedirs(workdir, exist_ok=True)
         if stack is None:
             self.broker = Broker(log_path=os.path.join(workdir, "mosquitto.log"))
@@ -62,7 +62,7 @@ class Rig:
         if panel_config is None:
             panel_config = self.default_panel_config()
         self.panel = QemuPanel(workdir, build_dir or os.environ.get("NSPM_QEMU_BUILD_DIR", DEFAULT_BUILD_DIR),
-                               PROJECT_DIR, mac, panel_config, display=display)
+                               PROJECT_DIR, mac, panel_config, display=display, layout=layout)
         self.nextion = self.panel.nextion
         if stack is None and self.panel.terminal_kind is not None:
             # LvglRenderer lays out for the region the manager's config names, whatever
