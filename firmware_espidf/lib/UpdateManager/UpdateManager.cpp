@@ -669,6 +669,14 @@ void UpdateManager::_mqtt_message_handler(const mqtt::Message &message, void *co
   if (json.contains("command") && json["command"].is_string()) {
     std::string command_string = json["command"];
 
+#ifdef NSPM_REPARTITION
+    // No partition table verifies: the panel would not boot again. PanelRestart::restart() waits in that case, which
+    // must not happen on this task, or the command that retries the table write could not arrive.
+    if (PanelRestart::hold && (command_string == "reboot" || command_string == "firmware_update" || command_string == "firmware_update_force")) {
+      ESP_LOGE("UpdateManager", "Ignoring %s: the partition table does not verify, so the panel must not restart.", command_string.c_str());
+      return;
+    }
+#endif
     if (command_string.compare("reboot") == 0) { // TODO: Move to some place more fitting.
       ESP_LOGI("UpdateManager", "Received command to reboot. Will reboot NSPanel.");
       if (xTaskCreatePinnedToCore(UpdateManager::_task_reboot, "reboot", 4096, NULL, 2, NULL, 1) != pdPASS) [[unlikely]] {

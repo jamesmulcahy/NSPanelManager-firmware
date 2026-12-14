@@ -67,7 +67,7 @@ constexpr TickType_t ALARM_PERIOD = pdMS_TO_TICKS(30000);
 // the v2 ones, from a source that is not the same code: a wrong digest would make the bootloader reject the table.
 const uint8_t V2_TABLE_MD5[16] = {0x38, 0xeb, 0x87, 0xa9, 0xc4, 0x58, 0x1f, 0x5e, 0xd3, 0x76, 0xbe, 0x26, 0x0a, 0xf3, 0xf7, 0xb2};
 
-std::atomic<bool> g_table_broken{false}; // The write left no table that verifies. Do not reboot.
+// PanelRestart::hold is this file's "the write left no table that verifies": while it is set nothing restarts the panel.
 std::atomic<bool> g_job_running{false};
 std::atomic<bool> g_alarm_started{false};
 
@@ -79,7 +79,7 @@ void rom_md5(const uint8_t *data, size_t length, uint8_t out[16]) {
 }
 
 void refuse(const char *check) {
-  ESP_LOGE(TAG, "Refusing to convert: check '%s' failed. Nothing was changed.", check);
+  ESP_LOGE(TAG, "Refusing to convert: check '%s' failed. The partition table was not changed.", check);
 }
 
 // ---- the arming record ---------------------------------------------------------------------------------------------
@@ -215,6 +215,22 @@ uint32_t nvs_bytes_needed(size_t config_bytes) {
   return (2 * per_blob + 2 + 64) * 32;
 }
 
+// The blob ConfigManager loaded this boot, byte for byte.
+bool read_config_json(std::string *json) {
+  FILE *file = fopen("/littlefs/config.json", "r");
+  if (file == nullptr) {
+    return false;
+  }
+  long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+  bool ok = size > 0 && (size_t)size <= MAX_CONFIG_BYTES && fseek(file, 0, SEEK_SET) == 0;
+  if (ok) {
+    json->assign((size_t)size, '\0');
+    ok = fread(&(*json)[0], 1, (size_t)size, file) == (size_t)size;
+  }
+  fclose(file);
+  return ok;
+}
+
 // Checks 1, 3, 4 and 6's facts, which cannot change between the first preflight and the write.
 void gather_static(Run &run, EspFlashOps &ops) {
   run.facts.board_is_sonoff = true; // Compiled only for BOARD_SONOFF.
@@ -233,25 +249,11 @@ void gather_static(Run &run, EspFlashOps &ops) {
   run.facts.flash_encryption_enabled = esp_efuse_is_flash_encryption_enabled();
   run.facts.secure_boot_enabled = esp_secure_boot_enabled();
 
-  run.facts.config_loaded_from_file = run.config_ok;
+  // Counted here, so that a panel without the room is refused before step 2 copies anything.
+  run.facts.config_loaded_from_file = run.config_ok && read_config_json(&run.json);
+  run.facts.config_nvs_bytes_needed = nvs_bytes_needed(run.json.size());
   nvs_stats_t stats;
   run.facts.nvs_free_bytes = nvs_get_stats(NULL, &stats) == ESP_OK ? (uint32_t)(stats.available_entries * 32) : 0;
-}
-
-// The blob ConfigManager loaded this boot, byte for byte.
-bool read_config_json(std::string *json) {
-  FILE *file = fopen("/littlefs/config.json", "r");
-  if (file == nullptr) {
-    return false;
-  }
-  long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
-  bool ok = size > 0 && (size_t)size <= MAX_CONFIG_BYTES && fseek(file, 0, SEEK_SET) == 0;
-  if (ok) {
-    json->assign((size_t)size, '\0');
-    ok = fread(&(*json)[0], 1, (size_t)size, file) == (size_t)size;
-  }
-  fclose(file);
-  return ok;
 }
 
 // ---- the steps ---------------------------------------------------------------------------------------------------------
@@ -445,11 +447,13 @@ __attribute__((noinline, used)) WriteResult step5_write_table(Run &run, EspFlash
 }
 
 void alarm_task(void *) {
-  for (;;) {
+  while (PanelRestart::hold) {
     ESP_LOGE(TAG, "The partition table at 0x8000 does not verify, and this panel must not be restarted: it would not boot. "
                   "Send {\"command\": \"repartition\", \"layout\": \"v2\"} to try the write again, or reflash over serial.");
     vTaskDelay(ALARM_PERIOD);
   }
+  g_alarm_started = false;
+  vTaskDelete(NULL);
 }
 
 void start_alarm() {
@@ -484,9 +488,10 @@ void convert(Run &run, EspFlashOps &ops, bool retry) {
   }
   switch (result.outcome) {
   case WriteOutcome::kV2VerifiedReboot:
+    PanelRestart::hold = false;
     step8_reboot("The v2 partition table is written and reads back exactly."); // No flash access in between.
   case WriteOutcome::kV1Restored:
-    g_table_broken = false;
+    PanelRestart::hold = false;
     ESP_LOGE(TAG, "The v2 table did not verify (%d tries); the v1 table does. Not converted.", result.v2_attempts);
     unstage_config();
     return;
@@ -498,7 +503,7 @@ void convert(Run &run, EspFlashOps &ops, bool retry) {
     break;
   }
   // Step 7: no table verifies. The running app does not need it, so keep running; a restart would not boot.
-  g_table_broken = true;
+  PanelRestart::hold = true;
   ESP_LOGE(TAG, "NEITHER partition table verifies after %d v2 and %d v1 tries. DO NOT RESTART THE PANEL.", result.v2_attempts, result.v1_attempts);
   start_alarm();
 }
@@ -534,12 +539,15 @@ void job(bool retry, esp_err_t config_load_result) {
   if (retry) {
     switch (classify_sector(run, ops)) {
     case Sector::kV2:
+      PanelRestart::hold = false;
       step8_reboot("The table now reads as v2.");
     case Sector::kV1:
       ESP_LOGW(TAG, "The partition table reads as v1 again. Nothing to retry.");
-      g_table_broken = false;
+      PanelRestart::hold = false;
       return;
     case Sector::kOther:
+      // Step 3 stages the config again. The copy from the failed try would only count against the room in the nvs.
+      unstage_config();
       break;
     }
   } else {
@@ -607,7 +615,7 @@ void run_at_boot(esp_err_t config_load_result) {
 
 void arm_command(const char *layout) {
   if (strcmp(layout, "v2") == 0) {
-    if (g_table_broken) {
+    if (PanelRestart::hold) {
       if (g_job_running.exchange(true)) {
         ESP_LOGW(TAG, "A retry is already running.");
         return;

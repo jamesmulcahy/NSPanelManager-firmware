@@ -3,6 +3,9 @@
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#ifdef NSPM_REPARTITION
+#include <atomic>
+#endif
 
 /**
  * @brief Restart the panel, even if the default event loop is stuck.
@@ -22,6 +25,13 @@ namespace PanelRestart {
 // esp_restart() takes well under a second when nothing is stuck.
 static constexpr uint32_t backstop_ms = 5000;
 
+#ifdef NSPM_REPARTITION
+// Set by the partition converter (lib/Repartition/Converter.cpp) while no partition table verifies: the panel runs, but
+// would not boot again. restart() waits until it is cleared, so a reboot command, the web UI or a finished firmware
+// update cannot brick the panel; the restart then happens once a table verifies.
+inline std::atomic<bool> hold{false};
+#endif
+
 inline void _task_backstop(void *param) {
   vTaskDelay(pdMS_TO_TICKS(PanelRestart::backstop_ms));
   // Nothing is logged here: the log forwarder may be one of the things that is stuck.
@@ -29,6 +39,11 @@ inline void _task_backstop(void *param) {
 }
 
 [[noreturn]] inline void restart() {
+#ifdef NSPM_REPARTITION
+  while (PanelRestart::hold) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+#endif
   // Highest priority so that nothing it is waiting behind can starve it. It only ever sleeps.
   if (xTaskCreate(&PanelRestart::_task_backstop, "restart_backstop", 2048, NULL, configMAX_PRIORITIES - 1, NULL) != pdPASS) [[unlikely]] {
     // Without the backstop, a hang in the shutdown handlers would be for good. Skip them instead.

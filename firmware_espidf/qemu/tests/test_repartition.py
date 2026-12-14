@@ -103,7 +103,7 @@ def test_refused_arming_changes_nothing_and_is_cleared(make):
     rig = make()
     rig.panel.main_nvs_image = nvs_image({"target": 3, "hops": 0}, 0x5000, namespace="nspm_rp")
     rig.start()
-    rig.panel.wait_for_log(r"Repartition: Refusing to convert: check 'unknown_target_layout' failed\. Nothing was changed\.", timeout=BOOT_WAIT)
+    rig.panel.wait_for_log(r"Repartition: Refusing to convert: check 'unknown_target_layout' failed\. The partition table was not changed\.", timeout=BOOT_WAIT)
     rig.wait_until_booted()
     mark = rig.panel.mark()
     reboot_from_web_ui(rig)
