@@ -141,7 +141,7 @@ def test_v2_factory_reset_replaces_the_stored_config(make_rig):
     assert not rig.panel.log_lines(r"Main: Default config values has been applied", since=mark)
 
 
-def test_v2_factory_reset_removes_the_main_nvs_copy(make_rig):
+def test_v2_factory_reset_replaces_the_main_nvs_copy(make_rig):
     """Old credentials must not come back from the fallback if nvs_cfg is lost after a factory reset."""
     rig = v2_rig(make_rig, staged={"wifi_ssid": "old-credentials"}, adopt=True, no_config=True)
     rig.start()
@@ -157,8 +157,10 @@ def test_v2_factory_reset_removes_the_main_nvs_copy(make_rig):
         pass
     rig.panel.wait_for_reboot(boots)
     wait_for_setup_page(rig)
-    assert config_data(rig)["wifi_ssid"] == ""
-    assert not rig.panel.log_lines(FALLBACK)
+    # The fallback is used, and it holds the defaults the reset saved: nothing from before it.
+    assert rig.panel.log_lines(FALLBACK)
+    defaults = config_data(rig)
+    assert defaults["wifi_ssid"] == "" and defaults["mqtt_server"] == "", defaults
 
 
 @pytest.mark.parametrize("cfg_state", ["leftover-littlefs", "blank"])
