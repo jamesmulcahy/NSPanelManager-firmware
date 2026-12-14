@@ -12,7 +12,8 @@
 class ConfigManager {
 public:
   /**
-   * @brief Load the saved config from LittleFS. This requires that LittleFS has already been mounted.
+   * @brief Load the saved config: from LittleFS (config.json) on the v1 partition table, which requires that LittleFS has
+   * already been mounted, or from nvs_cfg (with the main nvs copy as a fallback) on v2. See ConfigStore.
    * @return ESP_OK if everything was loaded correctly from config. ESP_ERR_NOT_FOUND if there is no config file.
    * ESP_ERR_NOT_FINISHED if there is a file but it could not be used: empty, a short read, out of memory, or bad JSON.
    */
@@ -30,7 +31,8 @@ public:
   static void create_default();
 
   /**
-   * @brief Save the current config values to the config file in LittleFS. This requires that LittleFS has already been mounted.
+   * @brief Save the current config values to the config file in LittleFS (v1: requires that LittleFS has already been
+   * mounted) or as the blob in nvs_cfg (v2).
    *
    * Any task may call it. Saves are serialised by a lock (waited for up to SAVE_LOCK_TIMEOUT_MS), the JSON is built
    * before the file is opened, and a save that would write exactly what the file already holds touches no flash.
