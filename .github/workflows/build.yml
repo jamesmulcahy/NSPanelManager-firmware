@@ -128,14 +128,17 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio==6.2.0
 
+      # Each check runs right after its build: building another env can clear an earlier one's directory.
       - name: Build original_sonoff
         run: pio run --environment original_sonoff
 
+      - name: The normal build has no converter code
+        run: |
+          python3 check_no_converter.py absent .pio/build/original_sonoff
+          echo "SONOFF_BYTES=$(stat -c %s .pio/build/original_sonoff/firmware.bin)" >> "$GITHUB_ENV"
+
       - name: Build original_sonoff_repartition
         run: pio run --environment original_sonoff_repartition
-
-      - name: The normal build has no converter code
-        run: python3 check_no_converter.py absent .pio/build/original_sonoff
 
       - name: The repartition build has it (the check sees it)
         run: python3 check_no_converter.py present .pio/build/original_sonoff_repartition
@@ -146,6 +149,7 @@ jobs:
             echo "check_no_converter.py passed a build that has the converter"
             exit 1
           fi
+          echo "REPARTITION_BYTES=$(stat -c %s .pio/build/original_sonoff_repartition/firmware.bin)" >> "$GITHUB_ENV"
 
       - name: Sizes
         run: |
@@ -154,9 +158,8 @@ jobs:
             echo
             echo "| Image | Size |"
             echo "|---|---:|"
-            for env in original_sonoff original_sonoff_repartition; do
-              echo "| \`$env\` | $(stat -c %s .pio/build/$env/firmware.bin) |"
-            done
+            echo "| \`original_sonoff\` | $SONOFF_BYTES |"
+            echo "| \`original_sonoff_repartition\` | $REPARTITION_BYTES |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:

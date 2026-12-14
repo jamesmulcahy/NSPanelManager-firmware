@@ -48,6 +48,20 @@ jobs:
       - name: Build the firmware for QEMU
         run: pio run --environment qemu
 
+      - name: Keep the images the tests boot
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-firmware
+          path: |
+            firmware_espidf/.pio/build/qemu/firmware.bin
+            firmware_espidf/.pio/build/qemu/firmware.elf
+            firmware_espidf/.pio/build/qemu/bootloader.bin
+            firmware_espidf/.pio/build/qemu/partitions.bin
+            firmware_espidf/.pio/build/qemu/ota_data_initial.bin
+          if-no-files-found: error
+          retention-days: 3
+
+      # After the upload above: building another env can clear the earlier one's directory.
       # The converter build (-DNSPM_REPARTITION), for test_repartition only.
       - name: Build the firmware for QEMU with the partition converter
         run: pio run --environment qemu_repartition
@@ -62,19 +76,6 @@ jobs:
             firmware_espidf/.pio/build/qemu_repartition/bootloader.bin
             firmware_espidf/.pio/build/qemu_repartition/partitions.bin
             firmware_espidf/.pio/build/qemu_repartition/ota_data_initial.bin
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Keep the images the tests boot
-        uses: actions/upload-artifact@v7
-        with:
-          name: qemu-firmware
-          path: |
-            firmware_espidf/.pio/build/qemu/firmware.bin
-            firmware_espidf/.pio/build/qemu/firmware.elf
-            firmware_espidf/.pio/build/qemu/bootloader.bin
-            firmware_espidf/.pio/build/qemu/partitions.bin
-            firmware_espidf/.pio/build/qemu/ota_data_initial.bin
           if-no-files-found: error
           retention-days: 3
 
