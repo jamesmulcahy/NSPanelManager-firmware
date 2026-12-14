@@ -1,5 +1,6 @@
 #include <NetworkManager.hpp>
 #include <PanelMetrics.hpp>
+#include <PartitionSurvey.hpp>
 #ifdef NSPM_HEAP_DIAG
 #include <HeapDiag.hpp>
 #endif
@@ -101,7 +102,7 @@ void WebManager::start() {
   if (WebManager::_server == NULL) {
     WebManager::_config = HTTPD_DEFAULT_CONFIG();
     WebManager::_config.server_port = WebManager::HTTP_PORT;
-    WebManager::_config.max_uri_handlers = 19; // 12 registered (/screenshot and /metrics included; 13 on custom_pcb, +2 for /rec/*, +1 for /screencast, +2 with NSPM_HEAP_DIAG = 18), with room to spare
+    WebManager::_config.max_uri_handlers = 19; // 13 registered (/screenshot, /metrics and /flash_head.bin included; 13 on custom_pcb, +2 for /rec/*, +1 for /screencast, +2 with NSPM_HEAP_DIAG = 18), with room to spare
 #if defined(BOARD_CUSTOM)
     // /rec/<token>.wav is a wildcard pattern; the exact URIs match as before.
     WebManager::_config.uri_match_fn = httpd_uri_match_wildcard;
@@ -156,6 +157,11 @@ void WebManager::start() {
       httpd_register_uri_handler(WebManager::_server, &WebManager::_uri_handle_generate204);     // Handle /generate204 for Android captive portal popup
       httpd_register_uri_handler(WebManager::_server, &WebManager::_uri_screenshot);             // The LVGL screen as an image
       httpd_register_uri_handler(WebManager::_server, &WebManager::_uri_metrics);                // Prometheus scrape endpoint
+#if CONFIG_BOOTLOADER_OFFSET_IN_FLASH == 0x1000
+      // The bootloader and the partition table, for the fleet survey. Only where the bootloader sits at 0x1000.
+      static httpd_uri_t uri_flash_head = {.uri = "/flash_head.bin", .method = HTTP_GET, .handler = PartitionSurvey::handle_flash_head, .user_ctx = NULL};
+      httpd_register_uri_handler(WebManager::_server, &uri_flash_head);
+#endif
 #if defined(BOARD_CUSTOM)
 #if defined(NSPM_VOICE_TEST_ENDPOINT)
       httpd_register_uri_handler(WebManager::_server, &WebManager::_uri_rec_test_wav); // Listening tests: microphone audio, raw or processed
