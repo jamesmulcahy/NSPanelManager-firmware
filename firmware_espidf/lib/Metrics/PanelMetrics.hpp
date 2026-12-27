@@ -108,6 +108,11 @@ enum WifiDisconnectReason { WIFI_DISCONNECT_BEACON_TIMEOUT,
                             WIFI_DISCONNECT_COUNT };
 extern Counter wifi_disconnects[WIFI_DISCONNECT_COUNT];
 
+// nspanel_wifi_ap_changes_total{reason}: times WiFiManager left an access point by its own decision.
+enum WifiApChangeReason { WIFI_AP_CHANGE_STALLED, // Joined, but the gateway did not answer through it.
+                          WIFI_AP_CHANGE_COUNT };
+extern Counter wifi_ap_changes[WIFI_AP_CHANGE_COUNT];
+
 // nspanel_eth_link_downs_total: Ethernet link losses, counted by EthernetManager. nspanel_network_interface: the
 // interface carrying the panel's traffic, from NetworkManager::active_interface(): 0 none, 1 Wi-Fi, 2 Ethernet.
 extern Counter eth_link_downs;

@@ -1,4 +1,5 @@
 #include <ConfigManager.hpp>
+#include <MqttManager.hpp>
 #include <PanelMetrics.hpp>
 #include <WiFiManager.hpp>
 #include <WifiLimits.hpp>
@@ -6,7 +7,10 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_netif.h>
+#include <esp_netif_net_stack.h>
 #include <esp_private/wifi.h>
+#include <esp_timer.h>
+#include <lwip/etharp.h>
 #include <cstring>
 #include <string>
 
@@ -16,6 +20,10 @@ std::string WiFiManager::_fallback_ssid;
 
 // Helper
 #define min(a, b) ((a) < (b) ? (a) : (b))
+
+static int64_t now_ms() {
+  return esp_timer_get_time() / 1000;
+}
 
 void WiFiManager::init() {
   WiFiManager::_power_save_mutex = xSemaphoreCreateMutex();
@@ -48,6 +56,12 @@ void WiFiManager::init() {
     ESP_LOGE("WiFiManager", "Failed to init WiFi, error: %s", esp_err_to_name(wifi_init_res));
   }
   ESP_ERROR_CHECK(wifi_init_res);
+  // The driver's own copy of the settings stays in RAM. The panel's are in config.json and are set on every boot, so the
+  // copy in NVS was never used, and writing it would hold up the default event loop in _apply_join_target().
+  esp_err_t storage_res = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+  if (storage_res != ESP_OK) {
+    ESP_LOGW("WiFiManager", "Failed to keep the Wi-Fi driver's settings in RAM: %s", esp_err_to_name(storage_res));
+  }
   // The Wi-Fi libraries are precompiled, so the compile-time cap on ESP-IDF's logging (CMakeLists.txt)
   // cannot reach them. esp_wifi_init() sets their own level to CONFIG_LOG_MAXIMUM_LEVEL (DEBUG), which
   // ESP-IDF's per-tag "wifi" level (INFO) used to filter; with one global level it no longer does, and
@@ -148,6 +162,11 @@ void WiFiManager::start_client(std::string *ssid, std::string *psk, std::string 
   } else {
     ESP_LOGI("WiFiManager", "Starting fallback WiFi AP timeout.");
     xTimerStart(WiFiManager::_fallback_timer, 0);
+  }
+
+  WiFiManager::_ap_check_timer = xTimerCreate("wifi_ap_check", pdMS_TO_TICKS(5000), pdTRUE, NULL, WiFiManager::_ap_check_timer_callback);
+  if (WiFiManager::_ap_check_timer == NULL || xTimerStart(WiFiManager::_ap_check_timer, 0) != pdPASS) {
+    ESP_LOGE("WiFiManager", "Failed to start the timer that checks the access point.");
   }
 }
 
@@ -255,6 +274,8 @@ void WiFiManager::start_ap(std::string *ssid) {
 
   if (WiFiManager::_has_wifi_config) {
     // We are starting the fallback AP. Keep trying to reconnect to WiFi in the background.
+    WiFiManager::_join_requested = false;
+    WiFiManager::_join_pinned = false;
     esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config);
     esp_wifi_connect();
   }
@@ -428,11 +449,15 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
       // One relaxed atomic add: this runs on the default loop, ahead of the esp_wifi_connect() below.
       PanelMetrics::wifi_disconnects[wifi_disconnect_reason(((wifi_event_sta_disconnected_t *)event_data)->reason)].add();
       WiFiManager::_connected = false;
+      WiFiManager::_associated = false;
+      WiFiManager::_apply_join_target();
       WiFiManager::_schedule_reconnect(); // We lost connection, try to reconnect.
       break;
     case WIFI_EVENT_STA_CONNECTED: {
       wifi_event_sta_connected_t *connected = (wifi_event_sta_connected_t *)event_data;
       ESP_LOGI("WiFiManager", "Connected to WiFi, AP " MACSTR " on channel %d.", MAC2STR(connected->bssid), connected->channel);
+      WiFiManager::_associated = true;
+      WiFiManager::_join_succeeded = true;
       // Associated, not yet addressable: connected() follows the IP (STA_GOT_IP).
       if (WiFiManager::_dns_server != nullptr && WiFiManager::_dns_running) {
         WiFiManager::_dns_server->stop();
@@ -472,6 +497,178 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
       break;
     }
   }
+}
+
+void WiFiManager::_apply_join_target() {
+  if (WiFiManager::_join_requested.exchange(false)) {
+    wifi_config_t config = WiFiManager::_config;
+    config.sta.bssid_set = true;
+    std::copy(WiFiManager::_join_bssid.begin(), WiFiManager::_join_bssid.end(), config.sta.bssid);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &config);
+    if (err != ESP_OK) {
+      ESP_LOGW("WiFiManager", "Failed to choose the access point, joining the strongest: %s", esp_err_to_name(err));
+      return;
+    }
+    WiFiManager::_join_succeeded = false;
+    WiFiManager::_join_pinned = true;
+    return;
+  }
+  if (WiFiManager::_join_pinned.exchange(false)) {
+    // The chosen AP could not be joined, or was joined and is lost now. Any AP will do again: it may be gone.
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &WiFiManager::_config);
+    if (err != ESP_OK) {
+      ESP_LOGE("WiFiManager", "Failed to allow every access point again: %s", esp_err_to_name(err));
+      WiFiManager::_join_pinned = true; // Try again on the next disconnect.
+      return;
+    }
+    if (!WiFiManager::_join_succeeded) {
+      WiFiManager::_join_failed = true;
+    }
+  }
+}
+
+void WiFiManager::_ap_check_timer_callback(TimerHandle_t timer) {
+  if (WiFiManager::_ap_check_running) {
+    return;
+  }
+  int64_t now = now_ms();
+  if (WiFiManager::_join_failed.exchange(false)) {
+    WiFiManager::_avoided_aps.add(WiFiManager::_join_bssid, now);
+  }
+  bool broker_connected = MqttManager::connected();
+  if (broker_connected && WiFiManager::_ap_change_report[0] != '\0') {
+    ESP_LOGW("WiFiManager", "%s", WiFiManager::_ap_change_report);
+    WiFiManager::_ap_change_report[0] = '\0';
+  }
+  if (WiFiManager::_wired_active || WiFiManager::_ap_active) {
+    return; // Wi-Fi is only a standby, or someone may be using the setup page: scanning would interrupt it.
+  }
+  WifiApPolicy::StallWatch::State state = {
+      .associated = WiFiManager::_associated,
+      .has_ip = WiFiManager::_connected,
+      .broker_connected = broker_connected,
+  };
+  if (!WiFiManager::_stall_watch.tick(now, state)) {
+    return;
+  }
+  WiFiManager::_ap_check_running = true;
+  // Internal stack: esp_wifi_scan_start() and friends hand the Wi-Fi task pointers into it.
+  if (xTaskCreate([](void *arg) {
+        WiFiManager::_check_ap();
+        WiFiManager::_ap_check_running = false;
+        vTaskDelete(NULL);
+      },
+                  "wifi_ap_check", 4096, NULL, 1, NULL) != pdPASS) {
+    ESP_LOGW("WiFiManager", "Failed to start the task that checks the access point. Will try again.");
+    WiFiManager::_ap_check_running = false;
+  }
+}
+
+bool WiFiManager::_gateway_answers() {
+  // ARP rather than ping: every gateway answers it. The table is emptied first, so that an entry in it is a new answer.
+  struct Probe {
+    struct netif *netif;
+    ip4_addr_t gateway;
+    bool first;
+    bool answered;
+  } probe = {};
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  probe.netif = netif == NULL ? NULL : (struct netif *)esp_netif_get_netif_impl(netif);
+  probe.gateway.addr = WiFiManager::_ip_info.get().gw.addr;
+  if (probe.netif == NULL || probe.gateway.addr == 0) {
+    return true; // No gateway to ask: nothing to hold against the AP.
+  }
+  probe.first = true;
+  for (int i = 0; i <= 5; i++) {
+    esp_err_t err = esp_netif_tcpip_exec([](void *arg) -> esp_err_t {
+      Probe *probe = (Probe *)arg;
+      if (probe->first) {
+        probe->first = false;
+        etharp_cleanup_netif(probe->netif);
+      }
+      struct eth_addr *mac;
+      const ip4_addr_t *ip;
+      probe->answered = etharp_find_addr(probe->netif, &probe->gateway, &mac, &ip) >= 0;
+      if (!probe->answered) {
+        etharp_request(probe->netif, &probe->gateway);
+      }
+      return ESP_OK;
+    },
+                                         &probe);
+    if (err != ESP_OK || probe.answered) {
+      return true;
+    }
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+  return false;
+}
+
+std::vector<WifiApPolicy::Candidate> WiFiManager::_scan_own_ssid() {
+  std::vector<WifiApPolicy::Candidate> candidates;
+  uint8_t ssid[sizeof(WiFiManager::_config.sta.ssid) + 1] = {}; // A 32 byte SSID is not terminated in the config.
+  memcpy(ssid, WiFiManager::_config.sta.ssid, sizeof(WiFiManager::_config.sta.ssid));
+  wifi_scan_config_t scan_config = {};
+  scan_config.ssid = ssid;
+  scan_config.show_hidden = true;
+  esp_err_t err = esp_wifi_scan_start(&scan_config, true);
+  if (err != ESP_OK) {
+    ESP_LOGW("WiFiManager", "Failed to scan for other access points: %s", esp_err_to_name(err));
+    return candidates;
+  }
+  std::vector<wifi_ap_record_t> records(16);
+  uint16_t count = records.size();
+  if (esp_wifi_scan_get_ap_records(&count, records.data()) != ESP_OK) {
+    esp_wifi_clear_ap_list();
+    return candidates;
+  }
+  for (uint16_t i = 0; i < count; i++) {
+    WifiApPolicy::Candidate candidate = {.bssid = {}, .rssi = records[i].rssi};
+    std::copy(std::begin(records[i].bssid), std::end(records[i].bssid), candidate.bssid.begin());
+    candidates.push_back(candidate);
+  }
+  return candidates;
+}
+
+bool WiFiManager::_change_ap(const WifiApPolicy::Candidate &to, PanelMetrics::WifiApChangeReason reason) {
+  WiFiManager::_join_failed = false; // About the previous target, if it is set at all.
+  WiFiManager::_join_bssid = to.bssid;
+  WiFiManager::_join_requested = true;
+  esp_err_t err = esp_wifi_disconnect(); // WIFI_EVENT_STA_DISCONNECTED follows; _apply_join_target() takes it from there.
+  if (err != ESP_OK) {
+    WiFiManager::_join_requested = false;
+    ESP_LOGW("WiFiManager", "Failed to leave the access point: %s", esp_err_to_name(err));
+    return false;
+  }
+  PanelMetrics::wifi_ap_changes[reason].add();
+  return true;
+}
+
+void WiFiManager::_check_ap() {
+  wifi_ap_record_t current = {};
+  if (esp_wifi_sta_get_ap_info(&current) != ESP_OK) {
+    return; // Not joined any more.
+  }
+  if (WiFiManager::_connected && WiFiManager::_gateway_answers()) {
+    ESP_LOGD("WiFiManager", "The gateway answers: the access point is fine, the MQTT server is not.");
+    WiFiManager::_stall_watch.ap_is_fine(now_ms());
+    return;
+  }
+  std::vector<WifiApPolicy::Candidate> candidates = WiFiManager::_scan_own_ssid();
+  if (MqttManager::connected() || WiFiManager::_ap_active || WiFiManager::_wired_active) {
+    return; // It came back, or something else has taken over meanwhile.
+  }
+  int64_t now = now_ms();
+  WifiApPolicy::Candidate from = {.bssid = {}, .rssi = current.rssi};
+  std::copy(std::begin(current.bssid), std::end(current.bssid), from.bssid.begin());
+  WiFiManager::_avoided_aps.add(from.bssid, now);
+  const WifiApPolicy::Candidate *to = WifiApPolicy::pick_replacement(candidates.data(), candidates.size(), from.bssid, WiFiManager::_avoided_aps, now);
+  if (to == nullptr) {
+    to = &from; // The only AP: joining it afresh is all there is to try.
+  }
+  if (WiFiManager::_change_ap(*to, PanelMetrics::WIFI_AP_CHANGE_STALLED)) {
+    snprintf(WiFiManager::_ap_change_report, sizeof(WiFiManager::_ap_change_report), "Left AP " MACSTR " (%d dBm), which passed no traffic, for " MACSTR " (%d dBm).", MAC2STR(from.bssid), from.rssi, MAC2STR(to->bssid), to->rssi);
+  }
+  WiFiManager::_stall_watch.ap_changed(now);
 }
 
 void WiFiManager::_fallback_timer_callback(TimerHandle_t timer) {
