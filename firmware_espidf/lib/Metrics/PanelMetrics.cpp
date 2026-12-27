@@ -38,6 +38,7 @@ FastHistogram mqtt_handler_duration[HANDLER_COUNT];
 Gauge mqtt_handler_stack_peak[HANDLER_COUNT];
 FastHistogram nextion_window_wait[NEXTION_WRITE_COUNT];
 Counter wifi_disconnects[WIFI_DISCONNECT_COUNT];
+Counter wifi_ap_changes[WIFI_AP_CHANGE_COUNT];
 Counter eth_link_downs;
 Counter config_saves[CONFIG_SAVE_CALLER_COUNT][CONFIG_SAVE_OUTCOME_COUNT];
 LatencyHistogram config_write_duration;
@@ -308,6 +309,7 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_AP_DISASSOC], {"reason", "ap_disassoc"}),
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_CONNECTION_FAIL], {"reason", "connection_fail"}),
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_OTHER], {"reason", "other"}),
+    metric("nspanel_wifi_ap_changes_total", wifi_ap_changes[WIFI_AP_CHANGE_STALLED], {"reason", "stalled"}),
     metric("nspanel_eth_link_downs_total", eth_link_downs),
     metric("nspanel_network_interface", sample_network_interface),
     metric("nspanel_wifi_power_save_mode", sample_power_save_mode),

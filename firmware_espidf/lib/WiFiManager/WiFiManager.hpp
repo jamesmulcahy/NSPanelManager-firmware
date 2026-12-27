@@ -1,5 +1,7 @@
 #pragma once
 #include <MutexWrapper.hpp>
+#include <PanelMetrics.hpp>
+#include <WifiApPolicy.hpp>
 #include <atomic>
 #include <dns_server.hpp>
 #include <esp_wifi.h>
@@ -110,6 +112,23 @@ private:
   static void _schedule_reconnect();
   static void _reconnect_timer_callback(TimerHandle_t timer);
 
+  /**
+   * Leaving an access point that passes no traffic. An AP can keep a panel joined, at a good signal, while nothing gets
+   * through; the driver sees nothing wrong, so the panel would stay there for good. _ap_check_timer watches for it
+   * (WifiApPolicy::StallWatch) and starts _check_ap() on a task of its own, as scanning blocks for seconds.
+   */
+  static void _ap_check_timer_callback(TimerHandle_t timer);
+  // Ask the gateway, and if it does not answer, move to another AP.
+  static void _check_ap();
+  // Does the gateway answer ARP over Wi-Fi? Blocks for up to 5 s.
+  static bool _gateway_answers();
+  // The APs broadcasting the configured SSID. Blocks for a few seconds. Empty if the scan failed.
+  static std::vector<WifiApPolicy::Candidate> _scan_own_ssid();
+  // Leave the current AP and join @param to. The event handler does it, once the driver has disconnected.
+  static bool _change_ap(const WifiApPolicy::Candidate &to, PanelMetrics::WifiApChangeReason reason);
+  // Before a (re)connect, on the default event loop: aim at the AP _change_ap() chose, or at any AP again after that.
+  static void _apply_join_target();
+
   // Apply the power save mode that the page and any update in progress call for.
   static void _apply_power_save();
 
@@ -128,6 +147,24 @@ private:
   static inline SemaphoreHandle_t _ap_mutex = NULL;
   // Is the captive portal DNS server running? (The object is kept once created.)
   static inline bool _dns_running = false;
+
+  static inline TimerHandle_t _ap_check_timer = NULL;
+  // While true the policy state below belongs to the _check_ap() task, otherwise to _ap_check_timer_callback().
+  static inline std::atomic<bool> _ap_check_running = false;
+  static inline WifiApPolicy::StallWatch _stall_watch;
+  static inline WifiApPolicy::AvoidList _avoided_aps;
+  // The last AP change, to be logged once the broker is connected again: until then logs do not leave the panel.
+  static inline char _ap_change_report[128] = "";
+  // Joined to an AP (with or without an IP)?
+  static inline std::atomic<bool> _associated = false;
+  // _change_ap()'s target; written before _join_requested is set and not changed until the attempt has ended.
+  static inline WifiApPolicy::Bssid _join_bssid = {};
+  static inline std::atomic<bool> _join_requested = false;
+  // The driver's config is limited to _join_bssid, and whether that AP was joined since.
+  static inline std::atomic<bool> _join_pinned = false;
+  static inline std::atomic<bool> _join_succeeded = false;
+  // The attempt to join _join_bssid failed: _ap_check_timer_callback() adds it to _avoided_aps.
+  static inline std::atomic<bool> _join_failed = false;
 
   // Timer to start the fallback AP if wifi is not connected within WIFI_TIMEOUT_MS threshold
   static inline TimerHandle_t _fallback_timer;
