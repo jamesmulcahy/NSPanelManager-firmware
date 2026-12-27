@@ -1,0 +1,11 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# "v2": the layout a panel is converted to over the air by the repartition converter (REPARTITION_PLAN.md).
+# Nothing builds with this file yet: partitions.csv ("v1") is still what every env uses. It is here so that
+# test/host/repartition can prove lib/Repartition's table bytes are exactly what ESP-IDF's tooling makes of it.
+# Both slots grow, the LittleFS partition goes (the config moves to nvs_cfg) and the core dump gets 64 KB.
+nvs, data, nvs, 0x9000, 0x5000
+otadata, data, ota, 0xE000, 0x2000
+ota_0, app, ota_0, 0x10000, 0x1F0000
+ota_1, app, ota_1, 0x200000, 0x1EC000
+nvs_cfg, data, nvs, 0x3EC000, 0x4000
+coredump, data, coredump, 0x3F0000, 0x10000
