@@ -228,6 +228,7 @@ void StatusUpdateManager::_send_status_update(void *arg) {
 #endif
   StatusUpdateManager::_status_report.wifi_state = wifi_state;
   StatusUpdateManager::_status_report.rssi = current_wifi_rssi;
+  WiFiManager::note_rssi(current_wifi_rssi);
   switch (NetworkManager::active_interface()) {
   case NetworkManager::Interface::WIFI:
     StatusUpdateManager::_status_report.active_interface = NSPANEL_STATUS_REPORT__NETWORK_INTERFACE__NETWORK_INTERFACE_WIFI;

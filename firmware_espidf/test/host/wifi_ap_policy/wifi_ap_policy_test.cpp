@@ -127,10 +127,77 @@ static void test_pick_replacement() {
   expect("too weak to use", pick({{A, -50}, {B, -89}}, A, avoid, 0) == nullptr);
 }
 
+// Ticks until a scan is due; returns how long that took, or -1 if not within limit_ms.
+static int64_t run(RoamWatch &watch, int64_t &now, const RoamWatch::State &state, int64_t limit_ms) {
+  int64_t start = now;
+  while (now - start <= limit_ms) {
+    if (watch.tick(now, state)) return now - start;
+    now += TICK;
+  }
+  return -1;
+}
+
+static void test_roam_watch() {
+  constexpr RoamWatch::State WEAK = {true, true, -77}, GOOD = {true, true, -60}, IN_USE = {true, false, -77};
+  constexpr RoamWatch::State OFFLINE = {false, true, -77}, UNKNOWN = {true, true, 0};
+  {
+    RoamWatch watch;
+    int64_t now = 0;
+    expect("good signal: never scans", run(watch, now, GOOD, 24 * 60 * MINUTE) == -1);
+    expect("offline or updating: never scans", run(watch, now, OFFLINE, 24 * 60 * MINUTE) == -1);
+    expect("signal unknown: never scans", run(watch, now, UNKNOWN, 24 * 60 * MINUTE) == -1);
+    expect("weak for 90 s: scans", run(watch, now, WEAK, 60 * MINUTE) == 90 * 1000);
+    std::vector<int64_t> waits;
+    for (int i = 0; i < 6; i++) {
+      watch.scanned(now, false);
+      waits.push_back(run(watch, now, WEAK, 120 * MINUTE) / MINUTE);
+    }
+    expect("nothing better: rarer, down to once an hour", waits == std::vector<int64_t>({5, 10, 20, 40, 60, 60}));
+    watch.scanned(now, true);
+    expect("left alone for 10 min after a move", run(watch, now, WEAK, 120 * MINUTE) == 10 * MINUTE);
+    watch.scanned(now, false);
+    expect("and starts at 5 min again", run(watch, now, WEAK, 120 * MINUTE) == 5 * MINUTE);
+  }
+  {
+    RoamWatch watch;
+    int64_t now = 0;
+    bool scanned = false;
+    for (; now < 60 * MINUTE; now += TICK) scanned |= watch.tick(now, (now / TICK) % 8 == 7 ? GOOD : WEAK);
+    expect("a signal around the limit is not weak", !scanned);
+  }
+  {
+    RoamWatch watch;
+    int64_t now = 0;
+    watch.tick(now, GOOD);
+    expect("in use: waits for 30 min without a screensaver", run(watch, now, IN_USE, 60 * MINUTE) == 30 * MINUTE);
+    RoamWatch other;
+    now = 0;
+    run(other, now, IN_USE, 5 * MINUTE);
+    expect("in use, then the screensaver: at once", other.tick(now, WEAK));
+  }
+}
+
+static void test_pick_better() {
+  auto better = [](const std::vector<Candidate> &seen, int current_rssi, const AvoidList &avoid) {
+    return pick_better(seen.data(), seen.size(), A, current_rssi, avoid, 0);
+  };
+  AvoidList avoid;
+  expect("the strongest one", better({{A, -78}, {B, -60}, {C, -55}}, -77, avoid)->bssid == C);
+  expect("exactly 10 dB is enough", better({{A, -77}, {B, -67}}, -77, avoid) != nullptr);
+  expect("9 dB is not", better({{A, -77}, {B, -68}}, -77, avoid) == nullptr);
+  expect("the scan saw the current AP stronger", better({{A, -68}, {B, -62}}, -77, avoid) == nullptr);
+  expect("the scan missed the current AP", better({{B, -62}}, -77, avoid)->bssid == B);
+  expect("only the current AP", better({{A, -50}}, -77, avoid) == nullptr);
+  avoid.add(C, 0);
+  expect("not a stalled one", better({{A, -78}, {B, -60}, {C, -55}}, -77, avoid)->bssid == B);
+}
+
 int main() {
   test_stall_watch();
   test_avoid_list();
   test_pick_replacement();
+  test_roam_watch();
+  test_pick_better();
   if (failures == 0) std::printf("wifi_ap_policy: all tests passed\n");
   return failures == 0 ? 0 : 1;
 }

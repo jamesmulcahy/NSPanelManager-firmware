@@ -310,6 +310,7 @@ constexpr MetricDesc registry[] = {
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_CONNECTION_FAIL], {"reason", "connection_fail"}),
     metric("nspanel_wifi_disconnects_total", wifi_disconnects[WIFI_DISCONNECT_OTHER], {"reason", "other"}),
     metric("nspanel_wifi_ap_changes_total", wifi_ap_changes[WIFI_AP_CHANGE_STALLED], {"reason", "stalled"}),
+    metric("nspanel_wifi_ap_changes_total", wifi_ap_changes[WIFI_AP_CHANGE_ROAMED], {"reason", "roamed"}),
     metric("nspanel_eth_link_downs_total", eth_link_downs),
     metric("nspanel_network_interface", sample_network_interface),
     metric("nspanel_wifi_power_save_mode", sample_power_save_mode),

@@ -103,6 +103,13 @@ public:
    */
   static void set_update_in_progress(bool in_progress);
 
+  /**
+   * @brief Hand over the current signal strength, from which the Wi-Fi manager decides whether to look for a better
+   * access point. StatusUpdateManager does, as it reads it for every status report.
+   * @param rssi: dBm, 0 if not known.
+   */
+  static void note_rssi(int rssi) { _rssi = rssi; }
+
 private:
   // Stop the setup/fallback AP and go back to station mode. No-op when it is not up.
   static void _stop_ap();
@@ -120,6 +127,8 @@ private:
   static void _ap_check_timer_callback(TimerHandle_t timer);
   // Ask the gateway, and if it does not answer, move to another AP.
   static void _check_ap();
+  // The other reason to move (WifiApPolicy::RoamWatch): the AP works but is weak. Look for a much stronger one.
+  static void _look_for_better_ap();
   // Does the gateway answer ARP over Wi-Fi? Blocks for up to 5 s.
   static bool _gateway_answers();
   // The APs broadcasting the configured SSID. Blocks for a few seconds. Empty if the scan failed.
@@ -149,10 +158,12 @@ private:
   static inline bool _dns_running = false;
 
   static inline TimerHandle_t _ap_check_timer = NULL;
-  // While true the policy state below belongs to the _check_ap() task, otherwise to _ap_check_timer_callback().
+  // While true the policy state below belongs to the task running _check_ap() or _look_for_better_ap(), otherwise to _ap_check_timer_callback().
   static inline std::atomic<bool> _ap_check_running = false;
   static inline WifiApPolicy::StallWatch _stall_watch;
+  static inline WifiApPolicy::RoamWatch _roam_watch;
   static inline WifiApPolicy::AvoidList _avoided_aps;
+  static inline std::atomic<int> _rssi = 0; // See note_rssi().
   // The last AP change, to be logged once the broker is connected again: until then logs do not leave the panel.
   static inline char _ap_change_report[128] = "";
   // Joined to an AP (with or without an IP)?
