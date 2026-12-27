@@ -110,6 +110,7 @@ extern Counter wifi_disconnects[WIFI_DISCONNECT_COUNT];
 
 // nspanel_wifi_ap_changes_total{reason}: times WiFiManager left an access point by its own decision.
 enum WifiApChangeReason { WIFI_AP_CHANGE_STALLED, // Joined, but the gateway did not answer through it.
+                          WIFI_AP_CHANGE_ROAMED,  // Another one was much stronger.
                           WIFI_AP_CHANGE_COUNT };
 extern Counter wifi_ap_changes[WIFI_AP_CHANGE_COUNT];
 

@@ -450,6 +450,7 @@ void WiFiManager::_event_handler(void *arg, esp_event_base_t event_base, int32_t
       PanelMetrics::wifi_disconnects[wifi_disconnect_reason(((wifi_event_sta_disconnected_t *)event_data)->reason)].add();
       WiFiManager::_connected = false;
       WiFiManager::_associated = false;
+      WiFiManager::_rssi = 0; // The next AP's is not known yet.
       WiFiManager::_apply_join_target();
       WiFiManager::_schedule_reconnect(); // We lost connection, try to reconnect.
       break;
@@ -536,7 +537,7 @@ void WiFiManager::_ap_check_timer_callback(TimerHandle_t timer) {
     WiFiManager::_avoided_aps.add(WiFiManager::_join_bssid, now);
   }
   bool broker_connected = MqttManager::connected();
-  if (broker_connected && WiFiManager::_ap_change_report[0] != '\0') {
+  if (broker_connected && WiFiManager::_connected && WiFiManager::_ap_change_report[0] != '\0') {
     ESP_LOGW("WiFiManager", "%s", WiFiManager::_ap_change_report);
     WiFiManager::_ap_change_report[0] = '\0';
   }
@@ -548,17 +549,28 @@ void WiFiManager::_ap_check_timer_callback(TimerHandle_t timer) {
       .has_ip = WiFiManager::_connected,
       .broker_connected = broker_connected,
   };
-  if (!WiFiManager::_stall_watch.tick(now, state)) {
+  bool stalled = WiFiManager::_stall_watch.tick(now, state);
+  WifiApPolicy::RoamWatch::State link = {
+      .online = broker_connected && WiFiManager::_connected && !WiFiManager::_update_in_progress,
+      .screensaver = !WiFiManager::_page_wants_low_latency,
+      .rssi = WiFiManager::_rssi,
+  };
+  bool weak = WiFiManager::_roam_watch.tick(now, link);
+  if (!stalled && !weak) {
     return;
   }
   WiFiManager::_ap_check_running = true;
   // Internal stack: esp_wifi_scan_start() and friends hand the Wi-Fi task pointers into it.
   if (xTaskCreate([](void *arg) {
-        WiFiManager::_check_ap();
+        if (arg != NULL) {
+          WiFiManager::_check_ap();
+        } else {
+          WiFiManager::_look_for_better_ap();
+        }
         WiFiManager::_ap_check_running = false;
         vTaskDelete(NULL);
       },
-                  "wifi_ap_check", 4096, NULL, 1, NULL) != pdPASS) {
+                  "wifi_ap_check", 4096, stalled ? (void *)1 : NULL, 1, NULL) != pdPASS) {
     ESP_LOGW("WiFiManager", "Failed to start the task that checks the access point. Will try again.");
     WiFiManager::_ap_check_running = false;
   }
@@ -669,6 +681,27 @@ void WiFiManager::_check_ap() {
     snprintf(WiFiManager::_ap_change_report, sizeof(WiFiManager::_ap_change_report), "Left AP " MACSTR " (%d dBm), which passed no traffic, for " MACSTR " (%d dBm).", MAC2STR(from.bssid), from.rssi, MAC2STR(to->bssid), to->rssi);
   }
   WiFiManager::_stall_watch.ap_changed(now);
+}
+
+void WiFiManager::_look_for_better_ap() {
+  bool roamed = false;
+  wifi_ap_record_t current = {};
+  if (esp_wifi_sta_get_ap_info(&current) == ESP_OK) {
+    std::vector<WifiApPolicy::Candidate> candidates = WiFiManager::_scan_own_ssid();
+    WifiApPolicy::Bssid from;
+    std::copy(std::begin(current.bssid), std::end(current.bssid), from.begin());
+    const WifiApPolicy::Candidate *to = WifiApPolicy::pick_better(candidates.data(), candidates.size(), from, current.rssi, WiFiManager::_avoided_aps, now_ms());
+    // An update may have started or the link been lost during the scan: then not now.
+    if (to != nullptr && WiFiManager::_connected && !WiFiManager::_update_in_progress && !WiFiManager::_wired_active) {
+      roamed = WiFiManager::_change_ap(*to, PanelMetrics::WIFI_AP_CHANGE_ROAMED);
+    }
+    if (roamed) {
+      snprintf(WiFiManager::_ap_change_report, sizeof(WiFiManager::_ap_change_report), "Left AP " MACSTR " (%d dBm) for the stronger " MACSTR " (%d dBm).", MAC2STR(from), current.rssi, MAC2STR(to->bssid), to->rssi);
+    } else {
+      ESP_LOGD("WiFiManager", "Signal %d dBm, but not moving to another access point (%d seen).", current.rssi, (int)candidates.size());
+    }
+  }
+  WiFiManager::_roam_watch.scanned(now_ms(), roamed);
 }
 
 void WiFiManager::_fallback_timer_callback(TimerHandle_t timer) {
