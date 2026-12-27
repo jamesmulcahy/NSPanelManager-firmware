@@ -94,3 +94,19 @@ def test_a_failed_allocation_is_logged_with_its_task_and_backtrace(booted):
     alloc_fail(booted, size)
     time.sleep(12)  # Two reporter ticks.
     assert booted.panel.log_lines(r"Failed allocation: %d bytes" % size, since=mark) == []
+
+
+def test_a_restart_on_command_is_not_blamed_on_an_earlier_failure(booted):
+    size = 32 * 1024 * 1024 + 8
+    mark = booted.panel.mark()
+    alloc_fail(booted, size)
+    booted.panel.wait_for_log(r"Failed allocation: %d bytes" % size, since=mark, timeout=20)
+
+    boots, mark = booted.panel.boots, booted.panel.mark()
+    booted.manager.send_command("reboot")
+    booted.panel.wait_for_reboot(boots)
+    # The failure is still reported, but not as the reason the boot ended.
+    booted.panel.wait_for_log(r"AllocFailMonitor: The previous boot had failed heap allocations, but did not end because of them "
+                              r"\(1 in all; .*reset reason sw, requested %d bytes" % size, since=mark, timeout=180)
+    assert not booted.panel.log_lines(r"The previous boot crashed", since=mark)
+    assert scrape(booted)[("nspanel_boot_after_alloc_failure", "")] == 0

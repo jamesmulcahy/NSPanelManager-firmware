@@ -27,6 +27,10 @@ using AllocFailRecord::Record;
 // Survives a reset; undefined after a cold power-on (hence the magic and the checksum).
 RTC_NOINIT_ATTR Record rtc_record;
 
+// This boot's uptime at the reporter's last tick, so the next boot can tell how long after the last failure
+// this one ended. Only read along with a valid rtc_record, and init() zeroes it, so it needs no checksum.
+RTC_NOINIT_ATTR uint32_t rtc_alive_ms;
+
 // The failures the reporter has not taken yet, in internal RAM (the callback may run with the flash cache, and so
 // PSRAM, off). ring_head counts failures this boot; failure n goes to ring[n % RING], and ring_seq of that slot
 // is n + 1 once it is complete (0 while it is being written), so the reporter can tell a slot that was
@@ -51,7 +55,22 @@ constexpr int LINES_PER_TICK = 4; // The rest wait for the next tick, so a tick 
 // What init() read from rtc_record before clearing it.
 Record previous_record;
 bool previous_valid = false;
+bool previous_blamed = false; // The previous boot may have ended because of that failure.
 esp_reset_reason_t reset_reason = ESP_RST_UNKNOWN;
+
+// Whether the reset was a crash, rather than a restart the firmware asked for, a power cut or a reset from outside.
+bool is_crash(esp_reset_reason_t reason) {
+  switch (reason) {
+  case ESP_RST_PANIC:
+  case ESP_RST_INT_WDT:
+  case ESP_RST_TASK_WDT:
+  case ESP_RST_WDT:
+  case ESP_RST_CPU_LOCKUP:
+    return true;
+  default:
+    return false;
+  }
+}
 
 const char *reason_name(esp_reset_reason_t reason) {
   switch (reason) {
@@ -181,6 +200,7 @@ void IRAM_ATTR on_alloc_failed(size_t size, uint32_t caps, const char *function_
 void report_tick(void *) {
   Reporter &rep = *reporter;
   const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+  rtc_alive_ms = now_ms;
   const uint32_t head = __atomic_load_n(&ring_head, __ATOMIC_ACQUIRE);
   if (head - rep.next_seq > RING) {
     rep.coalescer.add_missed(head - rep.next_seq - RING);
@@ -212,10 +232,12 @@ void init() {
   previous_valid = AllocFailRecord::valid(rtc_record);
   if (previous_valid) {
     previous_record = rtc_record;
+    previous_blamed = AllocFailRecord::may_have_ended_boot(previous_record, is_crash(reset_reason), rtc_alive_ms);
   }
   // Invalid or not, start this boot with a clean record, so a count never continues from an older boot.
   AllocFailRecord::clear(rtc_record);
-  PanelMetrics::boot_after_alloc_failure.set(previous_valid ? 1 : 0);
+  rtc_alive_ms = 0;
+  PanelMetrics::boot_after_alloc_failure.set(previous_blamed ? 1 : 0);
   if (heap_caps_register_failed_alloc_callback(on_alloc_failed) != ESP_OK) {
     ESP_LOGE("AllocFailMonitor", "Could not register the failed-allocation callback.");
   }
@@ -250,9 +272,12 @@ void log_boot_report() {
   ESP_LOGI("AllocFailMonitor", "Reset reason: %s.", reset_reason_name());
   if (previous_valid) {
     char backtrace[AllocFailRecord::BACKTRACE_LEN * 11 + 8];
-    ESP_LOGW("AllocFailMonitor",
-             "The previous boot ended after a failed heap allocation (%u in all; the last at %u ms of uptime): reset reason %s, "
+    // Without a crash soon after it, the failure is history (and was logged as a WARNING when it happened).
+    ESP_LOG_LEVEL(previous_blamed ? ESP_LOG_WARN : ESP_LOG_INFO, "AllocFailMonitor",
+             "%s (%u in all; the last at %u ms of uptime): reset reason %s, "
              "requested %u bytes with caps 0x%x, by task \"%s\" in %s. Backtrace:%s",
+             previous_blamed ? "The previous boot crashed soon after a failed heap allocation"
+                             : "The previous boot had failed heap allocations, but did not end because of them",
              static_cast<unsigned>(previous_record.count), static_cast<unsigned>(previous_record.uptime_ms), reset_reason_name(),
              static_cast<unsigned>(previous_record.size), static_cast<unsigned>(previous_record.caps),
              previous_record.task[0] != '\0' ? previous_record.task : "?", previous_record.function[0] != '\0' ? previous_record.function : "?",

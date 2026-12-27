@@ -8,7 +8,9 @@
 //
 //  - nspanel_heap_alloc_failures_total{pool} and nspanel_heap_alloc_failure_last_size_bytes count them;
 //  - the last one is also written to an RTC_NOINIT record that survives the reset, and the next boot
-//    reports it (nspanel_boot_after_alloc_failure, and a WARNING line once MQTT logging is up);
+//    reports it once MQTT logging is up. If that boot crashed soon after the failure, it may be the cause: a
+//    WARNING line, and nspanel_boot_after_alloc_failure is 1. Otherwise (an update, a reboot command, a power
+//    cut, or a crash much later) it is an INFO line and the gauge stays 0;
 //  - nspanel_reset_reason{reason} names why the previous boot ended;
 //  - each failure, live: a WARNING line with the size, caps, task, heap function and backtrace, logged within
 //    5 s (start_reporting()). A call site that keeps failing gets a line a minute with its count since the
