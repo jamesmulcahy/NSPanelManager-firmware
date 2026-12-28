@@ -6,6 +6,7 @@
 #include <InterfaceManager.hpp>
 #include <LvglLook.hpp>
 #include <LvglUi.hpp>
+#include <ConfigStore.hpp>
 #include <LittleFS.hpp>
 #include <MqttManager.hpp>
 #include <NSPM_ConfigManager.hpp>
@@ -13,6 +14,7 @@
 #include "NoTlsStack.hpp"
 #include <Nextion.hpp>
 #include <PanelClock.hpp>
+#include <PartitionSurvey.hpp>
 #include <TodoSounds.hpp>
 #include <AllocFailMonitor.hpp>
 #include <PanelMetrics.hpp>
@@ -107,7 +109,10 @@ extern "C" void app_main() {
   }
   ESP_ERROR_CHECK(nvs_flash_init_res);
 
-  if (LittleFS::mount() != ESP_OK) {
+  // The config lives in the nvs_cfg partition if the partition table has one (v2: no LittleFS, and mount() would
+  // format whatever sits where it expects the "spiffs" partition), otherwise in config.json on LittleFS.
+  ConfigStore::init();
+  if (!ConfigStore::uses_nvs() && LittleFS::mount() != ESP_OK) {
     ESP_LOGE("Main", "Failed to mount LittleFS!");
   }
 
@@ -257,6 +262,9 @@ extern "C" void app_main() {
   ESP_LOGI("Main", "Boot timing (ms of uptime): app_main %lu, display bring-up %ld, Nextion init complete %ld, terminal receiver ready %ld, first frame %ld, registered %lu.",
            app_main_ms, BootTiming::ms(BootTiming::DISPLAY_START), BootTiming::ms(BootTiming::NEXTION_READY), BootTiming::ms(BootTiming::RECEIVER_READY),
            BootTiming::ms(BootTiming::FIRST_FRAME), registered_ms);
+
+  // What the flash holds before the partition table (the fleet survey for REPARTITION_PLAN.md). Read-only.
+  PartitionSurvey::log_survey();
 
   ESP_LOGI("Main", "Task setup OK. Exiting main.");
 }

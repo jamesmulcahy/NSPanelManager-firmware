@@ -20,7 +20,7 @@ import time
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .fake_nextion import TERMINAL, FakeNextion
-from .image import build_efuse_image, build_flash_image
+from .image import DEFAULT_LAYOUT, build_efuse_image, build_flash_image, layout_csv_path, read_partitions
 
 log = logging.getLogger("panel")
 
@@ -144,7 +144,7 @@ class PanelCrashed(AssertionError):
 
 class QemuPanel:
     def __init__(self, workdir: str, build_dir: str, project_dir: str, mac: str, panel_config: Optional[dict],
-                 display: Optional[str] = None):
+                 display: Optional[str] = None, layout: Optional[str] = None):
         self.workdir = workdir
         self.build_dir = build_dir
         self.project_dir = project_dir
@@ -186,6 +186,13 @@ class QemuPanel:
         self.blank_littlefs = False  # flash a blank (all 0xFF) LittleFS partition instead of config.json
         self.raw_config_json: Optional[bytes] = None  # config.json exactly as given, in place of panel_config
         self.boot_display = True  # emit the TFT's NSPM flag on power-on
+        # The partition table the flash image gets: "v1" (today's, config.json on LittleFS) or "v2" (no LittleFS,
+        # the config in the NVS partition nvs_cfg). NSPM_QEMU_LAYOUT sets the default for every panel.
+        self.layout = layout or os.environ.get("NSPM_QEMU_LAYOUT") or DEFAULT_LAYOUT
+        self.nvs_cfg_image: Optional[bytes] = None  # v2: the whole nvs_cfg partition, in place of the one built from panel_config
+        self.main_nvs_image: Optional[bytes] = None  # the main nvs partition (e.g. a staged config and the adoption marker)
+        # Called, once per reset, after QEMU has exited and before it starts again: the flash file is idle then.
+        self.before_relaunch: Optional[Callable[[], None]] = None
         self._stopping = False
         self._relaunching = False
         self._early_output = b""  # see _exited_on_a_port_clash()
@@ -199,12 +206,31 @@ class QemuPanel:
     def start(self) -> None:
         os.makedirs(self.workdir, exist_ok=True)
         build_flash_image(self.build_dir, self.project_dir, self.panel_config, self._flash, self.blank_littlefs,
-                          self.raw_config_json)
+                          self.raw_config_json, self.layout, self.nvs_cfg_image, self.main_nvs_image)
         build_efuse_image(self.mac, self._efuse)
         self._console_log = open(os.path.join(self.workdir, "console.log"), "w")
         self._reader = threading.Thread(target=self._run, name="qemu-console", daemon=True)
         self._launch()
         self._reader.start()
+
+    def partition(self, name: str) -> Dict[str, int]:
+        """Offset and size of a partition in this panel's layout."""
+        return read_partitions(layout_csv_path(self.project_dir, self.layout))[name]
+
+    def read_partition(self, name: str) -> bytes:
+        """What a partition holds in the flash file. Only after a reset: QEMU writes its image out on exit."""
+        part = self.partition(name)
+        with open(self._flash, "rb") as f:
+            f.seek(part["offset"])
+            return f.read(part["size"])
+
+    def write_partition(self, name: str, data: bytes) -> None:
+        """Overwrite a partition in the flash file (from a before_relaunch hook, while QEMU is not running)."""
+        part = self.partition(name)
+        assert len(data) <= part["size"]
+        with open(self._flash, "r+b") as f:
+            f.seek(part["offset"])
+            f.write(data)
 
     @property
     def _flash(self) -> str:
@@ -450,6 +476,9 @@ class QemuPanel:
             with self._cond:
                 self._relaunching = True
             log.info("firmware reset; starting QEMU again on the same flash")
+            hook, self.before_relaunch = self.before_relaunch, None
+            if hook is not None:
+                hook()
             try:
                 self._launch()
             finally:

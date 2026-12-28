@@ -1,5 +1,6 @@
 #include <NetworkManager.hpp>
 #include "ConfigManager.hpp"
+#include <ConfigStore.hpp>
 #include <LittleFS.hpp>
 #include <PanelMetrics.hpp>
 #include <WiFiManager.hpp>
@@ -74,18 +75,32 @@ ConfigFileState::BootAction ConfigManager::boot_action(esp_err_t load_result) {
   return ConfigFileState::boot_action(outcome);
 }
 
-esp_err_t ConfigManager::load_config() {
+using ReadStatus = ConfigStorePlan::ReadStatus;
+
+// Parses a config read from flash, and frees the buffer. `where` names the store in the log line.
+static bool parse_config(char *read_buffer, size_t size, const char *where, nlohmann::json *config_data) {
+  nlohmann::json parsed = parse_json(read_buffer, read_buffer + size);
+  free(read_buffer); // Data parsed, free read buffer.
+
+  if (parsed.is_discarded()) {
+    ESP_LOGE("ConfigManager", "Failed to parse JSON while reading config from %s!", where);
+    return false;
+  }
+  *config_data = std::move(parsed);
+  return true;
+}
+
+// The v1 store: /littlefs/config.json. What load_config() did before there was another one, line for line.
+static ReadStatus read_littlefs_config(nlohmann::json *config_data) {
   FILE *f = fopen(CONFIG_PATH, "r");
   if (f == NULL) {
     if (errno == ENOENT) {
       ESP_LOGE("ConfigManager", "No /littlefs/config.json to load.");
-      ConfigManager::_file_state.missing();
-      return ESP_ERR_NOT_FOUND;
+      return ReadStatus::MISSING;
     }
     // LittleFS not mounted, out of memory, an I/O error: the file may well be there.
     ESP_LOGE("ConfigManager", "Failed to open /littlefs/config.json for reading: %s.", strerror(errno));
-    ConfigManager::_file_state.unreadable();
-    return ESP_ERR_NOT_FINISHED;
+    return ReadStatus::UNREADABLE;
   }
 
   // Get file size.
@@ -100,14 +115,12 @@ esp_err_t ConfigManager::load_config() {
     if (read_buffer == NULL) {
       ESP_LOGE("ConfigManager", "Failed to allocate %ld bytes for read buffer while reading config from LittleFS.", file_size + 1);
       fclose(f);
-      ConfigManager::_file_state.unreadable();
-      return ESP_ERR_NOT_FINISHED;
+      return ReadStatus::UNREADABLE;
     }
   } else {
     ESP_LOGE("ConfigManager", "Returned invalid file size %ld of config file.", file_size);
     fclose(f);
-    ConfigManager::_file_state.unreadable();
-    return ESP_ERR_NOT_FINISHED;
+    return ReadStatus::UNREADABLE;
   }
 
   size_t bytes_read = fread(read_buffer, 1, file_size, f);
@@ -115,18 +128,64 @@ esp_err_t ConfigManager::load_config() {
   if (bytes_read != (size_t)file_size) {
     ESP_LOGE("ConfigManager", "Read %zu of %ld bytes from config file.", bytes_read, file_size);
     free(read_buffer);
-    ConfigManager::_file_state.unreadable();
-    return ESP_ERR_NOT_FINISHED;
+    return ReadStatus::UNREADABLE;
   }
   read_buffer[bytes_read] = '\0';
 
-  nlohmann::json config_data = parse_json(read_buffer, read_buffer + file_size);
-  free(read_buffer); // Data parsed, free read buffer.
+  return parse_config(read_buffer, file_size, "LittleFS", config_data) ? ReadStatus::OK : ReadStatus::UNREADABLE;
+}
 
-  if (config_data.is_discarded()) {
-    ESP_LOGE("ConfigManager", "Failed to parse JSON while reading config from LittleFS!");
-    ConfigManager::_file_state.unreadable();
-    return ESP_ERR_NOT_FINISHED;
+// The v2 store: one copy of the config in nvs_cfg or in the main nvs.
+static ReadStatus read_nvs_config(ConfigStorePlan::Source source, nlohmann::json *config_data) {
+  char *buffer = NULL;
+  size_t length = 0;
+  ReadStatus status = ConfigStore::read(source, &buffer, &length);
+  if (status != ReadStatus::OK) {
+    return status;
+  }
+  return parse_config(buffer, length, source == ConfigStorePlan::Source::PRIMARY ? "nvs_cfg" : "the main nvs", config_data)
+             ? ReadStatus::OK
+             : ReadStatus::UNREADABLE;
+}
+
+esp_err_t ConfigManager::load_config() {
+  nlohmann::json config_data;
+  bool from_fallback = false;
+
+  if (!ConfigStore::uses_nvs()) {
+    ReadStatus status = read_littlefs_config(&config_data);
+    if (status == ReadStatus::MISSING) {
+      ConfigManager::_file_state.missing();
+      return ESP_ERR_NOT_FOUND;
+    }
+    if (status == ReadStatus::UNREADABLE) {
+      ConfigManager::_file_state.unreadable();
+      return ESP_ERR_NOT_FINISHED;
+    }
+  } else {
+    ReadStatus primary = read_nvs_config(ConfigStorePlan::Source::PRIMARY, &config_data);
+    ReadStatus fallback = ReadStatus::MISSING;
+    if (primary != ReadStatus::OK) {
+      fallback = read_nvs_config(ConfigStorePlan::Source::FALLBACK, &config_data);
+    }
+    ConfigStorePlan::LoadPlan plan = ConfigStorePlan::nvs_load_plan(primary, fallback);
+    switch (plan.outcome) {
+    case ConfigFileState::LoadOutcome::LOADED:
+      break;
+    case ConfigFileState::LoadOutcome::MISSING:
+      ESP_LOGE("ConfigManager", "No config in nvs_cfg to load.");
+      ConfigManager::_file_state.missing();
+      return ESP_ERR_NOT_FOUND;
+    case ConfigFileState::LoadOutcome::UNREADABLE:
+    default:
+      ESP_LOGE("ConfigManager", "No readable config in nvs.");
+      ConfigManager::_file_state.unreadable();
+      return ESP_ERR_NOT_FINISHED;
+    }
+    from_fallback = plan.primary_is_stale;
+    if (from_fallback) {
+      ESP_LOGW("ConfigManager", "nvs_cfg unusable; using the main nvs copy.");
+    }
   }
 
   if (config_data.contains("log_level") && config_data["log_level"].is_number_integer()) {
@@ -330,7 +389,12 @@ esp_err_t ConfigManager::load_config() {
   // the file lacks (an older firmware's) or that failed their type checks read back as their defaults, which is
   // also what any save writes, so the comparison is against what the panel runs with, not the file's exact bytes.
   if (ConfigManager::_lock()) {
-    ConfigManager::_file_state.loaded(ConfigManager::_serialise());
+    if (from_fallback) {
+      // nvs_cfg does not hold this: the next save must write it, even if nothing changed.
+      ConfigManager::_file_state.missing();
+    } else {
+      ConfigManager::_file_state.loaded(ConfigManager::_serialise());
+    }
     ConfigManager::_unlock();
   }
   return ESP_OK;
@@ -450,13 +514,15 @@ esp_err_t ConfigManager::_save_locked(ConfigSaveCaller caller, bool replace_unre
   // WebManager's setup form also assigns its fields unlocked, but the panel restarts right after its save.
   std::string content = ConfigManager::_serialise();
 
+  const bool nvs = ConfigStore::uses_nvs();
+  const char *store_name = nvs ? "nvs_cfg" : "config.json"; // as logged; the v1 lines are what they always were
   switch (ConfigManager::_file_state.save_action(content, replace_unreadable)) {
   case ConfigFileState::SaveAction::SKIP_UNCHANGED:
-    ESP_LOGD(TAG, "config.json unchanged, not written.");
+    ESP_LOGD(TAG, "%s unchanged, not written.", store_name);
     PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_UNCHANGED].add();
     return ESP_OK;
   case ConfigFileState::SaveAction::REFUSE_UNREADABLE:
-    ESP_LOGW(TAG, "config.json could not be read at boot. Not saving over it until the settings are saved from the web UI.");
+    ESP_LOGW(TAG, "%s could not be read at boot. Not saving over it until the settings are saved from the web UI.", store_name);
     PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_REFUSED_UNREADABLE].add();
     return ESP_ERR_INVALID_STATE;
   case ConfigFileState::SaveAction::WRITE:
@@ -464,34 +530,46 @@ esp_err_t ConfigManager::_save_locked(ConfigSaveCaller caller, bool replace_unre
   }
 
   int64_t write_start_us = esp_timer_get_time();
-  FILE *f = fopen(CONFIG_PATH, "w");
-  if (f == NULL) {
-    ESP_LOGE(TAG, "Failed to open /littlefs/config.json for writing: %s.", strerror(errno));
-    PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
-    return ESP_ERR_NOT_FINISHED;
-  }
+  size_t bytes_written = 0;
+  if (nvs) {
+    esp_err_t write_result = ConfigStore::write(content, replace_unreadable);
+    PanelMetrics::config_write_duration.observe_us(esp_timer_get_time() - write_start_us);
+    if (write_result != ESP_OK) {
+      ESP_LOGE(TAG, "Failed to write nvs_cfg: %s.", esp_err_to_name(write_result));
+      PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
+      return ESP_ERR_NOT_FINISHED;
+    }
+    bytes_written = content.size();
+  } else {
+    FILE *f = fopen(CONFIG_PATH, "w");
+    if (f == NULL) {
+      ESP_LOGE(TAG, "Failed to open /littlefs/config.json for writing: %s.", strerror(errno));
+      PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
+      return ESP_ERR_NOT_FINISHED;
+    }
 
-  size_t bytes_written = fwrite(content.data(), 1, content.size(), f);
-  bool write_ok = bytes_written == content.size() && ferror(f) == 0;
-  // fclose() is what commits the new contents (see the #error above). After a failed write LittleFS skips the
-  // commit and the old file stays, but fclose() must still be called to free the handle.
-  int close_result = fclose(f);
-  PanelMetrics::config_write_duration.observe_us(esp_timer_get_time() - write_start_us);
-  if (!write_ok) {
-    ESP_LOGE(TAG, "Wrote %zu of %zu bytes to /littlefs/config.json. The file keeps its old contents.", bytes_written, content.size());
-    PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
-    return ESP_ERR_NOT_FINISHED;
-  }
-  if (close_result != 0) {
-    ESP_LOGE(TAG, "Failed to close /littlefs/config.json after writing: %s. The file keeps its old contents.", strerror(errno));
-    PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
-    return ESP_ERR_NOT_FINISHED;
+    bytes_written = fwrite(content.data(), 1, content.size(), f);
+    bool write_ok = bytes_written == content.size() && ferror(f) == 0;
+    // fclose() is what commits the new contents (see the #error above). After a failed write LittleFS skips the
+    // commit and the old file stays, but fclose() must still be called to free the handle.
+    int close_result = fclose(f);
+    PanelMetrics::config_write_duration.observe_us(esp_timer_get_time() - write_start_us);
+    if (!write_ok) {
+      ESP_LOGE(TAG, "Wrote %zu of %zu bytes to /littlefs/config.json. The file keeps its old contents.", bytes_written, content.size());
+      PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
+      return ESP_ERR_NOT_FINISHED;
+    }
+    if (close_result != 0) {
+      ESP_LOGE(TAG, "Failed to close /littlefs/config.json after writing: %s. The file keeps its old contents.", strerror(errno));
+      PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_FAILED].add();
+      return ESP_ERR_NOT_FINISHED;
+    }
   }
 
   ConfigManager::_file_state.saved(std::move(content));
   PanelMetrics::config_saves[caller][PanelMetrics::CONFIG_SAVE_WRITTEN].add();
   PanelMetrics::config_written_bytes.add(bytes_written);
   PanelMetrics::config_file_bytes.set(static_cast<int32_t>(bytes_written));
-  ESP_LOGI(TAG, "Saved %zu bytes to /littlefs/config.json", bytes_written);
+  ESP_LOGI(TAG, "Saved %zu bytes to %s", bytes_written, nvs ? "nvs_cfg" : "/littlefs/config.json");
   return ESP_OK;
 }

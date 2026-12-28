@@ -131,7 +131,7 @@ def make_rig(request):
             pytest.skip("no dev stack; set NSPM_STACK_MQTT=host:port")
     rigs: List[Rig] = []
 
-    def make(display=None) -> Rig:
+    def make(display=None, layout=None) -> Rig:
         workdir = os.path.join(LOG_ROOT, name, str(len(rigs))) if rigs else os.path.join(LOG_ROOT, name)
         kwargs = {}
         if stack is not None:
@@ -142,6 +142,8 @@ def make_rig(request):
         if display is not None:
             # "hmi", "terminal", "us" or "eu-on-us": the TFT the display starts with, in place of NSPM_QEMU_TERMINAL's.
             kwargs["display"] = display
+        if layout is not None:
+            kwargs["layout"] = layout  # "v1" or "v2": the partition table (nspm_qemu/image.py); NSPM_QEMU_LAYOUT is the default
         rigs.append(Rig(workdir, stack=stack, **kwargs))
         return rigs[-1]
 

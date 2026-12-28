@@ -15,8 +15,7 @@ import pytest
 from nspm_qemu.fake_nextion import TERMINAL
 from nspm_qemu.proto import nspanel as pb
 
-from test_screensaver_cards import turns
-from test_screensaver_todo import ALEX, OLIVER, OPEN, configure_card, publish_list, topic, wait_for_todo
+from test_screensaver_todo import ALEX, OLIVER, OPEN, configure_card, publish_list, topic
 
 pytestmark = [
     pytest.mark.skipif(TERMINAL is None, reason="needs the LVGL UI: NSPM_QEMU_TERMINAL=us|eu-on-us (the default)"),
@@ -62,6 +61,11 @@ def log(name):
 
 def quoted(list_id):
     return re.escape("'%s'" % NAMES[list_id])
+
+
+def wait_for_held_turn(rig, card, since):
+    """The turn that holds the card. Its ordinary turn may have come up just before, so any turn of it will not do."""
+    rig.panel.wait_for_log(r"Screensaver card: %s \(%d s\)" % (card, PIN_SECONDS), timeout=60, since=since)
 
 
 def guest_ms(match):
@@ -125,8 +129,7 @@ def test_a_sound_holds_the_lists_card_on_the_screensaver(rig):
     publish(rig, OLIVER, MORE)
     rig.panel.wait_for_log(log(r"playing %s \(added\)" % quoted(OLIVER)), timeout=30, since=mark)
     rig.panel.wait_for_log(r"ScreensaverPage: holding to-do card %s for %d s" % (quoted(OLIVER), PIN_SECONDS), timeout=30, since=mark)
-    seen = wait_for_todo(rig, "todo_1", since=mark)
-    assert ("todo_1", PIN_SECONDS) in turns(rig, mark), (seen, turns(rig, mark))
+    wait_for_held_turn(rig, "todo_1", since=mark)
     assert not rig.nextion.terminal.faults
     rig.panel.check_alive()
 
@@ -138,7 +141,6 @@ def test_a_muted_panel_makes_no_sound_and_still_holds_the_card(rig):
     rig.panel.wait_for_log(log(r"added %s \(\+1\)" % quoted(OLIVER)), timeout=30, since=mark)
     rig.panel.wait_for_log(log(r"muted, not playing %s" % quoted(OLIVER)), timeout=30, since=mark)
     rig.panel.wait_for_log(r"ScreensaverPage: holding to-do card %s for %d s" % (quoted(OLIVER), PIN_SECONDS), timeout=30, since=mark)
-    wait_for_todo(rig, "todo_1", since=mark)
-    assert ("todo_1", PIN_SECONDS) in turns(rig, mark)
+    wait_for_held_turn(rig, "todo_1", since=mark)
     assert not rig.panel.log_lines(log(r"playing"), since=mark)
     rig.panel.check_alive()

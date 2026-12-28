@@ -116,7 +116,7 @@ custom PCB, `lib/DsiDisplay` draws on the LCD. **The Nextion HMI pages are gone.
 on with `LvglUi::defer()` to the `lvgl_ui` task. A controller gives a view its state through `LvglUi::show()`.
 
 ### Boot sequence (`app_main`)
-1. `EventLoopWatchdog::init()`, NVS, LittleFS, `WiFiManager::init()`, `ConfigManager::load_config()`
+1. `EventLoopWatchdog::init()`, NVS, `ConfigStore::init()` (then LittleFS, unless the partition table has an `nvs_cfg` partition: the v2 layout keeps the config there, see `lib/ConfigManager/ConfigStore.hpp` and `REPARTITION_PLAN.md`), `WiFiManager::init()`, `ConfigManager::load_config()`
 2. Wi-Fi: STA if `config.json` loaded (after storing a pending firmware checksum and starting SNTP); the setup AP
    if the file is missing (defaults are saved first) or unreadable (left untouched until a save from the setup
    page). There is no failed-boot counter.

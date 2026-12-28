@@ -9,12 +9,10 @@ with its settings.
 """
 
 import json
-import os
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from .image import read_partitions
 from .update_server import Request
 
 # The partition holding LittleFS (lib/LittleFSManager mounts the one labelled "spiffs").
@@ -67,7 +65,7 @@ class OtaResult:
 
 
 def partition(rig, name: str = FS_PARTITION) -> Dict[str, int]:
-    return read_partitions(os.path.join(rig.panel.project_dir, "partitions.csv"))[name]
+    return rig.panel.partition(name)
 
 
 def read_littlefs(rig) -> Optional[Dict[str, bytes]]:
