@@ -57,6 +57,22 @@ inline void clear(Record &r) {
   }
 }
 
+// How long before the reset a failure may be and still be blamed for it. The uptime of the reset is only known
+// to the reporter's 5 s tick, so this has to be longer than that.
+constexpr uint32_t BLAME_WINDOW_MS = 30000;
+
+// Whether the failure in @param r may be why the boot it is from ended: only if that boot ended in a crash
+// (@param crashed; a restart the firmware asked for, or a power cut, is not one) that came soon after.
+// @param alive_ms is the last uptime noted before the reset, 0 if none was. A failure with no uptime (in an
+// ISR, or with the flash cache off) cannot be ruled out, so a crash is blamed on it.
+inline bool may_have_ended_boot(const Record &r, bool crashed, uint32_t alive_ms) {
+  if (!crashed) {
+    return false;
+  }
+  // Signed: the failure may be later than the last tick, and uptime in ms wraps after 49 days.
+  return r.uptime_ms == 0 || static_cast<int32_t>(alive_ms - r.uptime_ms) <= static_cast<int32_t>(BLAME_WINDOW_MS);
+}
+
 // Copy at most `capacity - 1` characters of `src` and always terminate. Header-only and loop-based so that it
 // can be used from IRAM code (no libc call).
 ALLOC_FAIL_INLINE void copy_text(char *dest, size_t capacity, const char *src) {

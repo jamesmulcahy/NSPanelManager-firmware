@@ -351,7 +351,8 @@ input read on `lvgl` → `LvglUi::_touch()` (gestures) → the view's action →
 - Out-of-memory: `nspanel_heap_alloc_failures_total{pool}` and `nspanel_heap_alloc_failure_last_size_bytes` count allocations
   the heap refused (C callers get NULL quietly). A failed C++ `new` panics, so `nspanel_reset_reason{reason}` and
   `nspanel_boot_after_alloc_failure` show it on the next boot, which also logs a WARNING with the size, caps, task and
-  function (an RTC record; `lib/Metrics/AllocFailMonitor.hpp`).
+  function (an RTC record; `lib/Metrics/AllocFailMonitor.hpp`). After any other kind of reset, or a crash much later
+  than the failure, the gauge stays 0 and the line is INFO.
 - LoopWatchdog (`lib/EventLoopWatchdog`; **off by default**): logs every task's backtrace if the default loop
   stops dispatching for 15 s. Turn it on with `{"command": "loop_watchdog", "enable": true}` on
   `nspanel/<MAC>/command` (saved in `config.json`, applied without a reboot; `false` turns it off). Symbolize

@@ -199,6 +199,24 @@ int main() {
     CHECK(std::strstr(line, "by task \"?\" in ?") != nullptr && std::strstr(line, "Backtrace: none") != nullptr);
   }
 
+  // A failure is only blamed for a crash that came soon after it.
+  {
+    Record f = sample(); // At 123456 ms.
+    CHECK(may_have_ended_boot(f, true, 125000));
+    CHECK(may_have_ended_boot(f, true, 120000)); // The crash came before the next tick.
+    CHECK(may_have_ended_boot(f, true, 0));      // It came before the first tick.
+    CHECK(may_have_ended_boot(f, true, 123456 + BLAME_WINDOW_MS));
+    CHECK(!may_have_ended_boot(f, true, 123456 + BLAME_WINDOW_MS + 1));
+    CHECK(!may_have_ended_boot(f, false, 125000)); // An update or a reboot command, even right after.
+    CHECK(!may_have_ended_boot(f, false, 64108611));
+    f.uptime_ms = 0; // Unknown.
+    CHECK(may_have_ended_boot(f, true, 64108611));
+    CHECK(!may_have_ended_boot(f, false, 64108611));
+    f.uptime_ms = UINT32_MAX - 1000; // Uptime wrapped between the failure and the last tick.
+    CHECK(may_have_ended_boot(f, true, 2000));
+    CHECK(!may_have_ended_boot(f, true, 60000));
+  }
+
   // Clearing invalidates.
   clear(r);
   CHECK(!valid(r));
